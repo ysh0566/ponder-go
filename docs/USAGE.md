@@ -1623,6 +1623,22 @@ go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationTheC
 
 两种数据库都要复现 951 次回调的链内顺序和事件 ID，并逐列核对 12 张业务表中的 1,215 行。这包括转入和转出明细、按账户和资源锁计算的余额，以及首次遇到代币时查询的名称、符号和精度。自行编写 Go 索引器时，可在 JSON 表声明中使用十进制字符串为 `bigint` 列指定默认值，例如 `"default": "0"`。回调省略该列时，读取到的值为 `*big.Int`。[区间、数据来源与参考结果](../parity/runs/native-the-compact-history/RESULT.md)
 
+## 复现 BasePaint 历史对账
+
+在仓库根目录安装项目固定版本的 PGlite 驱动，并让 `PONDER_TEST_POSTGRES` 指向专用 PostgreSQL 测试库。测试从仓库内的 Base 主网归档读取输入，可以离线回放。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=2h -v -run '^TestSimulationBasePaint$' ./runtime
+```
+
+Go 处理函数读取事件所在区块的笔刷强度和画布周期，按历史顺序执行回调。测试会核对每类回调的次数、完整顺序，以及每张表的行数和内容摘要。每行的所有列都参与摘要，包括笔触的像素数据和提款金额。[上游参考结果](../parity/simulation/basepaint/reference.json)
+
+如需用自己的 Base 主网归档节点重新核验链上输入，设置 `PONDER_RPC_URL_8453` 后运行下面的命令。节点需要能查询区块 2,385,187 至 4,000,000 的日志和历史合约状态。`--page-size` 用于调整每次日志请求的区块数。
+
+```sh
+python3 parity/simulation/basepaint/capture.py --page-size 1000
+```
+
 ## 复现双库在分叉期间的进程恢复
 
 默认多链索引器使用独立业务库和同步库时，可以从同一部署重新打开并继续重放。下列测试先让两条链都处理到第 3 块，再对第一条链从第 2 块开始切换分支。新分支注册不同的工厂子合约。当第 3 块中的子合约 CALL 已经写入事务时，测试结束一个数据库进程，然后用同一对库核对两次重开后的结果。

@@ -1,0 +1,266 @@
+{
+  "tables": [
+    {
+      "name": "global",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "primary": true
+        },
+        {
+          "name": "started_at",
+          "type": "integer",
+          "property": "startedAt",
+          "notNull": true
+        },
+        {
+          "name": "epoch_duration",
+          "type": "integer",
+          "property": "epochDuration",
+          "notNull": true
+        }
+      ]
+    },
+    {
+      "name": "account",
+      "columns": [
+        {
+          "name": "address",
+          "type": "hex",
+          "primary": true
+        },
+        {
+          "name": "total_pixels",
+          "type": "integer",
+          "property": "totalPixels",
+          "notNull": true
+        }
+      ]
+    },
+    {
+      "name": "brush",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "primary": true
+        },
+        {
+          "name": "owner_id",
+          "type": "hex",
+          "property": "ownerId",
+          "notNull": true
+        },
+        {
+          "name": "strength",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "strength_remaining",
+          "type": "integer",
+          "property": "strengthRemaining",
+          "notNull": true
+        },
+        {
+          "name": "last_used_timestamp",
+          "type": "integer",
+          "property": "lastUsedTimestamp"
+        },
+        {
+          "name": "last_used_day",
+          "type": "integer",
+          "property": "lastUsedDay"
+        },
+        {
+          "name": "streak",
+          "type": "integer",
+          "notNull": true
+        }
+      ]
+    },
+    {
+      "name": "contribution",
+      "columns": [
+        {
+          "name": "day",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "account_id",
+          "type": "hex",
+          "property": "accountId",
+          "notNull": true
+        },
+        {
+          "name": "canvas_id",
+          "type": "integer",
+          "property": "canvasId",
+          "notNull": true
+        },
+        {
+          "name": "pixels_count",
+          "type": "integer",
+          "property": "pixelsCount",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "account_id",
+        "day"
+      ]
+    },
+    {
+      "name": "usage",
+      "columns": [
+        {
+          "name": "day",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "token_id",
+          "type": "integer",
+          "property": "tokenId",
+          "notNull": true
+        },
+        {
+          "name": "brush_id",
+          "type": "integer",
+          "property": "brushId",
+          "notNull": true
+        },
+        {
+          "name": "canvas_id",
+          "type": "integer",
+          "property": "canvasId",
+          "notNull": true
+        },
+        {
+          "name": "pixels_count",
+          "type": "integer",
+          "property": "pixelsCount",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "token_id",
+        "day"
+      ]
+    },
+    {
+      "name": "stroke",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "primary": true
+        },
+        {
+          "name": "canvas_id",
+          "type": "integer",
+          "property": "canvasId",
+          "notNull": true
+        },
+        {
+          "name": "account_id",
+          "type": "hex",
+          "property": "accountId",
+          "notNull": true
+        },
+        {
+          "name": "brush_id",
+          "type": "integer",
+          "property": "brushId",
+          "notNull": true
+        },
+        {
+          "name": "data",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "tx",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "timestamp",
+          "type": "integer",
+          "notNull": true
+        }
+      ]
+    },
+    {
+      "name": "withdrawal",
+      "columns": [
+        {
+          "name": "day",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "account_id",
+          "type": "hex",
+          "property": "accountId",
+          "notNull": true
+        },
+        {
+          "name": "canvas_id",
+          "type": "integer",
+          "property": "canvasId"
+        },
+        {
+          "name": "amount",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "timestamp",
+          "type": "integer",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "account_id",
+        "day"
+      ]
+    },
+    {
+      "name": "canvas",
+      "columns": [
+        {
+          "name": "day",
+          "type": "integer",
+          "primary": true
+        },
+        {
+          "name": "total_mints",
+          "type": "integer",
+          "property": "totalMints",
+          "notNull": true
+        },
+        {
+          "name": "total_earned",
+          "type": "bigint",
+          "property": "totalEarned",
+          "notNull": true
+        },
+        {
+          "name": "total_artists",
+          "type": "integer",
+          "property": "totalArtists",
+          "notNull": true
+        },
+        {
+          "name": "pixels_count",
+          "type": "integer",
+          "property": "pixelsCount",
+          "notNull": true
+        }
+      ]
+    }
+  ]
+}
