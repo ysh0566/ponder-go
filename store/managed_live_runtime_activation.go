@@ -27,6 +27,26 @@ func (m *ManagedLive) serveVersion() string {
 	return "runtime-serve-v1"
 }
 
+// Bounded Omnichain publishes after every configured end is final. Other
+// runtime modes can serve as soon as the opening historical cuts are indexed.
+func (m *ManagedLive) canActivateHeads(before ManagedLiveControl, heads map[uint64]ManagedLiveHead) bool {
+	for _, chain := range m.opts.Chains {
+		id := chain.ID
+		if m.opts.runtimeOmnichain && before.HistoryCuts[id] != m.opts.EndBlocks[id] {
+			return false
+		}
+		head, ok := heads[id]
+		normalized, _, err := normalizeLiveHead(head)
+		if !ok || err != nil || head != normalized || head != before.Cursors[id] {
+			return false
+		}
+		if m.opts.runtimeLogFilters[id] == nil && !ManagedLiveReachedBlock(before, id, before.HistoryCuts[id]) {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *ManagedLive) planRuntimeServe(before ManagedLiveControl, e managedRuntimeServe) (ManagedLiveControl, error) {
 	after := before
 	expectedVersion := m.serveVersion()
@@ -40,12 +60,8 @@ func (m *ManagedLive) planRuntimeServe(before ManagedLiveControl, e managedRunti
 		if before.Batches == 0 || len(before.ReplayTargets) != 0 || before.Activations == math.MaxUint64 || len(e.Heads) != len(m.opts.Chains) {
 			return after, ErrManagedLivePendingActions
 		}
-		for _, chain := range m.opts.Chains {
-			head, ok := e.Heads[chain.ID]
-			normalized, _, err := normalizeLiveHead(head)
-			if !ok || err != nil || head != normalized || head != before.Cursors[chain.ID] || (m.opts.runtimeLogFilters[chain.ID] == nil && !ManagedLiveReachedBlock(before, chain.ID, before.HistoryCuts[chain.ID])) {
-				return after, ErrManagedLivePendingActions
-			}
+		if !m.canActivateHeads(before, e.Heads) {
+			return after, ErrManagedLivePendingActions
 		}
 		if logOnlyOptions(m.opts) {
 			ends, err := m.validateLogOnlyScan(before, e.LogOnlyScan)
@@ -180,12 +196,8 @@ func (d *ManagedLiveDomains) setRuntimeServingWithScan(ctx context.Context, id s
 		if before.Control.Batches == 0 || before.Control.Serving || len(before.Control.ReplayTargets) != 0 || len(heads) != len(m.opts.Chains) {
 			return ErrManagedLivePendingActions
 		}
-		for _, chain := range m.opts.Chains {
-			h, ok := heads[chain.ID]
-			_, _, he := normalizeLiveHead(h)
-			if !ok || he != nil || h != before.Control.Cursors[chain.ID] || (m.opts.runtimeLogFilters[chain.ID] == nil && !ManagedLiveReachedBlock(before.Control, chain.ID, before.Control.HistoryCuts[chain.ID])) {
-				return ErrManagedLivePendingActions
-			}
+		if !m.canActivateHeads(before.Control, heads) {
+			return ErrManagedLivePendingActions
 		}
 		if logOnlyOptions(m.opts) {
 			if _, err = m.validateLogOnlyScan(before.Control, e.LogOnlyScan); err != nil {

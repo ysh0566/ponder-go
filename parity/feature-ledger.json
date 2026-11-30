@@ -2117,9 +2117,10 @@
         "packages/core/src/ui/patch.ts"
       ],
       "evidence": [
-        "parity/runs/native-dev-progress/RESULT.md"
+        "parity/runs/native-dev-progress/RESULT.md",
+        "parity/runs/native-dev-metrics/RESULT.md"
       ],
-      "remaining": "Per-chain request rates, callback counts and durations, backfill percentages and ETA are not displayed."
+      "remaining": "Per-chain request rates, callback counts and durations, backfill percentages and ETA are covered by native-dev-metrics for the native Go indexer."
     },
     {
       "id": "native-local-pglite",
@@ -3414,10 +3415,14 @@
         "historical/live_runtime_omnichain_history.go",
         "runtime/source_omnichain_stream.go",
         "store/managed_live_segments.go",
+        "store/managed_live_runtime.go",
+        "store/managed_live_runtime_activation.go",
         "store/managed_live_recovery.go"
       ],
       "native_test_files": [
         "historical/omnichain_finality_wait_test.go",
+        "historical/omnichain_finalized_prefix_test.go",
+        "store/managed_live_omnichain_test.go",
         "historical/omnichain_finalized_tail_test.go",
         "historical/omnichain_genesis_test.go",
         "historical/omnichain_log_ranges_test.go",
@@ -3431,6 +3436,7 @@
       ],
       "evidence": [
         "parity/runs/native-omnichain-finality-wait/RESULT.md",
+        "parity/runs/native-omnichain-finalized-prefix/RESULT.md",
         "parity/runs/native-omnichain-finalized-tail/RESULT.md",
         "parity/runs/native-omnichain-peer-finality-check/RESULT.md"
       ],

@@ -27,7 +27,10 @@ func isContinuousRuntimeVersion(v string) bool {
 
 type ManagedLiveRuntimeOptions struct {
 	ManagedLiveOptions
-	StartBlocks map[uint64]uint64
+	// OmnichainFinalizedPrefix admits a bounded job before all ends finalize.
+	// Batches stay below the common finalized checkpoint until the next opening.
+	OmnichainFinalizedPrefix bool
+	StartBlocks              map[uint64]uint64
 	// MaxQueryParameters bounds batched sync writes for this opening.
 	MaxQueryParameters int
 	// Nil means all chains cached. A complete mixed/disabled policy opts into v7.
@@ -69,6 +72,9 @@ func openManagedLiveRuntime(ctx context.Context, o IndependentStorageOptions, in
 		return nil, fmt.Errorf("offline recovery requires continuous Isolated indexing")
 	}
 	in.resumeUnavailable = in.ResumeUnavailable
+	if in.OmnichainFinalizedPrefix && (o.Ordering != schema.Omnichain || in.Continuous) {
+		return nil, fmt.Errorf("finalized prefix requires bounded Omnichain ordering")
+	}
 	if o.Ordering == schema.Omnichain || o.Ordering == schema.Isolated {
 		if !in.SourceCheckpoints {
 			return nil, fmt.Errorf("%s requires source checkpoints", o.Ordering)
@@ -82,8 +88,11 @@ func openManagedLiveRuntime(ctx context.Context, o IndependentStorageOptions, in
 				continue
 			}
 			cp, err := checkpoint.Decode(head.Checkpoint)
-			if err != nil || cp.ChainID != chain.ID || (!in.Continuous && cp.BlockNumber < in.EndBlocks[chain.ID]) {
+			if err != nil || cp.ChainID != chain.ID || (!in.Continuous && !in.OmnichainFinalizedPrefix && cp.BlockNumber < in.EndBlocks[chain.ID]) {
 				return nil, fmt.Errorf("%s runtime end exceeds acquired finality", o.Ordering)
+			}
+			if in.OmnichainFinalizedPrefix && cp.BlockNumber < in.StartBlocks[chain.ID] {
+				return nil, fmt.Errorf("chain %d start block exceeds acquired finality", chain.ID)
 			}
 		}
 		in.runtimeOmnichain = o.Ordering == schema.Omnichain
