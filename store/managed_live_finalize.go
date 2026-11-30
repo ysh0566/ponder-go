@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/ysh0566/ponder-go/checkpoint"
 )
 
 const managedLiveFinalizeVersion = "managed-live-finalize-v1"
@@ -309,7 +311,20 @@ func planLiveFinalize(opts ManagedLiveOptions, c ManagedLiveControl, baseline ma
 	if err := validateLiveFinalityBranch(opts, baseline, confirmed, safe, c.Cursors, active, proofs); err != nil {
 		return plan, err
 	}
+	// An observed final head on one chain cannot seal past an unfinished peer.
+	common := checkpoint.MaxString
+	if c.Version == managedLiveOmnichainContinuousVersion {
+		for id, key := range logicalFinal {
+			at, _ := checkpoint.Decode(key)
+			if at.BlockNumber < opts.EndBlocks[id] || liveDown(key) {
+				common = min(common, key)
+			}
+		}
+	}
 	for _, segment := range active {
+		if segment.Block.Head.Checkpoint > common {
+			break
+		}
 		_, cp, _ := normalizeLiveHead(segment.Block.Head)
 		_, finalized, _ := normalizeLiveHead(confirmed[cp.ChainID])
 		if cp.BlockNumber > finalized.BlockNumber || (opts.runtimeInitial && !positionReachedForOptions(logicalFinal[cp.ChainID], segment.Block.Head.Checkpoint, opts)) {
@@ -331,6 +346,9 @@ func planLiveFinalize(opts ManagedLiveOptions, c ManagedLiveControl, baseline ma
 	if len(plan.Pruned) > 0 {
 		last := plan.Pruned[len(plan.Pruned)-1]
 		plan.After.SafeOrdinal = max(c.SafeOrdinal, last.Ordinal)
+		if c.Version == managedLiveOmnichainContinuousVersion {
+			plan.After.OrderedSafeCheckpoint = last.Block.Head.Checkpoint
+		}
 		// In Isolated ordering these high-water marks may pass active peer rows.
 		for _, segment := range plan.Pruned {
 			plan.After.SafeJournalBoundary = max(plan.After.SafeJournalBoundary, segment.Journal.After)

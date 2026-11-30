@@ -209,6 +209,9 @@ func planLiveReorg(opts ManagedLiveOptions, c ManagedLiveControl, baselines map[
 	if err := liveActiveJournal(c, active, journal); err != nil {
 		return plan, err
 	}
+	if c.OrderedSafeCheckpoint > ancestor.Checkpoint {
+		return plan, ErrManagedLiveDeepReorg
+	}
 	known := ancestor == baseline
 	cut := -1
 	for i, segment := range active {
@@ -219,7 +222,11 @@ func planLiveReorg(opts ManagedLiveOptions, c ManagedLiveControl, baselines map[
 		if segment.Block.Head == ancestor {
 			known = true
 		}
-		if cut < 0 && block.ChainID == cp.ChainID && block.BlockNumber > cp.BlockNumber {
+		affected := block.ChainID == cp.ChainID && block.BlockNumber > cp.BlockNumber
+		if c.Version == managedLiveOmnichainContinuousVersion {
+			affected = segment.Block.Head.Checkpoint > ancestor.Checkpoint
+		}
+		if cut < 0 && affected {
 			cut = i
 		}
 	}
@@ -308,6 +315,12 @@ func planLiveReorg(opts ManagedLiveOptions, c ManagedLiveControl, baselines map[
 	}
 	plan.After = c
 	plan.After.Tail, plan.After.LastOperation, plan.After.Cursors = keep, r.ID, cursors
+	if c.Version == managedLiveOmnichainContinuousVersion {
+		plan.After.OrderedCheckpoint = c.OrderedSafeCheckpoint
+		if cut > 0 {
+			plan.After.OrderedCheckpoint = active[cut-1].Block.Head.Checkpoint
+		}
+	}
 	if opts.runtimeInitial {
 		plan.After.LogicalCursors = positions
 	}

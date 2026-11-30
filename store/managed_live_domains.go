@@ -90,10 +90,11 @@ func liveDomainSpec(o IndependentStorageOptions, opts ManagedLiveOptions) string
 		}{base, opts.runtimeStarts})
 		if opts.runtimeInitial {
 			identity := managedHash(struct {
-				Runtime  string
-				RPCCache map[uint64]bool
-				Setup    bool
-			}{runtime, opts.runtimeCachePolicy, opts.runtimeSetup})
+				Runtime       string
+				RPCCache      map[uint64]bool
+				Setup         bool
+				LiveFactories bool `json:",omitempty"`
+			}{runtime, opts.runtimeCachePolicy, opts.runtimeSetup, opts.multiChainOmnichainLive() && opts.runtimeFactories})
 			if logOnlyOptions(opts) {
 				return managedHash(struct {
 					Runtime string

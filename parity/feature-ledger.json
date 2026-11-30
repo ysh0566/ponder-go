@@ -3621,6 +3621,11 @@
       "implementation_files": [
         "historical/live_runtime_completion.go",
         "store/managed_live_runtime.go",
+        "store/managed_live_omnichain.go",
+        "store/managed_live_segments.go",
+        "store/managed_live_finalize.go",
+        "store/managed_live_reorg.go",
+        "store/managed_live_recovery.go",
         "runtime/source_omnichain_stream.go",
         "runtime/source_omnichain_poll.go",
         "runtime/source_history_coordinator.go"
@@ -3628,6 +3633,7 @@
       "native_test_files": [
         "runtime/source_omnichain_stream_test.go",
         "historical/omnichain_live_single_test.go",
+        "store/managed_live_omnichain_continuous_test.go",
         "runtime/source_runtime_multichain_test.go"
       ],
       "upstream_sources": [
@@ -3637,9 +3643,10 @@
       ],
       "evidence": [
         "parity/runs/native-omnichain-handoff/RESULT.md",
-        "parity/runs/native-omnichain-single-live/RESULT.md"
+        "parity/runs/native-omnichain-single-live/RESULT.md",
+        "parity/runs/native-omnichain-live-journal/RESULT.md"
       ],
-      "remaining": "The source stream runs in memory. The dual-store runner handles live indexing and durable fork recovery on one participating chain. Global live ordering and coordinated replay across multiple chains remain open."
+      "remaining": "The source stream runs in memory. The dual-store runner handles live indexing and durable fork recovery on one participating chain. The lower-level live stores admit globally increasing multi-chain blocks, rewind the complete ordered suffix and recover from a stopped reorg. The runner still needs to coordinate multi-chain head watermarks, historical handoff and canonical replay."
     },
     {
       "id": "native-seeded-multichain",

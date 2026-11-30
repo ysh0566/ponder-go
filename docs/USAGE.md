@@ -1188,6 +1188,12 @@ return err
 
 使用 PGlite 时调用 `historical.OpenRuntimePGlite`。保留业务库、同步库和 `BuildID`，给重启后的运行器分配新的 `OpenID`，并沿用相同的实时配置。分叉期间可通过 `Ready` 观察暂停与恢复，未最终确认的回调可能再次执行。[两种后端的分叉和恢复测试](../historical/omnichain_live_single_test.go)
 
+#### 自行提交多链 Omnichain 实时区块
+
+自行管理事件流的 Go 应用可以使用 `store.OpenManagedLiveRuntimePostgres` 或 `store.OpenManagedLiveRuntimePGlite`，将存储排序设为 `schema.Omnichain`，并启用 `Continuous` 与 `SourceCheckpoints`。调用方需要取得每条参与链的进度，确定哪些完整区块可以按全局检查点提交。存储层会在执行回调前拒绝乱序批次和迟到的区块。
+
+`Control` 返回的 `OrderedCheckpoint` 指向最近提交的区块，`OrderedSafeCheckpoint` 指向可以清理撤销记录的最后一个区块。分叉时通过 `CoordinateReorg` 提交共同祖先和孤块。恢复后根据各链的 `Cursors` 重新取得替换及重放区块，按全局顺序提交，直到 `ReplayTargets` 清空。高层 `historical.RuntimeRunner` 的多链实时调度仍待接入。[两条链写同一业务行、中断和两次重启的完整示例](../store/managed_live_omnichain_continuous_test.go)
+
 #### 分次回填双库 Omnichain
 
 区间较长时，可让一次运行提交各链共同确认的部分。等每条链的起点在本链最终确认后，设置 `OmnichainFinalizedPrefix`。需要长期索引的来源可以省略 `endBlock`，同一个项目可以保留其他来源的结束高度。配置了 `setup` 的作业还须等它使用的区块落在各链共同确认的位置以内。各链区块时间相同时，运行器按链 ID 排序。

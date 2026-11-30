@@ -14,6 +14,9 @@ const managedLiveRecoveryVersion = "managed-live-recovery-v3"
 const managedLiveRecoveryReceiptVersion = "managed-live-recovery-receipt-v2"
 
 func (m *ManagedLive) version() string {
+	if m.opts.multiChainOmnichainLive() {
+		return managedLiveOmnichainContinuousVersion
+	}
 	if m.opts.runtimeIsolated && m.opts.liveContinuous {
 		return managedLiveIsolatedContinuousVersion
 	}
@@ -203,6 +206,7 @@ func planLiveRecovery(opts ManagedLiveOptions, c ManagedLiveControl, baseline ma
 	after.Recoveries++
 	after.LastOperation = opts.OpenID
 	after.Tail = c.SafeOrdinal
+	after.OrderedCheckpoint = c.OrderedSafeCheckpoint
 	after.Cursors = cloneLiveHeads(safe)
 	if opts.runtimeInitial {
 		after.LogicalCursors = cloneLiveCheckpoints(c.LogicalSafe)
