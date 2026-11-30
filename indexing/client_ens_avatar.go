@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/metrics"
 )
 
 // ENSAvatarOptions selects the ENS record block and optional media gateways.
@@ -36,6 +37,7 @@ var avatarNFTABI = sync.OnceValues(func() (abi.ABI, error) {
 // It resolves image and NFT references, returning nil for missing or unusable
 // media. Resolver errors follow the same strictness rules as GetEnsText.
 func (c *Client) GetEnsAvatar(ctx context.Context, name string, options ...ENSAvatarOptions) (*string, error) {
+	defer metrics.BeginRPCAction(ctx, "getEnsAvatar")()
 	if len(options) > 1 {
 		return nil, fmt.Errorf("GetEnsAvatar accepts at most one options object")
 	}
@@ -48,7 +50,7 @@ func (c *Client) GetEnsAvatar(ctx context.Context, name string, options ...ENSAv
 		return nil, err
 	}
 	defer finish()
-	record, err := c.GetEnsText(ctx, name, "avatar", opt.ENSNameOptions)
+	record, err := c.getEnsText(ctx, name, "avatar", opt.ENSNameOptions)
 	if err != nil || record == nil {
 		return nil, err
 	}
@@ -125,7 +127,7 @@ func (c *Client) avatarNFTImage(ctx context.Context, nft avatarNFT, opt ENSAvata
 	}
 	// viem reads the ENS record at the requested block and the NFT metadata
 	// with an unqualified contract read (latest) on the same chain client.
-	output, err := c.Call(ctx, Object{"to": nft.address, "data": data}, CallOptions{BlockOptions: BlockOptions{Cache: "immutable"}, CCIPRead: opt.CCIPRead})
+	output, err := c.call(ctx, Object{"to": nft.address, "data": data}, CallOptions{BlockOptions: BlockOptions{Cache: "immutable"}, CCIPRead: opt.CCIPRead})
 	if err != nil {
 		return "", err
 	}

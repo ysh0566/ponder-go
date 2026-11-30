@@ -256,6 +256,11 @@ func replaySourcePrefetch(t *testing.T, backend string, record Object) Object {
 		wantPrefetch = map[string]float64{"mainnet/rpc": 1}
 	}
 	assertRPCPrefetchCounts(t, registry, wantPrefetch)
+	metricCase := "prefetch() uses profile metadata"
+	if disabled {
+		metricCase = "prefetch() without rpc request cache"
+	}
+	assertSourceCallbackRPCMetrics(t, registry, metricCase)
 	checked := 4
 	if disabled {
 		checked = 5

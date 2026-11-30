@@ -34,3 +34,23 @@ func CountRPCPrefetch(ctx context.Context, chain, kind string, count int) {
 		r.rpcPrefetch.WithLabelValues(chain, "eth_call", kind).Add(float64(count))
 	}
 }
+
+// BeginRPCAction times one public callback action, including retries and errors.
+func BeginRPCAction(ctx context.Context, action string) func() {
+	r, _ := ctx.Value(rpcKey{}).(*Registry)
+	if r == nil {
+		return func() {}
+	}
+	start := time.Now()
+	return func() {
+		r.rpcActionDuration.WithLabelValues(action).Observe(float64(time.Since(start)) / float64(time.Millisecond))
+	}
+}
+
+// CountIndexingRequest records the source of an indexing client's logical read.
+func CountIndexingRequest(ctx context.Context, chain, method, source string) {
+	r, _ := ctx.Value(rpcKey{}).(*Registry)
+	if r != nil && chain != "" {
+		r.indexingRequests.WithLabelValues(chain, method, source).Inc()
+	}
+}

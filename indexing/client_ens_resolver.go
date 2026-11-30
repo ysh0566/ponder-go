@@ -10,6 +10,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/metrics"
 )
 
 const ensFindResolverABI = `[{"type":"function","stateMutability":"view","name":"findResolver","inputs":[{"type":"bytes"}],"outputs":[{"type":"address"},{"type":"bytes32"},{"type":"uint256"}]}]`
@@ -26,6 +27,7 @@ type ENSResolverOptions struct {
 // GetEnsResolver returns the resolver for an ENS-normalized name at the
 // selected block. A successful zero-address result is returned as an address.
 func (c *Client) GetEnsResolver(ctx context.Context, name string, options ...ENSResolverOptions) (string, error) {
+	defer metrics.BeginRPCAction(ctx, "getEnsResolver")()
 	if len(options) > 1 {
 		return "", fmt.Errorf("GetEnsResolver accepts at most one options object")
 	}

@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strconv"
 
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
@@ -69,6 +70,7 @@ func transactionCount(raw json.RawMessage) (uint64, error) {
 
 // GetTransactionCount reads the account nonce at the selected block.
 func (c *Client) GetTransactionCount(ctx context.Context, address string, blocks ...TransactionBlock) (uint64, error) {
+	defer metrics.BeginRPCAction(ctx, "getTransactionCount")()
 	b, err := optionalTransactionBlock(blocks)
 	if err != nil {
 		return 0, err
@@ -89,6 +91,7 @@ func (c *Client) GetTransactionCount(ctx context.Context, address string, blocks
 
 // GetBlockTransactionCount returns the number of transactions in a block.
 func (c *Client) GetBlockTransactionCount(ctx context.Context, blocks ...TransactionBlock) (uint64, error) {
+	defer metrics.BeginRPCAction(ctx, "getBlockTransactionCount")()
 	b, err := optionalTransactionBlock(blocks)
 	if err != nil {
 		return 0, err
@@ -147,6 +150,7 @@ func (o TransactionLookup) request() (string, []any, bool, error) {
 // inclusion fields for a pending transaction, as with GetBlock. Hash lookups
 // read the node because the inclusion block may change during a reorg.
 func (c *Client) GetTransaction(ctx context.Context, lookup TransactionLookup) (Object, error) {
+	defer metrics.BeginRPCAction(ctx, "getTransaction")()
 	method, params, cache, err := lookup.request()
 	if err != nil {
 		return nil, err
@@ -161,6 +165,7 @@ type ReceiptOptions struct{ RetryEmptyResponse *bool }
 // GetTransactionReceipt reads a mined receipt, including its logs and RPC
 // quantities. A missing receipt follows the callback empty-response policy.
 func (c *Client) GetTransactionReceipt(ctx context.Context, hash string, options ...ReceiptOptions) (Object, error) {
+	defer metrics.BeginRPCAction(ctx, "getTransactionReceipt")()
 	if hash == "" || len(options) > 1 {
 		return nil, fmt.Errorf("specify a transaction hash and at most one receipt option")
 	}
@@ -182,6 +187,7 @@ type ConfirmationOptions struct {
 // GetTransactionConfirmations counts inclusively from the inclusion block to
 // the live chain head. A pending or genesis transaction returns zero.
 func (c *Client) GetTransactionConfirmations(ctx context.Context, opt ConfirmationOptions) (*big.Int, error) {
+	defer metrics.BeginRPCAction(ctx, "getTransactionConfirmations")()
 	if (opt.Hash == "") == (opt.Receipt == nil) {
 		return nil, fmt.Errorf("specify exactly one transaction hash or receipt")
 	}

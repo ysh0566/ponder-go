@@ -1,0 +1,98 @@
+{
+  "getBlock() action retry": {
+    "actions": {
+      "getBlock": 1
+    },
+    "requests": {
+      "mainnet/eth_getBlockByNumber/rpc": 2
+    }
+  },
+  "prefetch() uses profile metadata": {
+    "actions": {
+      "readContract": 2
+    },
+    "requests": {
+      "mainnet/eth_call/prefetch_database": 1,
+      "mainnet/eth_call/rpc": 1
+    }
+  },
+  "prefetch() without rpc request cache": {
+    "actions": {
+      "readContract": 2
+    },
+    "requests": {
+      "mainnet/eth_call/prefetch_rpc": 1,
+      "mainnet/eth_call/rpc": 1
+    }
+  },
+  "readContract() action retry": {
+    "actions": {
+      "readContract": 1
+    },
+    "requests": {
+      "mainnet/eth_call/rpc": 2
+    }
+  },
+  "readContract() with immutable cache": {
+    "actions": {
+      "readContract": 1
+    },
+    "requests": {
+      "mainnet/eth_call/rpc": 1
+    }
+  },
+  "readContract() with no retry empty response": {
+    "actions": {
+      "readContract": 1
+    },
+    "requests": {
+      "mainnet/eth_call/rpc": 1
+    }
+  },
+  "request() block dependent method": {
+    "actions": {},
+    "requests": {
+      "mainnet/eth_getBlockByNumber/rpc": 2
+    }
+  },
+  "request() block dependent method without rpc request cache": {
+    "actions": {},
+    "requests": {
+      "mainnet/eth_getBlockByNumber/rpc": 2
+    }
+  },
+  "request() multicall": {
+    "actions": {},
+    "requests": {
+      "mainnet/eth_call/database": 1,
+      "mainnet/eth_call/rpc": 2
+    }
+  },
+  "request() multicall empty": {
+    "actions": {},
+    "requests": {}
+  },
+  "request() multicall without rpc request cache": {
+    "actions": {},
+    "requests": {
+      "mainnet/eth_call/rpc": 1
+    }
+  },
+  "request() non-block dependent method": {
+    "actions": {},
+    "requests": {
+      "mainnet/eth_getTransactionByHash/database": 1,
+      "mainnet/eth_getTransactionByHash/rpc": 1
+    }
+  },
+  "request() non-cached method": {
+    "actions": {},
+    "requests": {}
+  },
+  "request() revert": {
+    "actions": {},
+    "requests": {
+      "mainnet/eth_call/rpc": 1
+    }
+  }
+}

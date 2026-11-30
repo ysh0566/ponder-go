@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ysh0566/ponder-go/metrics"
-	"github.com/ysh0566/ponder-go/rpc"
 	"math"
 	"strings"
+
+	"github.com/ysh0566/ponder-go/metrics"
+	"github.com/ysh0566/ponder-go/rpc"
 )
 
 // ProfileEntry is a snapshot of a sampled RPC pattern (not database row profiling).
@@ -453,8 +454,20 @@ func (c *Client) prefetchedResult(ctx context.Context, method string, params any
 	c.set.mu.RLock()
 	v := c.prefetched[key]
 	c.set.mu.RUnlock()
+	c.countPrefetchedRequest(ctx, method, v)
 	return c.prefetchedValueResult(ctx, key, v, multicall)
 }
+func (c *Client) countPrefetchedRequest(ctx context.Context, method string, value *prefetchValue) {
+	if value == nil {
+		return
+	}
+	source := "prefetch_database"
+	if value.future {
+		source = "prefetch_rpc"
+	}
+	metrics.CountIndexingRequest(ctx, c.chainName, method, source)
+}
+
 func (c *Client) prefetchedValueResult(ctx context.Context, key string, v *prefetchValue, multicall bool) (json.RawMessage, bool, error) {
 	if v == nil {
 		return nil, false, nil
