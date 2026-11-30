@@ -8,9 +8,10 @@ import (
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
-// headNotifications coalesces hints while the worker catches up from its durable
-// position. Polling continues to cover missed notifications and unavailable WS.
-func headNotifications(ctx context.Context, endpoints ...string) <-chan struct{} {
+// HeadNotifications coalesces hints while the worker catches up from its durable
+// position. Canceling ctx stops the subscriptions. Without an endpoint the
+// returned channel is nil, so callers can select it alongside a polling timer.
+func HeadNotifications(ctx context.Context, endpoints ...string) <-chan struct{} {
 	var wake chan struct{}
 	for _, endpoint := range endpoints {
 		if endpoint == "" {
