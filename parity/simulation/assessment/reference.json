@@ -41,5 +41,106 @@
       "transaction_hash": "0xa2a30273b259d04bc36c5e091442ef4d52240611a59f68079e76942bff5fa02e",
       "transaction_index": 205
     }
-  ]
+  ],
+  "project": {
+    "ordering": "multichain",
+    "chains": {
+      "mainnet": {
+        "id": 1,
+        "rpc": "http://assessment.invalid/mainnet",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      },
+      "optimism": {
+        "id": 10,
+        "rpc": "http://assessment.invalid/optimism",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      },
+      "base": {
+        "id": 8453,
+        "rpc": "http://assessment.invalid/base",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      }
+    },
+    "contracts": {
+      "weth9": {
+        "chain": {
+          "mainnet": {
+            "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+            "startBlock": 22547400,
+            "endBlock": 22547650
+          },
+          "optimism": {
+            "address": "0x4200000000000000000000000000000000000006",
+            "startBlock": 136213300,
+            "endBlock": 136213550
+          },
+          "base": {
+            "address": "0x4200000000000000000000000000000000000006",
+            "startBlock": 30618000,
+            "endBlock": 30618250
+          }
+        },
+        "abi": [
+          {
+            "type": "event",
+            "name": "Transfer",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "from",
+                "indexed": true
+              },
+              {
+                "type": "address",
+                "name": "to",
+                "indexed": true
+              },
+              {
+                "type": "uint256",
+                "name": "value"
+              }
+            ]
+          },
+          {
+            "type": "function",
+            "name": "transfer",
+            "stateMutability": "nonpayable",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "to"
+              },
+              {
+                "type": "uint256",
+                "name": "amount"
+              }
+            ],
+            "outputs": [
+              {
+                "type": "bool"
+              }
+            ]
+          }
+        ],
+        "includeCallTraces": true
+      }
+    }
+  },
+  "heads": {
+    "1": {
+      "number": 22547650,
+      "hash": "0x65c28e14fae8569556a0e058e80ca55b5f94b051ea73184619d6e32c19fccc49"
+    },
+    "10": {
+      "number": 136213550,
+      "hash": "0x04a6f613bd042e017987abfdc4adff1117ca8891caf54a340c19b6ae2ef634bb"
+    },
+    "8453": {
+      "number": 30618250,
+      "hash": "0xb3e95f4e8d24c959b09f14197750ce7c87240f3d6a62d17d6c65249cf0a8df16"
+    }
+  }
 }
