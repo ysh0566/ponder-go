@@ -1613,6 +1613,14 @@ go test -tags simulation -p 1 -count=1 -v -timeout=1h -run '^TestSimulationRefer
 
 测试先让索引器追上高度 13,145,019，再发布新的链头。高度 13,145,021 的第一次 RPC 读取失败并重试。区块 13,145,159 包含三个事件，第二个回调写入业务数据后触发 SQL 错误。重启时已保存该区块的头，而业务检查点停在第一个事件。新的索引器从第二个事件继续，追到 13,147,000 后逐行核对全部四张表。[实时恢复验收](../parity/runs/native-erc20-live-restart/RESULT.md)
 
+要复现 ERC-20 实时分叉，运行下面的用例。它使用上游公开种子选出的两个主网高度，配套归档随仓库提供。
+
+```sh
+go test -tags simulation -p 1 -count=1 -v -timeout=1h -run '^TestSimulationReferenceERC20LiveForks$' ./runtime
+```
+
+测试先索引主链的转账和授权，再让节点在相同高度给出一个没有日志的区块。回滚后，余额、授权和两张事件表都应恢复到该区块之前的状态。第二次回滚后测试会关闭并重开数据库，读取保存的区块哈希和业务表，再恢复主链。最后以归档区间之后的真实区块头确认结束高度，并核对全部 6,925 行。[分叉高度、快照和复现记录](../parity/runs/native-erc20-live-forks/RESULT.md)
+
 ## 复现 Uniswap V4 历史对账
 
 此用例用 Go 处理 Ethereum、Optimism 和 Base 上 `PoolManager` 的 `Initialize` 与 `Swap` 事件。每条链读取 251 个已记录的连续区块。设置测试专用 PostgreSQL 连接 `PONDER_TEST_POSTGRES` 并安装 PGlite 驱动，然后在仓库根目录运行以下命令。
