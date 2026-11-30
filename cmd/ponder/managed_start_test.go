@@ -123,11 +123,24 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v\n%s", err, out)
 	}
-	for _, backend := range []string{"postgres", "pglite", "postgres-serve"} {
+	for _, backend := range []string{"postgres", "pglite", "postgres-serve", "postgres-prefix", "pglite-prefix"} {
 		t.Run(backend, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 			defer cancel()
 			project := managedExampleProject(t, repo)
+			dialect, scenario, _ := strings.Cut(backend, "-")
+			prefix := scenario == "prefix"
+			if prefix {
+				main, err := os.ReadFile(filepath.Join(project, "main.go"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				const live = "Live: &historical.RuntimeLiveOptions{}"
+				if !bytes.Contains(main, []byte(live)) {
+					t.Fatal("example does not configure its runtime mode")
+				}
+				writeManagedFile(t, project, "main.go", strings.Replace(string(main), live, "OmnichainFinalizedPrefix: true", 1))
+			}
 			namespace := fmt.Sprintf("ponder_go_cli_%x", time.Now().UnixNano())
 			t.Setenv("DATABASE_PRIVATE_URL", "")
 			t.Setenv("DATABASE_URL", "")
@@ -135,7 +148,7 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 			t.Setenv("PONDER_PGLITE_DIR", filepath.Join(project, "data"))
 			var readerURL string
 			var admin store.Backend
-			if backend != "pglite" {
+			if dialect != "pglite" {
 				addr := os.Getenv("PONDER_TEST_POSTGRES")
 				if backend == "postgres-serve" {
 					addr = testpostgres.Start(t).URL()
@@ -183,21 +196,33 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 			}
 			one := testanvil.StartChain(t, 1, "--no-mining", "--timestamp", "1700000000")
 			two := testanvil.StartChain(t, 2, "--no-mining", "--timestamp", "1700000000")
+			heights := map[string]int{}
 			mine := func(endpoint string, n int) {
 				t.Helper()
 				cl := rpc.New(endpoint)
 				for i := 0; i < n; i++ {
 					var result any
-					// Keep the previous block outside the one-second reorg window.
-					if err := cl.Call(ctx, "evm_increaseTime", []any{12}, &result); err != nil {
-						t.Fatal(err)
+					args := []any{}
+					if prefix {
+						// Tie the timestamps on both chains to exercise ordering by chain ID.
+						heights[endpoint]++
+						args = []any{1700000000 + 12*heights[endpoint]}
+					} else {
+						// Keep the previous block outside the one-second reorg window.
+						if err := cl.Call(ctx, "evm_increaseTime", []any{12}, &result); err != nil {
+							t.Fatal(err)
+						}
 					}
-					if err := cl.Call(ctx, "evm_mine", []any{}, &result); err != nil {
+					if err := cl.Call(ctx, "evm_mine", args, &result); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
-			mine(one, 3)
+			firstHead := 3
+			if prefix {
+				firstHead = 2
+			}
+			mine(one, firstHead)
 			mine(two, 3)
 			gated, entered, release := gateManagedHistory(t, one)
 			cfg, err := os.ReadFile(filepath.Join(project, "ponder.json"))
@@ -212,6 +237,13 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 			cfg = bytes.Replace(cfg, []byte(`"chains": {`), []byte(fmt.Sprintf(`"chains": {"idle":{"id":303,"rpc":%q},`, unused.URL)), 1)
 			if !bytes.Contains(cfg, []byte(unused.URL)) {
 				t.Fatal("test configuration is missing its offline chain")
+			}
+			if prefix {
+				cfg = []byte(strings.NewReplacer(
+					`"ordering": "multichain"`, `"ordering": "omnichain"`,
+					`"startBlock": 1`, `"startBlock": 1, "endBlock": 3`,
+					`"reorgWindow": 1`, `"reorgWindow": 0`,
+				).Replace(string(cfg)))
 			}
 			if backend == "postgres-serve" {
 				// Make the block mined while the writer is offline historical
@@ -362,6 +394,20 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 			if code, _ := get(addr + "/sql/live" + arg); code != 503 {
 				t.Fatalf("premature live query %d", code)
 			}
+			if prefix {
+				release()
+				checkRows(addr, 2, 1)
+				if code, _ := get(addr + "/ready"); code != http.StatusServiceUnavailable {
+					t.Fatalf("partially indexed deployment returned HTTP %d", code)
+				}
+				stop()
+				mine(one, 1)
+				addr, stop = launch("start", "complete")
+				ready(addr)
+				checkRows(addr, 3, 3)
+				stop()
+				return
+			}
 			var readerAddr string
 			var stopReader func()
 			var activation store.NotificationListener
@@ -419,7 +465,6 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 			if code != http.StatusOK {
 				t.Fatalf("metrics: %d", code)
 			}
-			dialect := strings.TrimSuffix(backend, "-serve")
 			settings := fmt.Sprintf(`ponder_settings_info{command="start",database="%s",ordering="multichain"} 1`, dialect)
 			versionInfo := fmt.Sprintf(`ponder_version_info{major="0",minor="18",patch="2",version="%s"} 1`, version)
 			if !bytes.Contains(body, []byte(settings)) || !bytes.Contains(body, []byte(versionInfo)) {

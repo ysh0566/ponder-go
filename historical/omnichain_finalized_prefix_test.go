@@ -12,6 +12,7 @@ import (
 
 	"github.com/ysh0566/ponder-go/checkpoint"
 	"github.com/ysh0566/ponder-go/indexing"
+	source "github.com/ysh0566/ponder-go/runtime"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
 )
@@ -261,6 +262,47 @@ func TestRuntimeOmnichainFinalizedPrefixAdmission(t *testing.T) {
 			})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestRuntimeOmnichainFinalizedPrefixApplicationResult(t *testing.T) {
+	for _, backend := range []string{"postgres", "pglite"} {
+		t.Run(backend, func(t *testing.T) {
+			continuousRoot(t)
+			node := newContinuousRPC(t, 2)
+			calls := 0
+			build := omnichainRuntimeBuild(t, node.p, 2, func(context.Context, *indexing.HandlerArgs) error {
+				calls++
+				return nil
+			})
+			for _, chain := range build.Executable().Chains {
+				chain["reorgWindow"] = uint64(0)
+			}
+			f := newManagedFiniteFixture(t, backend, build)
+			omnichainGoldenStorage(&f)
+			opts := RuntimeOptions{Historical: runtimeFixtureInput(f), BuildID: "app-prefix-readiness", OmnichainFinalizedPrefix: true}
+			for _, head := range []uint64{1, 2} {
+				node.mu.Lock()
+				node.latest[1] = head
+				node.mu.Unlock()
+				opts.OpenID = fmt.Sprintf("head-%d", head)
+				r := runtimeOpen(t, backend, opts)
+				var worker source.ApplicationIndexerWithResult = r
+				var notifications []bool
+				caughtUp, err := worker.RunIndexingWithResult(t.Context(), func(v bool) { notifications = append(notifications, v) })
+				want := head == 2
+				if err != nil || caughtUp != want || !slices.Equal(notifications, []bool{false, want}) {
+					t.Fatalf("head %d: caughtUp=%v readiness=%v err=%v", head, caughtUp, notifications, err)
+				}
+				serving, err := r.Ready(t.Context())
+				if err != nil || serving != want || (!want && calls != 1) || (want && calls != 4) {
+					t.Fatalf("head %d: durable readiness=%v calls=%d err=%v", head, serving, calls, err)
+				}
+				if err := r.Close(t.Context()); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

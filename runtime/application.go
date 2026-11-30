@@ -16,9 +16,26 @@ import (
 )
 
 // ApplicationIndexer reports whether the configured index is caught up.
-// Returning nil marks finite indexing complete while HTTP continues serving.
+// Returning nil marks finite indexing complete while HTTP continues serving,
+// unless the indexer provides an explicit result via ApplicationIndexerWithResult.
 type ApplicationIndexer interface {
 	RunIndexing(context.Context, func(bool)) error
+}
+
+// ApplicationIndexerWithResult supports jobs that can finish a run successfully
+// before their index is caught up. The callback reports changes during the run.
+// The returned bool is the final readiness when err is nil.
+type ApplicationIndexerWithResult interface {
+	ApplicationIndexer
+	RunIndexingWithResult(context.Context, func(bool)) (bool, error)
+}
+
+func runApplicationIndexer(ctx context.Context, indexer ApplicationIndexer, ready func(bool)) (bool, error) {
+	if worker, ok := indexer.(ApplicationIndexerWithResult); ok {
+		return worker.RunIndexingWithResult(ctx, ready)
+	}
+	err := indexer.RunIndexing(ctx, ready)
+	return err == nil, err
 }
 
 type Application struct {
@@ -101,11 +118,15 @@ func LaunchApplication(ctx context.Context, indexer ApplicationIndexer, routes *
 		monitor = newDevMonitor()
 		run = context.WithValue(run, devMonitorKey{}, monitor)
 	}
-	var indexing chan error
+	type indexingResult struct {
+		ready bool
+		err   error
+	}
+	var indexing chan indexingResult
 	if indexer == nil {
 		setReady(true)
 	} else {
-		indexing = make(chan error, 1)
+		indexing = make(chan indexingResult, 1)
 		indexCtx := metrics.WithDatabase(run, routes.Metrics)
 		indexCtx = metrics.WithRPC(indexCtx, routes.Metrics)
 		indexCtx = metrics.WithChainSync(indexCtx, routes.Metrics)
@@ -113,7 +134,10 @@ func LaunchApplication(ctx context.Context, indexer ApplicationIndexer, routes *
 		indexCtx = metrics.WithReorgs(indexCtx, routes.Metrics)
 		indexCtx = metrics.WithHistorical(indexCtx, routes.Metrics)
 		indexCtx = metrics.WithHandlers(indexCtx, routes.Metrics)
-		go func(out chan<- error) { out <- indexer.RunIndexing(indexCtx, setReady) }(indexing)
+		go func(out chan<- indexingResult) {
+			ready, err := runApplicationIndexer(indexCtx, indexer, setReady)
+			out <- indexingResult{ready: ready, err: err}
+		}(indexing)
 	}
 	var reporters sync.WaitGroup
 	if monitor != nil {
@@ -125,10 +149,11 @@ func LaunchApplication(ctx context.Context, indexer ApplicationIndexer, routes *
 		select {
 		case <-run.Done():
 		case <-listener.Done():
-		case app.err = <-indexing:
+		case result := <-indexing:
+			app.err = result.err
 			indexing = nil
 			if app.err == nil && run.Err() == nil {
-				setReady(true)
+				setReady(result.ready)
 				select {
 				case <-run.Done():
 				case <-listener.Done():
@@ -141,7 +166,7 @@ func LaunchApplication(ctx context.Context, indexer ApplicationIndexer, routes *
 		defer finish()
 		httpErr := listener.Shutdown(shutdown)
 		if indexing != nil {
-			app.err = <-indexing
+			app.err = (<-indexing).err
 		}
 		setReady(false)
 		if errors.Is(app.err, context.Canceled) || ctx.Err() != nil && errors.Is(app.err, ctx.Err()) {

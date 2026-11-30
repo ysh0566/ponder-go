@@ -28,6 +28,11 @@ type publishingIndexer struct {
 }
 
 func (p *publishingIndexer) RunIndexing(ctx context.Context, ready func(bool)) error {
+	_, err := p.RunIndexingWithResult(ctx, ready)
+	return err
+}
+
+func (p *publishingIndexer) RunIndexingWithResult(ctx context.Context, ready func(bool)) (bool, error) {
 	run, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var mu sync.Mutex
@@ -51,15 +56,14 @@ func (p *publishingIndexer) RunIndexing(ctx context.Context, ready func(bool)) e
 		}
 		ready(caughtUp)
 	}
-	err := p.indexer.RunIndexing(run, report)
+	caughtUp, err := runApplicationIndexer(run, p.indexer, report)
 	if err == nil && run.Err() == nil {
-		// A bounded indexer may report completion by returning successfully.
-		report(true)
+		report(caughtUp)
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	if publishErr != nil {
-		return fmt.Errorf("publish query views in %s: %w", p.namespace, publishErr)
+		return false, fmt.Errorf("publish query views in %s: %w", p.namespace, publishErr)
 	}
-	return err
+	return caughtUp && err == nil && run.Err() == nil, err
 }
