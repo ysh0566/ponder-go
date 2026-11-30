@@ -19,7 +19,8 @@ import (
 	"github.com/ysh0566/ponder-go/store"
 )
 
-// RuntimeLiveOptions enables live polling for default multichain and Isolated deployments.
+// RuntimeLiveOptions enables live polling for default multichain, Isolated and
+// single-chain Omnichain deployments.
 // Wait is a cancellable scheduling boundary; OnProgress observes completed
 // native transitions and cannot supply fetched blocks or database receipts.
 type RuntimeLiveOptions struct {

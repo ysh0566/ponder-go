@@ -79,8 +79,8 @@ func openManagedLiveRuntime(ctx context.Context, o IndependentStorageOptions, in
 		if !in.SourceCheckpoints {
 			return nil, fmt.Errorf("%s requires source checkpoints", o.Ordering)
 		}
-		if in.Continuous && o.Ordering == schema.Omnichain {
-			return nil, fmt.Errorf("omnichain requires the bounded finalized runtime format")
+		if in.Continuous && o.Ordering == schema.Omnichain && len(in.Chains) != 1 {
+			return nil, fmt.Errorf("multiple Omnichain chains currently require the bounded finalized runtime")
 		}
 		for _, chain := range in.Chains {
 			head, ok := in.FinalizedHeads[chain.ID]
@@ -95,7 +95,8 @@ func openManagedLiveRuntime(ctx context.Context, o IndependentStorageOptions, in
 				return nil, fmt.Errorf("chain %d start block exceeds acquired finality", chain.ID)
 			}
 		}
-		in.runtimeOmnichain = o.Ordering == schema.Omnichain
+		in.runtimeOmnichain = o.Ordering == schema.Omnichain && !in.Continuous
+		in.runtimeSingleOmnichain = o.Ordering == schema.Omnichain && in.Continuous
 		in.runtimeIsolated = o.Ordering == schema.Isolated
 	}
 	opts, err := normalizeManagedLiveOptions(o, in.ManagedLiveOptions)

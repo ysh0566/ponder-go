@@ -32,7 +32,8 @@ type runtimeRunnerCallbackKey struct{}
 // RuntimeOptions selects the owned RuntimeRunner lifecycle. A nil Live runs a
 // fixed range. Default multichain supports setup and per-chain RPC caching in
 // either mode. Isolated supports finalized ranges or continuous per-chain
-// finality and reorgs. Finite Omnichain ranges require locally finalized ends. Setup
+// finality and reorgs. Omnichain supports continuous indexing with one participating
+// chain. Multi-chain Omnichain snapshots consume finalized ranges. Setup
 // reads must fit within the common finalized checkpoint.
 // BuildID identifies handler code. OpenID is unique to a single opening.
 type RuntimeOptions struct {
@@ -167,9 +168,9 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 		}
 	}()
 	if b == nil || (b.Ordering != "multichain" && b.Ordering != "omnichain" && b.Ordering != string(schema.Isolated)) || len(b.Chains) == 0 || len(b.Chains) != len(b.EventCallbacks) || len(b.Chains) != len(b.Contracts) || len(b.Chains) != len(b.SetupCallbacks) {
-		return nil, fmt.Errorf("runtime closure requires a complete multichain, finalized omnichain or isolated executable build")
+		return nil, fmt.Errorf("runtime closure requires a complete multichain, omnichain or isolated executable build")
 	}
-	if o.Historical.Clock != nil && b.Ordering != "omnichain" {
+	if o.Historical.Clock != nil && (b.Ordering != "omnichain" || o.Live != nil) {
 		return nil, fmt.Errorf("this ordering does not support historical Clock")
 	}
 	// These modes commit the safe checkpoint in the same transaction as the batch.
@@ -179,11 +180,11 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 	if o.OmnichainFinalizedPrefix && (b.Ordering != "omnichain" || o.Live != nil || o.OmnichainFinalityPollInterval != 0) {
 		return nil, fmt.Errorf("OmnichainFinalizedPrefix requires an Omnichain snapshot without Live or finality polling")
 	}
-	if o.OmnichainFinalityPollInterval < 0 || (o.OmnichainFinalityPollInterval > 0 && b.Ordering != "omnichain") {
-		return nil, fmt.Errorf("OmnichainFinalityPollInterval requires a nonnegative interval and Omnichain ordering")
+	if o.OmnichainFinalityPollInterval < 0 || (o.OmnichainFinalityPollInterval > 0 && (b.Ordering != "omnichain" || o.Live != nil)) {
+		return nil, fmt.Errorf("OmnichainFinalityPollInterval requires a nonnegative interval and a finalized Omnichain run")
 	}
-	if b.Ordering == "omnichain" && o.Live != nil {
-		return nil, fmt.Errorf("%s currently requires bounded finalized runtime", b.Ordering)
+	if b.Ordering == "omnichain" && o.Live != nil && len(b.Chains) != 1 {
+		return nil, fmt.Errorf("multiple Omnichain chains currently require the bounded finalized runtime")
 	}
 	const maxQuerySize = 12000
 	if o.Historical.QuerySize < 0 || o.Historical.QuerySize > maxQuerySize {
@@ -232,7 +233,7 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 			}
 			return nil, fmt.Errorf("runtime chain requires callbacks")
 		}
-		if b.Ordering == "omnichain" {
+		if r.finalizedOmnichain() {
 			dense, err := omnichainDenseCallbacks(b.EventCallbacks[i], o.OmnichainFinalizedPrefix)
 			if err != nil {
 				return nil, err
