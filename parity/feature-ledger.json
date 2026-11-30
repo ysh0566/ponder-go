@@ -3677,7 +3677,7 @@
         "parity/runs/native-seeded-erc20/RESULT.md",
         "parity/runs/native-erc20-live-restart/RESULT.md"
       ],
-      "remaining": "Initial header read failures and a live RPC retry followed by a SQL error and mid-block restart are covered. Other fault schedules, live forks and five other applications remain open."
+      "remaining": "Initial header read failures and a live RPC retry followed by a SQL error and mid-block restart are covered. Other fault schedules, live forks and four other applications remain open."
     },
     {
       "id": "native-uniswap-v4-history",
@@ -3702,6 +3702,31 @@
         "parity/runs/native-uniswap-v4-history/RESULT.md"
       ],
       "remaining": "Randomized faults, live forks and restart schedules for this application remain open."
+    },
+    {
+      "id": "native-assessment-history",
+      "status": "verified_subset",
+      "implementation_files": [
+        "parity/simulation/assessment/config.json",
+        "parity/simulation/assessment/capture.py",
+        "parity/simulation/assessment/oracle.test.mjs",
+        "parity/simulation/reference-database.mjs"
+      ],
+      "native_test_files": [
+        "runtime/simulation_assessment_test.go",
+        "runtime/simulation_erc20_test.go"
+      ],
+      "upstream_sources": [
+        "simulation-test/apps/assessment/ponder.config.ts",
+        "simulation-test/apps/assessment/ponder.schema.ts",
+        "simulation-test/apps/assessment/src/index.ts",
+        "packages/core/src/runtime/events.ts",
+        "packages/core/src/rpc/actions.ts"
+      ],
+      "evidence": [
+        "parity/runs/native-assessment-history/RESULT.md"
+      ],
+      "remaining": "The fixed historical comparison begins at normalized event input. Complete RPC acquisition, randomized failures, restart, live forks and cross-chain scheduling for this application remain open."
     }
   ]
 }

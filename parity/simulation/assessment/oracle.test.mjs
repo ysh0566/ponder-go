@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { gunzipSync } from "node:zlib";
+import { buildEvents, decodeEvents } from "@/runtime/events.js";
+import { ponder } from "ponder:registry";
+import * as schemaExports from "@app/ponder.schema.ts";
+import "@app/src/index.ts";
+import { referenceTables } from "../reference-database.mjs";
+
+const here = import.meta.dirname;
+const req = createRequire(path.join(process.env.PONDER_UPSTREAM, "simulation-test/package.json"));
+const { toEventSelector, toFunctionSelector } = req("viem");
+const seedrandom = req("seedrandom");
+const seed = "8d07d00f53fe5beaf19c06696ea4e00120112ef753404e576372fc1fe18f4d13";
+
+function blockEvents(row, chain, callbacks) {
+  const { number, timestamp } = row.header;
+  const block = { ...row.header, number: BigInt(number), timestamp: BigInt(timestamp) };
+  const transactions = new Map();
+  for (const { transactionIndex, transactionHash } of [...row.logs, ...row.calls]) {
+    const prev = transactions.get(transactionIndex);
+    if (prev) assert.equal(prev.hash, transactionHash);
+    transactions.set(transactionIndex, { hash: transactionHash, transactionIndex, blockNumber: number });
+  }
+  const raw = buildEvents({
+    eventCallbacks: callbacks, blocks: [block], chainId: chain.id, childAddresses: new Map(),
+    logs: row.logs.map(log => ({ ...log, blockNumber: number, blockHash: block.hash })),
+    traces: row.calls.map(call => ({ ...call, blockNumber: number, type: "CALL" })),
+    transactions: [...transactions.values()].sort((a, b) => a.transactionIndex - b.transactionIndex),
+    transactionReceipts: [],
+  });
+  const events = decodeEvents({ logger: { debug: assert.fail } }, chain, callbacks, raw);
+  assert.equal(events.length, row.logs.length + row.calls.length);
+  return events;
+}
+
+test("assessment compares each chain's callback stream and final state", async () => {
+  const options = ["multichain", "omnichain", "experimental_isolated"];
+  process.env.ORDERING = options[Math.floor(options.length * seedrandom(seed + "ordering")())];
+  const { default: app } = await import("@app/ponder.config.ts");
+  const cfg = JSON.parse(fs.readFileSync(path.join(here, "config.json")));
+  const source = app.contracts.weth9;
+  assert.equal(app.ordering, cfg.ordering);
+  assert.deepEqual(source.chain, cfg.contracts.weth9.chain);
+  assert.deepEqual(source.abi, cfg.contracts.weth9.abi);
+  assert.equal(source.includeCallTraces, cfg.contracts.weth9.includeCallTraces);
+  const archive = JSON.parse(gunzipSync(fs.readFileSync(path.join(here, "archive.json.gz"))));
+  assert.deepEqual(Object.keys(archive).sort(), Object.keys(app.chains).sort());
+  const handlers = new Map(ponder.fns.map(({ name, fn }) => [name, fn]));
+  const streams = {};
+  const rows = await referenceTables("assessment", app.ordering, schemaExports, async db => {
+    for (const [name, blocks] of Object.entries(archive)) {
+      const chain = { name, ...app.chains[name] };
+      const spec = source.chain[name];
+      const address = spec.address.toLowerCase();
+      const context = { db, chain, contracts: { weth9: { ...spec, address } } };
+      assert.equal(chain.id, cfg.chains[name].id);
+      assert.equal(blocks.length, spec.endBlock - spec.startBlock + 1);
+      const common = { chainId: chain.id, fromBlock: spec.startBlock, toBlock: spec.endBlock };
+      const callbacks = source.abi.map(abiItem => {
+        const log = abiItem.type === "event";
+        return { chain, type: "contract", abiItem, name: log ? "weth9:Transfer" : "weth9.transfer()",
+          filter: log ? { ...common, type: "log", address, topic0: toEventSelector(abiItem) } :
+            { ...common, type: "trace", toAddress: address, functionSelector: toFunctionSelector(abiItem), callType: "CALL" } };
+      });
+      await handlers.get("weth9:setup")({ context });
+      const digest = createHash("sha256");
+      let logs = 0, calls = 0, previous = "";
+      for (const [i, row] of blocks.entries()) {
+        assert.equal(row.header.number, spec.startBlock + i);
+        if (i > 0) assert.equal(row.header.parentHash, blocks[i - 1].header.hash);
+        for (const { event, eventCallback } of blockEvents(row, chain, callbacks)) {
+          assert.ok(previous < event.id);
+          previous = event.id;
+          const location = event.log ? event.log.logIndex : JSON.stringify(event.trace.traceAddress);
+          digest.update([eventCallback.name, event.id, event.transaction.hash, location].join("|") + "\n");
+          if (event.log) logs++; else calls++;
+          await handlers.get(eventCallback.name)({ event, context });
+        }
+      }
+      assert.ok(logs > 0 && calls > 0);
+      streams[name] = { logs, calls, sha256: digest.digest("hex") };
+    }
+  }, async client => (await client.query("SELECT * FROM public.state ORDER BY chain_id")).rows);
+  const result = { streams, rows };
+  const file = path.join(here, "reference.json");
+  if (process.env.PONDER_WRITE_REFERENCE === "1") fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
+  else assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));
+});

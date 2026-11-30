@@ -1,0 +1,78 @@
+{
+  "ordering": "multichain",
+  "chains": {
+    "mainnet": {
+      "id": 1
+    },
+    "optimism": {
+      "id": 10
+    },
+    "base": {
+      "id": 8453
+    }
+  },
+  "contracts": {
+    "weth9": {
+      "chain": {
+        "mainnet": {
+          "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+          "startBlock": 22547400,
+          "endBlock": 22547650
+        },
+        "optimism": {
+          "address": "0x4200000000000000000000000000000000000006",
+          "startBlock": 136213300,
+          "endBlock": 136213550
+        },
+        "base": {
+          "address": "0x4200000000000000000000000000000000000006",
+          "startBlock": 30618000,
+          "endBlock": 30618250
+        }
+      },
+      "abi": [
+        {
+          "type": "event",
+          "name": "Transfer",
+          "inputs": [
+            {
+              "type": "address",
+              "name": "from",
+              "indexed": true
+            },
+            {
+              "type": "address",
+              "name": "to",
+              "indexed": true
+            },
+            {
+              "type": "uint256",
+              "name": "value"
+            }
+          ]
+        },
+        {
+          "type": "function",
+          "name": "transfer",
+          "stateMutability": "nonpayable",
+          "inputs": [
+            {
+              "type": "address",
+              "name": "to"
+            },
+            {
+              "type": "uint256",
+              "name": "amount"
+            }
+          ],
+          "outputs": [
+            {
+              "type": "bool"
+            }
+          ]
+        }
+      ],
+      "includeCallTraces": true
+    }
+  }
+}
