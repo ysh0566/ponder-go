@@ -120,6 +120,18 @@ func factoryTraceSame(got, want any) bool {
 	return err == nil && string(a) == string(b)
 }
 func factoryTraceHandler(g factoryTraceGolden, receipts bool) func(string) indexing.Handler {
+	return factoryTraceHandlerForOrdering(g, receipts, schema.Multichain)
+}
+
+func factoryTraceAccount(ordering schema.Ordering, chain uint64, key string, height uint64) store.Row {
+	row := store.Row{"id": key, "balance": new(big.Int).SetUint64(height)}
+	if ordering == schema.Isolated {
+		row["chainId"] = chain
+	}
+	return row
+}
+
+func factoryTraceHandlerForOrdering(g factoryTraceGolden, receipts bool, ordering schema.Ordering) func(string) indexing.Handler {
 	return func(name string) indexing.Handler {
 		return func(ctx context.Context, a *indexing.HandlerArgs) error {
 			tx, err := factoryTransferProperty(a, "transaction", "hash")
@@ -176,7 +188,7 @@ func factoryTraceHandler(g factoryTraceGolden, receipts bool) func(string) index
 					if err != nil {
 						return err
 					}
-					_, err = a.Context.DB.InsertOne(ctx, "account", store.Row{"id": fmt.Sprintf("%d:%s:%v", finiteChain(a), name, a.Event.Get("id")), "balance": big.NewInt(int64(n))}, store.Conflict{})
+					_, err = a.Context.DB.InsertOne(ctx, "account", factoryTraceAccount(ordering, finiteChain(a), fmt.Sprintf("%d:%s:%v", finiteChain(a), name, a.Event.Get("id")), n), store.Conflict{})
 					return err
 				}
 			}
