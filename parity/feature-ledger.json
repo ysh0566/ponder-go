@@ -1130,9 +1130,10 @@
         "parity/test-ledger.json",
         "parity/discovery-audit.json",
         "parity/runs/native-go-indexer-reaudit/RESULT.md",
-        "parity/runs/native-uniswap-v3-flash-history/RESULT.md"
+        "parity/runs/native-uniswap-v3-flash-history/RESULT.md",
+        "parity/runs/native-super-assessment-history/RESULT.md"
       ],
-      "remaining": "Five fixed-history application comparisons are complete. Three applications, additional seeded fault schedules and live forks remain open."
+      "remaining": "Six fixed-history application comparisons are complete. Basepaint, The Compact, additional fault schedules and live forks remain open."
     },
     {
       "id": "strict-ts-source-compatibility",
@@ -3756,6 +3757,30 @@
         "parity/runs/native-uniswap-v3-flash-history/RESULT.md"
       ],
       "remaining": "The two-table comparison covers canonical historical logs and immutable pool reads. Full historical scheduling, restart schedules and live forks for this application remain open."
+    },
+    {
+      "id": "native-super-assessment-history",
+      "status": "verified_subset",
+      "implementation_files": [
+        "parity/simulation/super-assessment/plan.json",
+        "parity/simulation/super-assessment/capture.py",
+        "parity/simulation/super-assessment/oracle.test.mjs",
+        "parity/simulation/reference-database.mjs"
+      ],
+      "native_test_files": [
+        "runtime/simulation_super_assessment_test.go"
+      ],
+      "upstream_sources": [
+        "simulation-test/apps/super-assessment/ponder.config.ts",
+        "simulation-test/apps/super-assessment/ponder.schema.ts",
+        "simulation-test/apps/super-assessment/src/index.ts",
+        "simulation-test/src/index.ts",
+        "packages/core/src/runtime/events.ts"
+      ],
+      "evidence": [
+        "parity/runs/native-super-assessment-history/RESULT.md"
+      ],
+      "remaining": "The historical comparison covers one published seed from normalized data. Other seeds, end-to-end RPC scheduling, recovery and live forks for this application remain open."
     }
   ]
 }

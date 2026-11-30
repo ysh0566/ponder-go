@@ -1602,3 +1602,13 @@ go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationUnis
 ```
 
 核对区间是 Ethereum 主网第 20,000,000 至 20,372,000 块，包含两端。测试根据官方工厂的 `PoolCreated` 记录筛出 40 个池，按链上顺序将 318 条 `Flash` 交给 Go 回调。两个数据库都要核对事件顺序，以及 `token_borrowed` 和 `token_paid` 中每个代币的金额。上游在代币首次入表时用 `paid0/paid1` 初始化 `token_paid`，后续事件按借出量 `amount0/amount1` 累加。[来源、金额规则和参考结果](../parity/runs/native-uniswap-v3-flash-history/RESULT.md)
+
+## 复现 super-assessment 历史对账
+
+从仓库根目录运行下列命令。准备好 PGlite 驱动，并将 `PONDER_TEST_POSTGRES` 指向专用的测试数据库。Go 回放读取仓库内的链上记录。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationSuperAssessment$' ./runtime
+```
+
+该种子选中七个回调。测试读取 Ethereum、Optimism 和 Base 的 1,104 个区块，核对各链回调的来源过滤条件和执行顺序，再逐行比较检查点、区块、交易、回执、调用轨迹及日志六张业务表。区块表为每个已执行回调写一行，同一区块可以出现多次。交易回执表仅在回调带有回执时写入。本次历史中有 10,841 行交易记录，其中 13 行回调带有回执。[种子、区间和六表行数](../parity/runs/native-super-assessment-history/RESULT.md)
