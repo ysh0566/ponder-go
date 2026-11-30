@@ -300,6 +300,13 @@ func TestRuntimeIsolatedOfflineReopen(t *testing.T) {
 				out, err := r.Run(metrics.WithHistorical(metrics.WithChainSync(ctx, registry), registry))
 				assertBackfillTimes(t, registry, "one", false, false)
 				assertBackfillTimes(t, registry, "two", !deepFork, !deepFork)
+				body, scrapeErr := registry.Collect(ctx)
+				if scrapeErr != nil || strings.Contains(body, `_indexing_seconds{chain="one"}`) || deepFork && strings.Contains(body, `_indexing_seconds{chain="two"}`) {
+					t.Fatalf("unexpected historical series for an offline peer: %v", scrapeErr)
+				}
+				if !deepFork {
+					assertHistoricalCoverage(t, registry, "two", "indexing_seconds", 2, 1, 1)
+				}
 				if !held || !out.Recovered {
 					t.Fatalf("healthy commit=%t result=%+v: %v", held, out, err)
 				}

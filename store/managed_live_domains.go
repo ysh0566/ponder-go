@@ -300,15 +300,19 @@ func (d *ManagedLiveDomains) gate(ctx context.Context) error {
 	}
 	return nil
 }
-func (d *ManagedLiveDomains) Control(ctx context.Context) (ManagedLiveControl, error) {
+func (d *ManagedLiveDomains) verifiedState(ctx context.Context) (managedLiveDurable, error) {
 	if !d.mu.TryLock() {
-		return ManagedLiveControl{}, ErrManagedLiveBusy
+		return managedLiveDurable{}, ErrManagedLiveBusy
 	}
 	defer d.mu.Unlock()
 	if err := d.gate(ctx); err != nil {
-		return ManagedLiveControl{}, err
+		return managedLiveDurable{}, err
 	}
-	return d.live().Control(ctx)
+	return d.live().readVerifiedState(ctx)
+}
+func (d *ManagedLiveDomains) Control(ctx context.Context) (ManagedLiveControl, error) {
+	state, err := d.verifiedState(ctx)
+	return state.Control, err
 }
 func (d *ManagedLiveDomains) Ready(ctx context.Context) (bool, error) {
 	if d.live().opts.liveRuntime {

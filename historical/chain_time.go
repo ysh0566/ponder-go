@@ -10,7 +10,7 @@ import (
 
 // The historical end is capped at opening finality. Persisted business
 // checkpoints establish cached time independently of the RPC cache.
-func beginChainTime(r *metrics.Registry, name, start, end, finalized, recovered string) (*metrics.HistoricalChainTime, error) {
+func beginChainTime(r *metrics.Registry, name, start, end, recovered string) (*metrics.HistoricalChainTime, error) {
 	if r == nil {
 		return nil, nil
 	}
@@ -18,7 +18,7 @@ func beginChainTime(r *metrics.Registry, name, start, end, finalized, recovered 
 	if err != nil {
 		return nil, err
 	}
-	last, err := checkpoint.Decode(min(end, finalized))
+	last, err := checkpoint.Decode(end)
 	if err != nil {
 		return nil, err
 	}
@@ -62,10 +62,31 @@ func omnichainTimes(registry *metrics.Registry, chains []source.SourceHistorical
 	}
 	times := make([]*metrics.HistoricalChainTime, len(chains))
 	for i, chain := range chains {
-		times[i], err = beginChainTime(registry, fmt.Sprint(chain.Chain["name"]), *start, *end, *finalized, cursors[chain.Local.ChainID])
+		times[i], err = beginChainTime(registry, fmt.Sprint(chain.Chain["name"]), *start, min(*end, *finalized), cursors[chain.Local.ChainID])
 		if err != nil {
 			return nil, err
 		}
 	}
 	return times, nil
+}
+
+// The authenticated acquisition range covers the safe cursor through the
+// opening historical end. On a warm start the first block can be behind
+// that range, in the retained business branch.
+func runtimeChainTime(registry *metrics.Registry, name string, start, end uint64, first, recovered string, lineage *runtimeLineage) (*metrics.HistoricalChainTime, error) {
+	if start >= end {
+		return registry.BeginHistoricalChainTime(name, 0, 0, 0), nil
+	}
+	if first == "" {
+		h, err := lineage.head(start)
+		if err != nil {
+			return nil, err
+		}
+		first = h.Checkpoint
+	}
+	h, err := lineage.head(end)
+	if err != nil {
+		return nil, err
+	}
+	return beginChainTime(registry, name, first, h.Checkpoint, recovered)
 }

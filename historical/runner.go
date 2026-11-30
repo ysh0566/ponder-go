@@ -351,7 +351,7 @@ func (r *Runner) Run(ctx context.Context) (result Result, err error) {
 		if measurements := metrics.Historical(run); measurements != nil {
 			times = make(map[uint64]*metrics.HistoricalChainTime, len(initial))
 			for _, c := range initial {
-				times[c.ChainID], e = beginChainTime(measurements, names[c.ChainID], c.Start, end[c.ChainID], c.Finalized, cursors[c.ChainID])
+				times[c.ChainID], e = beginChainTime(measurements, names[c.ChainID], c.Start, min(end[c.ChainID], c.Finalized), cursors[c.ChainID])
 				if e != nil {
 					return e
 				}

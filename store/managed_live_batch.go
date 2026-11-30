@@ -168,13 +168,13 @@ func (m *ManagedLive) readDurableState(ctx context.Context, q Querier, prior boo
 	return d, actual, nil
 }
 
-func (m *ManagedLive) readVerifiedControl(ctx context.Context) (ManagedLiveControl, error) {
+func (m *ManagedLive) readVerifiedState(ctx context.Context) (managedLiveDurable, error) {
 	if err := m.usable(ctx); err != nil {
-		return ManagedLiveControl{}, err
+		return managedLiveDurable{}, err
 	}
 	unlock, err := m.owner.lockMetadataRead(ctx)
 	if err != nil {
-		return ManagedLiveControl{}, err
+		return managedLiveDurable{}, err
 	}
 	defer unlock()
 	backend := m.owner.s.Backend
@@ -183,14 +183,14 @@ func (m *ManagedLive) readVerifiedControl(ctx context.Context) (ManagedLiveContr
 	}
 	tx, err := backend.Begin(ctx)
 	if err != nil {
-		return ManagedLiveControl{}, err
+		return managedLiveDurable{}, err
 	}
 	defer tx.Rollback(context.Background())
 	if err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"); err != nil {
-		return ManagedLiveControl{}, err
+		return managedLiveDurable{}, err
 	}
 	if err := m.owner.requireLease(ctx, tx); err != nil {
-		return ManagedLiveControl{}, err
+		return managedLiveDurable{}, err
 	}
 	d, _, err := m.readDurable(ctx, tx)
 	if err == nil {
@@ -199,7 +199,7 @@ func (m *ManagedLive) readVerifiedControl(ctx context.Context) (ManagedLiveContr
 	if err == nil {
 		err = m.usable(ctx)
 	}
-	return d.Control, err
+	return d, err
 }
 
 func (m *ManagedLive) insertLiveProof(ctx context.Context, tx Transaction, head ManagedLiveHead) error {

@@ -424,5 +424,6 @@ func (m *ManagedLive) reconcileOpen(ctx context.Context, commitErr error) error 
 // Control reads the exact durable generation. Returned containers do not alias
 // the options or in-memory owner. It does not assert readiness or live execution.
 func (m *ManagedLive) Control(ctx context.Context) (ManagedLiveControl, error) {
-	return m.readVerifiedControl(ctx)
+	state, err := m.readVerifiedState(ctx)
+	return state.Control, err
 }
