@@ -1622,3 +1622,16 @@ go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationTheC
 ```
 
 两种数据库都要复现 951 次回调的链内顺序和事件 ID，并逐列核对 12 张业务表中的 1,215 行。这包括转入和转出明细、按账户和资源锁计算的余额，以及首次遇到代币时查询的名称、符号和精度。自行编写 Go 索引器时，可在 JSON 表声明中使用十进制字符串为 `bigint` 列指定默认值，例如 `"default": "0"`。回调省略该列时，读取到的值为 `*big.Int`。[区间、数据来源与参考结果](../parity/runs/native-the-compact-history/RESULT.md)
+
+## 复现双库在分叉期间的进程恢复
+
+默认多链索引器使用独立业务库和同步库时，可以从同一部署重新打开并继续重放。下列测试先让两条链都处理到第 3 块，再对第一条链从第 2 块开始切换分支。新分支注册不同的工厂子合约。当第 3 块中的子合约 CALL 已经写入事务时，测试结束一个数据库进程，然后用同一对库核对两次重开后的结果。
+
+在仓库根目录运行。测试使用自己创建的数据目录与数据库实例。`PONDER_M45_TEST_ROOT` 指向可写临时目录。PostgreSQL 用例需要把 `PONDER_TEST_POSTGRES_BINDIR` 指向含 `initdb` 和 `pg_ctl` 的安装目录，或通过 `PONDER_TEST_POSTGRES_ENGINE_IMAGE` 指定本机已准备好的 PostgreSQL 镜像。PGlite 需要安装项目固定版本的 Node 驱动。
+
+```sh
+export PONDER_M45_TEST_ROOT="$(mktemp -d)"
+go test -p 1 -count=1 -timeout=15m -v -run '^TestDualStoreMixedSourceEngineRecovery$' ./historical
+```
+
+完整运行包含三个目标。PostgreSQL 进程管理两个命名空间，PGlite 业务库和同步库各有独立进程。恢复后，两条链的游标均指向各自的规范第 4 块，重放目标为空，业务表包含 2 条工厂记录与 27 条 CALL 记录。[测试范围和复现命令](../parity/runs/native-dual-mixed-engine/RESULT.md)
