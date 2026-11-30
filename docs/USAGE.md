@@ -1192,6 +1192,10 @@ func backfillPrefix(ctx context.Context, opts historical.RuntimeOptions, openID 
 
 此模式适用于有限区间，保留 `Live` 和 `OmnichainFinalityPollInterval` 的零值。如果仍有链的结束块待确认，`Run` 正常返回，`Ready` 和 `Completed` 都为 `false`。已提交的业务写入和检查点保存在数据库中。使用相同的链头重开不会重复入账。所有结束块在本链最终确认后，运行器按全局顺序补齐剩余回调，再发布部署并报告就绪。[双后端回填与中断恢复](../parity/runs/native-omnichain-finalized-prefix/RESULT.md)
 
+通过 `runtime.LaunchApplication` 启动这个作业时，部分回填结束后 HTTP 继续监听。`/health` 返回 200，`/ready` 保持 503。要继续回填，先正常停止这个进程以释放两库，再使用新的 `OpenID` 启动同一部署。各链的结束区块都达到最终性并处理完毕后，`/ready` 返回 200。使用 `runtime.PublishViewsOnReady` 时，部分回填结束后查询视图仍指向原部署。[HTTP 就绪与视图切换验证](../parity/runs/native-prefix-application-readiness/RESULT.md)
+
+若自行封装索引器，`runtime.ApplicationIndexerWithResult` 的 `RunIndexingWithResult` 方法可以返回本次运行结束时的就绪值。包装器应将这个值传给调用方。只有 `RunIndexing` 方法的有限作业仍可通过返回 `nil` 告知应用索引已完成。
+
 #### 配置双库 Omnichain 的区块回调
 
 例如，在 Go 来源配置的 `blocks` 字段中加入以下两个来源，然后向 `config.BuildSourceIndexing` 注册 `Sample:block` 和 `Audit:block`。采样从各自的 `startBlock` 开始，两个端点都包含在内。

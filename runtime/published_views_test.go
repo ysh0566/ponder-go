@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -100,6 +101,19 @@ func TestPublishViewsOnReady(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+	}
+	read("before")
+
+	partial, err := PublishViewsOnReady(resultTestIndexer(func(context.Context, func(bool)) (bool, error) {
+		return false, nil
+	}), next, views)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notifications []bool
+	complete, err := runApplicationIndexer(ctx, partial, func(v bool) { notifications = append(notifications, v) })
+	if err != nil || complete || !slices.Equal(notifications, []bool{false}) {
+		t.Fatalf("partial publication: complete=%v, readiness=%v, error=%v", complete, notifications, err)
 	}
 	read("before")
 

@@ -179,10 +179,18 @@ func (r *RuntimeRunner) acquireRuntimeBlock(ctx context.Context, epoch *indexing
 // RunIndexing allows a managed multichain or omnichain build to use
 // runtime.LaunchApplication and its normal HTTP lifecycle.
 func (r *RuntimeRunner) RunIndexing(ctx context.Context, ready func(bool)) error {
+	_, err := r.RunIndexingWithResult(ctx, ready)
+	return err
+}
+
+// RunIndexingWithResult preserves the readiness of a partial finalized backfill
+// when the application keeps serving after this opening finishes.
+func (r *RuntimeRunner) RunIndexingWithResult(ctx context.Context, ready func(bool)) (bool, error) {
 	ready(false)
 	result, err := r.run(ctx, ready)
-	ready(err == nil && result.Ready)
-	return err
+	caughtUp := err == nil && result.Ready
+	ready(caughtUp)
+	return caughtUp, err
 }
 
 func (r *RuntimeRunner) Run(ctx context.Context) (RuntimeResult, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -104,5 +105,88 @@ func TestApplicationServeOnly(t *testing.T) {
 	cancel()
 	if err := app.Wait(); err != nil || routes.Ready.Load() {
 		t.Fatalf("query-only shutdown: %v", err)
+	}
+}
+
+type resultTestIndexer func(context.Context, func(bool)) (bool, error)
+
+func (r resultTestIndexer) RunIndexingWithResult(ctx context.Context, ready func(bool)) (bool, error) {
+	return r(ctx, ready)
+}
+
+func (r resultTestIndexer) RunIndexing(ctx context.Context, ready func(bool)) error {
+	_, err := r(ctx, ready)
+	return err
+}
+
+func TestApplicationFiniteReadiness(t *testing.T) {
+	ctx := t.Context()
+	backend := stagedBackend(t, ctx, "pglite", "memory://")
+	defer backend.Close()
+	db, err := store.New(ctx, backend, schema.Schema{}, "ponder_go_finite_readiness", schema.Multichain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"partial", "complete", "implicit-completion"} {
+		t.Run(name, func(t *testing.T) {
+			finished := name != "partial"
+			run, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			entered, release := make(chan struct{}), make(chan struct{})
+			worker := resultTestIndexer(func(ctx context.Context, report func(bool)) (bool, error) {
+				report(!finished)
+				close(entered)
+				select {
+				case <-release:
+					return finished, nil
+				case <-ctx.Done():
+					return false, ctx.Err()
+				}
+			})
+			var indexer ApplicationIndexer = worker
+			if name == "implicit-completion" {
+				indexer = viewTestIndexer(worker.RunIndexing)
+			}
+			app, err := LaunchApplication(run, indexer, query.New(db), "127.0.0.1", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Shutdown(context.Background())
+			select {
+			case <-entered:
+			case <-run.Done():
+				t.Fatal(run.Err())
+			}
+			awaitStatus := func(path string, want int) {
+				t.Helper()
+				for {
+					req, err := http.NewRequestWithContext(run, http.MethodGet, "http://"+app.Addr().String()+path, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						t.Fatalf("waiting for %s to return %d: %v", path, want, err)
+					}
+					resp.Body.Close()
+					if resp.StatusCode == want {
+						return
+					}
+					select {
+					case <-time.After(10 * time.Millisecond):
+					case <-run.Done():
+						t.Fatal(run.Err())
+					}
+				}
+			}
+			before, after := http.StatusServiceUnavailable, http.StatusOK
+			if !finished {
+				before, after = after, before
+			}
+			awaitStatus("/ready", before)
+			close(release)
+			awaitStatus("/ready", after)
+			awaitStatus("/health", http.StatusOK)
+		})
 	}
 }
