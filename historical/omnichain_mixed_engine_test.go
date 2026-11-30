@@ -15,8 +15,8 @@ import (
 )
 
 func TestDualStoreOmnichainMixedSourceEngineRecovery(t *testing.T) {
-	t.Run("replacement", func(t *testing.T) { runMixedEngineTargets(t, schema.Omnichain, 1) })
-	t.Run("peer", func(t *testing.T) { runMixedEngineTargets(t, schema.Omnichain, 2) })
+	t.Run("replacement", func(t *testing.T) { runMixedEngineTargets(t, schema.Omnichain, 1, "Worker.mix()") })
+	t.Run("peer", func(t *testing.T) { runMixedEngineTargets(t, schema.Omnichain, 2, "Worker.mix()") })
 }
 
 // Both chains append to the same business row in the actual callback transaction.
@@ -73,7 +73,7 @@ func finalizeMixedEnds(node *continuousRPC) {
 	}
 }
 
-func checkMixedFactoryCache(t *testing.T, f finiteFixture, g factoryTraceGolden) {
+func checkMixedFactoryCache(t *testing.T, f finiteFixture, g factoryTraceGolden, expected map[uint64][]mixedEngineCall) {
 	t.Helper()
 	cache := f
 	cache.options.Owned.Storage.BusinessDirectory = f.options.Owned.Storage.SyncDirectory
@@ -91,12 +91,12 @@ func checkMixedFactoryCache(t *testing.T, f finiteFixture, g factoryTraceGolden)
 			}
 		}
 		// A receipt may be fetched for other events in the same block. Every
-		// stored receipt must be canonical, and every matched CALL needs its receipt.
+		// stored receipt must be canonical, and every matched CALL or account transaction needs its receipt.
 		needed := map[string]bool{}
-		for _, b := range g.ExpectedTraces {
-			if (b.ChainID == 1 && b.Branch == "fresh") || (b.ChainID == 2 && b.Branch == "old") {
-				for _, event := range b.Events {
-					needed[fmt.Sprintf("%d/%s", b.ChainID, event.TransactionHash)] = true
+		for id, events := range expected {
+			for _, event := range events {
+				if event.name != "Factory:Created" {
+					needed[fmt.Sprintf("%d/%s", id, event.tx)] = true
 				}
 			}
 		}
@@ -113,7 +113,7 @@ func checkMixedFactoryCache(t *testing.T, f finiteFixture, g factoryTraceGolden)
 			delete(needed, id+"/"+fmt.Sprint(row["transaction_hash"]))
 		}
 		if len(needed) != 0 {
-			t.Fatalf("sync cache lost canonical CALL receipts: %v", needed)
+			t.Fatalf("sync cache lost canonical callback receipts: %v", needed)
 		}
 	})
 }

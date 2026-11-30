@@ -990,6 +990,8 @@ base, err := config.BuildSourceConfig(sourceConfig, options)
 
 普通 Go 索引器按事件提交回调。一笔交易同时触发账户交易、合约日志、合约 CALL 和转账时，如果数据库在 CALL 回调写入后、提交前退出，重启会保留已提交的交易和日志，从 CALL 继续。在默认多链和 Omnichain 下，另一条链的日志回调若读取了旧分支的数据，也会用新分支的数据重新执行。Isolated 会保留另一条链的结果。[双链混合来源的中断位置与恢复结果](../parity/runs/native-mixed-engine-recovery/RESULT.md)
 
+双库实时索引器可以把账户来源的地址设为工厂发现的子地址，再注册 `Wallet:transaction:to`，同时监听工厂日志和子合约 CALL。数据库在重放这笔账户交易的写入期间退出后，使用原业务库、同步库和相同的来源配置重新打开运行器。第一次重新打开时，未提交的交易行应当不存在。运行器会重新交付该回调。Isolated 保留健康链已确认的进度，Omnichain 会按全局顺序重放受分叉影响的另一条链。这里的账户回调监听转入该地址的交易，包括金额为零的交易。[来源声明与回调](../historical/mixed_engine_recovery_test.go) · [三种排序的故障恢复实测](../parity/runs/native-mixed-account-engine/RESULT.md)
+
 ### 用 CLI 启动独立存储的多链索引器
 
 仓库中的 Go 示例监听两条链。每条链从区块 1 开始，每个区块向业务表 `indexed_block` 插入一行。同步缓存使用单独的存储。回调和 HTTP 服务在同一个 Go 进程中运行。[示例代码](../examples/managed-multichain/main.go) · [链配置](../examples/managed-multichain/ponder.json)

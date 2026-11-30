@@ -299,4 +299,6 @@ The file takes precedence for the whole run. A missing endpoint appears as a
 skip. The normal offline suite runs the archive and error-capture tests, while
 the opt-in suite records the actual responses of the selected services.
 
+Of the 16 remaining declarations, 13 check block-range limits and three check response-size limits. Eight take a dedicated endpoint from an environment variable. We reran the other eight against their original public URLs on 2026-11-30. Optimism returned 3,478 logs for a request the pinned test expects to fail. 1RPC returned error code `-32602` and a different range limit. Blast failed at transport, BlockPI returned HTTP 503, LlamaRPC returned HTTP 525, and Merkle (two cases) and PublicNode returned HTTP 403. All eight original expectations remain outstanding. [Requests and expected responses](../testdata/rpc/provider-policy-cases.json)
+
 The Swell success case uses the 58 canonical logs in blocks 6,002,000 through 6,003,000 inclusive. The local archive filters actual log records by range, address and topics. A gateway using the supplied range limit reproduces the original rejection for the longer query. [Swell verification](../parity/runs/native-swell-archive/RESULT.md) · [Provider-policy cases](../parity/runs/provider-policy-assertions/RESULT.md)
