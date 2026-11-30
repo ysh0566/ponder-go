@@ -1,0 +1,153 @@
+{
+  "ordering": "omnichain",
+  "chains": {
+    "mainnet": {
+      "id": 1,
+      "reorgWindow": 0,
+      "cacheRpcRequests": false
+    },
+    "optimism": {
+      "id": 10,
+      "reorgWindow": 0,
+      "cacheRpcRequests": false
+    },
+    "base": {
+      "id": 8453,
+      "reorgWindow": 0,
+      "cacheRpcRequests": false
+    }
+  },
+  "contracts": {
+    "PoolManager": {
+      "abi": [
+        {
+          "type": "event",
+          "name": "Initialize",
+          "inputs": [
+            {
+              "name": "id",
+              "type": "bytes32",
+              "indexed": true,
+              "internalType": "PoolId"
+            },
+            {
+              "name": "currency0",
+              "type": "address",
+              "indexed": true,
+              "internalType": "Currency"
+            },
+            {
+              "name": "currency1",
+              "type": "address",
+              "indexed": true,
+              "internalType": "Currency"
+            },
+            {
+              "name": "fee",
+              "type": "uint24",
+              "indexed": false,
+              "internalType": "uint24"
+            },
+            {
+              "name": "tickSpacing",
+              "type": "int24",
+              "indexed": false,
+              "internalType": "int24"
+            },
+            {
+              "name": "hooks",
+              "type": "address",
+              "indexed": false,
+              "internalType": "contract IHooks"
+            },
+            {
+              "name": "sqrtPriceX96",
+              "type": "uint160",
+              "indexed": false,
+              "internalType": "uint160"
+            },
+            {
+              "name": "tick",
+              "type": "int24",
+              "indexed": false,
+              "internalType": "int24"
+            }
+          ],
+          "anonymous": false
+        },
+        {
+          "type": "event",
+          "name": "Swap",
+          "inputs": [
+            {
+              "name": "id",
+              "type": "bytes32",
+              "indexed": true,
+              "internalType": "PoolId"
+            },
+            {
+              "name": "sender",
+              "type": "address",
+              "indexed": true,
+              "internalType": "address"
+            },
+            {
+              "name": "amount0",
+              "type": "int128",
+              "indexed": false,
+              "internalType": "int128"
+            },
+            {
+              "name": "amount1",
+              "type": "int128",
+              "indexed": false,
+              "internalType": "int128"
+            },
+            {
+              "name": "sqrtPriceX96",
+              "type": "uint160",
+              "indexed": false,
+              "internalType": "uint160"
+            },
+            {
+              "name": "liquidity",
+              "type": "uint128",
+              "indexed": false,
+              "internalType": "uint128"
+            },
+            {
+              "name": "tick",
+              "type": "int24",
+              "indexed": false,
+              "internalType": "int24"
+            },
+            {
+              "name": "fee",
+              "type": "uint24",
+              "indexed": false,
+              "internalType": "uint24"
+            }
+          ],
+          "anonymous": false
+        }
+      ],
+      "chain": {
+        "mainnet": {
+          "startBlock": 22569300,
+          "endBlock": 22569550,
+          "address": "0x000000000004444c5dc75cb358380d2e3de08a90"
+        },
+        "optimism": {
+          "startBlock": 136346000,
+          "endBlock": 136346250,
+          "address": "0x9a13f98cb987694c9f086b1f5eb990eea8264ec3"
+        },
+        "base": {
+          "startBlock": 30750700,
+          "endBlock": 30750950,
+          "address": "0x498581ff718922c3f8e6a244956af099b2652b2b"
+        }
+      }
+    }
+  }
+}
