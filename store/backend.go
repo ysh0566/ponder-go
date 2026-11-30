@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -187,6 +188,12 @@ type pgliteTx struct {
 	wire   pgliteSlot
 	done   bool
 	failed bool
+
+	// A canceled submitted statement owns the backend session until its reply
+	// is drained and ROLLBACK finishes. Closing abortDone publishes rollbackErr.
+	abortCause  error
+	abortDone   chan struct{}
+	rollbackErr error
 }
 
 func openPGlite(ctx context.Context, directory string, inheritedLocks []*os.File) (Backend, error) {
@@ -276,13 +283,12 @@ type pgliteError struct{ Message, Code string }
 func (e *pgliteError) Error() string    { return fmt.Sprintf("%s (%s)", e.Message, e.Code) }
 func (e *pgliteError) SQLState() string { return e.Code }
 
-func (p *pgliteBackend) roundtrip(ctx context.Context, action, sql string, args ...any) (Result, error) {
-	out := Result{Rows: []map[string]any{}}
+func (p *pgliteBackend) submit(ctx context.Context, action, sql string, args ...any) error {
 	if p.closed {
-		return out, fmt.Errorf("PGlite is closed")
+		return fmt.Errorf("PGlite is closed")
 	}
 	if e := ctx.Err(); e != nil {
-		return out, e
+		return e
 	}
 	binaryParams := []int{}
 	for i, arg := range args {
@@ -292,15 +298,19 @@ func (p *pgliteBackend) roundtrip(ctx context.Context, action, sql string, args 
 	}
 	request, e := json.Marshal(map[string]any{"action": action, "sql": sql, "params": databaseArgs(args), "binaryParams": binaryParams})
 	if e != nil {
-		return out, e
+		return e
 	}
 	if e := ctx.Err(); e != nil {
-		return out, e
+		return e
 	}
 	if _, e = p.in.Write(append(request, '\n')); e != nil {
-		return out, e
+		return e
 	}
-	responseData, ok := <-p.responses
+	return nil
+}
+
+func (p *pgliteBackend) decodeResponse(responseData []byte, ok bool) (Result, error) {
+	out := Result{Rows: []map[string]any{}}
 	if !ok {
 		return out, fmt.Errorf("PGlite transport ended: %v", p.scanError)
 	}
@@ -310,7 +320,7 @@ func (p *pgliteBackend) roundtrip(ctx context.Context, action, sql string, args 
 	}
 	d := json.NewDecoder(strings.NewReader(string(responseData)))
 	d.UseNumber()
-	if e = d.Decode(&response); e != nil {
+	if e := d.Decode(&response); e != nil {
 		return out, e
 	}
 	if response.Error != nil {
@@ -318,6 +328,15 @@ func (p *pgliteBackend) roundtrip(ctx context.Context, action, sql string, args 
 	}
 	return response.Result, nil
 }
+
+func (p *pgliteBackend) roundtrip(ctx context.Context, action, sql string, args ...any) (Result, error) {
+	if err := p.submit(ctx, action, sql, args...); err != nil {
+		return Result{Rows: []map[string]any{}}, err
+	}
+	data, ok := <-p.responses
+	return p.decodeResponse(data, ok)
+}
+
 func (p *pgliteBackend) Query(c context.Context, s string, a ...any) (Result, error) {
 	if err := p.session.lockContext(c); err != nil {
 		return Result{Rows: []map[string]any{}}, err
@@ -355,7 +374,25 @@ func (t *pgliteTx) Query(c context.Context, s string, a ...any) (Result, error) 
 	if t.done {
 		return Result{}, fmt.Errorf("transaction is closed")
 	}
-	r, e := t.p.roundtrip(c, "query", s, a...)
+	if err := t.p.submit(c, "query", s, a...); err != nil {
+		t.failed = true
+		return Result{Rows: []map[string]any{}}, err
+	}
+	var data []byte
+	var ok, pendingReply bool
+	select {
+	case data, ok = <-t.p.responses:
+	case <-c.Done():
+		pendingReply = true
+	}
+	if err := c.Err(); err != nil {
+		t.done = true
+		t.abortCause = err
+		t.abortDone = make(chan struct{})
+		go t.rollbackSubmitted(pendingReply)
+		return Result{}, t.abortCause
+	}
+	r, e := t.p.decodeResponse(data, ok)
 	if e != nil {
 		t.failed = true
 	}
@@ -364,6 +401,26 @@ func (t *pgliteTx) Query(c context.Context, s string, a ...any) (Result, error) 
 	}
 	return r, e
 }
+
+// The engine can still be computing when the caller leaves. Keep the sole
+// connection until both the statement and its rollback have answered.
+func (t *pgliteTx) rollbackSubmitted(pendingReply bool) {
+	defer close(t.abortDone)
+	defer t.p.session.unlock()
+	if pendingReply {
+		if _, ok := <-t.p.responses; !ok {
+			t.rollbackErr = fmt.Errorf("PGlite transport ended during canceled statement: %w", t.p.scanError)
+			t.p.in.Close()
+			return
+		}
+	}
+	_, t.rollbackErr = t.p.roundtrip(context.Background(), "query", "ROLLBACK")
+	if t.rollbackErr != nil {
+		// An unconfirmed rollback cannot hand its session to another caller.
+		t.p.in.Close()
+	}
+}
+
 func (t *pgliteTx) Exec(c context.Context, s string, a ...any) error {
 	_, e := t.Query(c, s, a...)
 	return e
@@ -371,6 +428,13 @@ func (t *pgliteTx) Exec(c context.Context, s string, a ...any) error {
 func (t *pgliteTx) finish(c context.Context, command string) error {
 	t.wire.lock()
 	defer t.wire.unlock()
+	if t.abortDone != nil {
+		<-t.abortDone
+		if command == "COMMIT" {
+			return errors.Join(t.abortCause, t.rollbackErr)
+		}
+		return t.rollbackErr
+	}
 	if t.done {
 		return nil
 	}

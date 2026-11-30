@@ -439,7 +439,14 @@ func queryReadOnlyInNamespace(ctx context.Context, backend Backend, namespace, s
 	if e != nil {
 		return Result{}, e
 	}
-	defer tx.Rollback(context.Background())
+	// This function exclusively owns tx. Once a submitted PGlite query is
+	// canceled the driver already owns its rollback and the physical connection.
+	defer func() {
+		if p, ok := tx.(*pgliteTx); ok && p.abortDone != nil {
+			return
+		}
+		tx.Rollback(context.Background())
+	}()
 	if e = tx.Exec(ctx, "SET TRANSACTION READ ONLY"); e != nil {
 		return Result{}, e
 	}

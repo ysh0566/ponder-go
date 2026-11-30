@@ -1,9 +1,15 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -264,5 +270,234 @@ func TestPGliteSubmittedCommit(t *testing.T) {
 	row, err := db.Query(ctx, "SELECT count(*)::text AS n FROM committed_after_send")
 	if err != nil || len(row.Rows) != 1 || row.Rows[0]["n"] != "0" {
 		t.Fatalf("next query returned %v, error %v", row, err)
+	}
+}
+
+// Pause the bridge after the real engine computed the tagged result. The Go
+// caller can cancel while the original reply is still outstanding on stdout.
+func holdPGliteReply(t *testing.T) (wait, release func()) {
+	t.Helper()
+	dir := t.TempDir()
+	ready, proceed := filepath.Join(dir, "ready"), filepath.Join(dir, "release")
+	const preload = `const fs = require("node:fs");
+const write = process.stdout.write.bind(process.stdout);
+process.stdout.write = function(chunk, ...args) {
+  if (typeof chunk === "string" && chunk.includes('"tag":"executed"')) {
+    fs.writeFileSync(process.env.PONDER_CANCEL_TEST_READY, chunk);
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = Date.now() + 15000;
+    while (!fs.existsSync(process.env.PONDER_CANCEL_TEST_RELEASE)) {
+      if (Date.now() > deadline) throw Error("timeout holding tagged PGlite reply");
+      Atomics.wait(pause, 0, 0, 5);
+    }
+  }
+  return write(chunk, ...args);
+};`
+	script := filepath.Join(dir, "hold.cjs")
+	if err := os.WriteFile(script, []byte(preload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PONDER_CANCEL_TEST_READY", ready)
+	t.Setenv("PONDER_CANCEL_TEST_RELEASE", proceed)
+	t.Setenv("NODE_OPTIONS", strings.TrimSpace(os.Getenv("NODE_OPTIONS")+" --require="+strconv.Quote(script)))
+	return func() {
+			t.Helper()
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				var result Result
+				data, err := os.ReadFile(ready)
+				if err == nil && json.Unmarshal(data, &result) == nil && len(result.Rows) == 1 && result.Rows[0]["tag"] == "executed" {
+					return
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			t.Fatal("engine did not produce the tagged SQL result")
+		}, sync.OnceFunc(func() {
+			if err := os.WriteFile(proceed, nil, 0600); err != nil {
+				t.Error(err)
+			}
+		})
+}
+
+func TestPGliteSubmittedStatementCancellation(t *testing.T) {
+	for _, mode := range []string{"memory", "directory"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := "memory://"
+			if mode == "directory" {
+				dir = filepath.Join(t.TempDir(), "db")
+			}
+			ctx := t.Context()
+			wait, release := holdPGliteReply(t)
+			backend, err := OpenPGlite(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer backend.Close()
+			db := backend.(*pgliteBackend)
+			if err := db.Exec(ctx, "CREATE TABLE cancel_test(id integer)"); err != nil {
+				t.Fatal(err)
+			}
+
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			if err := tx.Exec(ctx, "INSERT INTO cancel_test VALUES (1)"); err != nil {
+				t.Fatal(err)
+			}
+			request, cancel := context.WithCancel(ctx)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				_, err := tx.Query(request, "INSERT INTO cancel_test VALUES (2) RETURNING 'executed' AS tag")
+				done <- err
+			}()
+			defer release()
+			wait()
+			cancel()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("submitted query: %v", err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("submitted query waited for its response after cancellation")
+			}
+			if err := tx.Exec(ctx, "INSERT INTO cancel_test VALUES (3)"); err == nil {
+				t.Fatal("aborted transaction accepted another write")
+			}
+			// A second client cannot use the connection until the old reply and
+			// rollback have both passed through the same wire.
+			next, stop := context.WithCancel(ctx)
+			defer stop()
+			waiting := make(chan struct{}, 1)
+			go func() { _, err := db.Query(observedPGliteWait{next, waiting}, "SELECT 1"); done <- err }()
+			select {
+			case <-waiting:
+				stop()
+			case <-time.After(3 * time.Second):
+				t.Fatal("new client did not wait for the canceled transaction")
+			}
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			release()
+			if err := tx.Commit(ctx); !errors.Is(err, context.Canceled) {
+				t.Fatalf("commit with fresh context: %v", err)
+			}
+			if err := tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.Query(ctx, "SELECT count(*)::text AS count FROM cancel_test")
+			if err != nil || len(got.Rows) != 1 || got.Rows[0]["count"] != "0" {
+				t.Fatalf("canceled transaction persisted: %v %v", got, err)
+			}
+			if mode == "directory" {
+				if err := backend.Close(); err != nil {
+					t.Fatal(err)
+				}
+				reopened, err := OpenPGlite(ctx, dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer reopened.Close()
+				rows, err := reopened.Query(ctx, "SELECT count(*)::text AS count FROM cancel_test")
+				if err != nil || len(rows.Rows) != 1 || rows.Rows[0]["count"] != "0" {
+					t.Fatalf("rows after reopen: %v %v", rows, err)
+				}
+			}
+		})
+	}
+}
+
+func TestPGliteSubmittedReadOnlyCancellation(t *testing.T) {
+	ctx := t.Context()
+	wait, release := holdPGliteReply(t)
+	backend, err := OpenPGlite(ctx, "memory://")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	db := backend.(*pgliteBackend)
+
+	reader := (&Store{Backend: db, Namespace: "public"}).QueryReader()
+	request, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := reader.QueryReadOnlyInNamespace(request, "public", "SELECT 'executed' AS tag")
+		done <- err
+	}()
+	defer release()
+	wait()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled public read: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("read-only caller waited for rollback")
+	}
+	release()
+	got, err := reader.QueryReadOnlyInNamespace(ctx, "public", "SELECT 'next' AS tag")
+	if err != nil || len(got.Rows) != 1 || got.Rows[0]["tag"] != "next" {
+		t.Fatalf("next read: %v %v", got, err)
+	}
+}
+
+type failPGliteRollback struct {
+	io.WriteCloser
+	err error
+}
+
+func (w failPGliteRollback) Write(frame []byte) (int, error) {
+	if bytes.Contains(frame, []byte(`"sql":"ROLLBACK"`)) {
+		return 0, w.err
+	}
+	return w.WriteCloser.Write(frame)
+}
+
+func TestPGliteCanceledRollbackFailure(t *testing.T) {
+	ctx := t.Context()
+	wait, release := holdPGliteReply(t)
+	backend, err := OpenPGlite(ctx, "memory://")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+	db := backend.(*pgliteBackend)
+	failed := errors.New("simulated rollback write failure")
+	db.in = failPGliteRollback{db.in, failed}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	request, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := tx.Query(request, "SELECT 'executed' AS tag"); done <- err }()
+	defer release()
+	wait()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("submitted query did not return on cancel")
+	}
+	release()
+	if err := tx.Commit(ctx); !errors.Is(err, failed) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("missing cancellation or rollback error: %v", err)
+	}
+	if err := tx.Rollback(ctx); !errors.Is(err, failed) {
+		t.Fatalf("lost cleanup error: %v", err)
+	}
+	if _, err := db.Query(ctx, "SELECT 1"); err == nil {
+		t.Fatal("connection reused after uncertain rollback")
 	}
 }
