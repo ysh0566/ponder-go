@@ -19,7 +19,7 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 | 功能 | 可以使用的范围 |
 | --- | --- |
-| 链上索引 | 单链支持历史同步、持续索引、重组撤销和重新索引。单链和独立多链可用 WebSocket 新区块通知追块，并按重组窗口清理撤销日志。可处理静态合约及 factory 发现的日志；账户、交易和合约调用 trace 的支持范围见矩阵。[运行模式](docs/RUNTIME_SUPPORT.md) |
+| 链上索引 | 单链支持历史同步、持续索引、重组撤销和重新索引。单库的三种排序均可用 WebSocket 新区块通知追块，并按重组窗口清理撤销日志。可处理静态合约及 factory 发现的日志；账户、交易和合约调用 trace 的支持范围见矩阵。[运行模式](docs/RUNTIME_SUPPORT.md) |
 | 多链 | 默认多链可通过 `runtime.NewIndexer` 处理有限区间或持续追块。已编译的 Go 来源配置可以直接交给 `runtime.NewIndexerFromSource`，一次启动有注册回调的所有链。可按链名传入自定义 Go RPC 函数，其他链仍可使用节点 URL。[自定义传输](docs/USAGE.md#为单条链配置-go-rpc-传输) 默认排序下，较快的链可先提交回调，链重组时会重放受影响的跨链回调。原生 Omnichain 支持持续追块、历史回填和跨链重组重放；已验证区块、静态和工厂合约日志、账户交易与转账、合约调用 trace 的组合。Isolated 模式可让各链独立索引、重试和撤销重组。[编译配置用法](docs/USAGE.md#用编译后的-go-来源配置启动多链) · [多链边界](docs/RUNTIME_SUPPORT.md) |
 | 回调查链 | 类型化 Go 回调提供上游列出的 21 个高层方法，包括历史合约调用、gas 估算、ABI 模拟、交易及 ENS 地址、文本和头像查询。EIP-3668 支持网关取数、合约验证和 ENS 批量查询。原生脚手架的普通回调还可直接发送 JSON-RPC 请求。[方法清单](docs/RUNTIME_SUPPORT.md#callback-rpc-methods) · [链下读取](docs/USAGE.md#合约的-eip-3668-链下读取) |
 | 数据库 | 生成项目默认将 PGlite 数据存到 `.ponder/pglite`，设置数据库 URL 后使用 PostgreSQL。业务写入、撤销日志和 checkpoint 在事务中提交。各存储组件只支持自己的当前格式；旧库需使用新命名空间重新索引。自定义 Go 类型可以通过列编解码器用于主键、普通列和数组。回调中可使用生成的列组合 AND、OR 条件，对单表数据筛选、排序和分页，也可以对双表内连接和左连接结果筛选、排序和分页，支持复合键和自连接。可继续追加表，用已联接的任一侧匹配新表。[单表筛选与分页](docs/USAGE.md#在-go-回调中过滤和分页) · [查询地址的转入和转出](docs/USAGE.md#查询地址转入或转出的记录) · [跨表查询](docs/USAGE.md#在-go-回调中连接两张表) · [按发送方余额分页](docs/USAGE.md#按发送方余额分页查询转账) · [三表授权查询](docs/USAGE.md#查询授权事件的所有者和当前额度) · [自定义类型读写](docs/USAGE.md#为数据库列绑定自定义-go-类型) · [本地 PGlite 使用与管理](docs/USAGE.md#使用本地-pglite) · [存储格式](parity/runs/current-database-formats/RESULT.md) |
@@ -36,6 +36,8 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 双库 Isolated 已支持部分链离线时首次启动。固定或省略区块边界并启用持续索引后，健康链可以先提交，离线链首次恢复时会核验节点、运行本链的初始化并从配置的起点追块。仅执行已确认区间回填的作业仍需各参与链在线。[节点离线时首启与恢复](docs/USAGE.md#双库-isolated-实时追块)
 
 PGlite 的查询、写入、开启事务和订阅通知在等待连接时支持 Go `context` 取消。同一事务内的排队语句也可取消。已经发给引擎的 SQL 仍需等待数据库返回。有限历史回填运行器和双库 Omnichain 已能按链上时间查看回填进度。单库索引器以及双库默认多链、Isolated 的写入路径仍待接入这 3 个指标。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [指标明细](docs/RUNTIME_SUPPORT.md#prometheus-coverage)
+
+**双库实时追块的通知和轮询间隔。** 双库默认多链和 Isolated 可以持续追块，目前按作业统一的间隔轮询，默认一秒。Go 来源配置中的逐链 `ws` 通知地址和 `pollingInterval` 尚未接入这个循环。单库三种排序都可以由新区块通知唤醒。[按运行模式配置追块](docs/USAGE.md#用-websocket-通知追块)
 
 还有四类验证工作。
 

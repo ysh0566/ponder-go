@@ -11,3 +11,18 @@ Changing only the subscription endpoint preserved the identity of processed rang
 - `go test -run '^$' ./...` and `go vet ./...`
 
 The native supplements leave upstream case counts unchanged.
+
+## Multichain scheduling audit
+
+The audit uses Go product revision `4d9ff8ecb40d` and Ponder 0.18.2 at `17c6d5ba0648`. The two-chain test sets a 60-second polling interval, connects both chains to local Anvil WebSocket endpoints, and mines four new blocks on alternating chains. It reads the committed business rows after each block. The default multichain runner publishes the new block. Omnichain advances the shared watermark and publishes the earlier block on the peer. Each assertion has a 12-second deadline. [Go test](../../../runtime/head_notifications_test.go) · [Ordered scheduler](../../../runtime/ordered_indexer.go)
+
+The dual-store probe used two source declarations with polling intervals of 230 and 710 milliseconds and separate subscription paths at a counting loopback HTTP server. The instrumented `RuntimeLiveOptions.Wait` recorded each requested delay and used a short cancellable timer to run the fixture. In `TestRuntimeContinuousFutureEnd`, the writer requested one second with default options. In the completed branch of `TestRuntimeIsolatedLiveReorg`, it requested the configured runner interval of 17 milliseconds. Both scenarios reached their original assertions on PostgreSQL and PGlite. The server observed zero WebSocket handshakes. These measurements refer to the requested scheduling delay. [Dual-store loop](../../../historical/live_runtime_continuous.go) · [Upstream per-chain subscription](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/rpc/index.ts#L716-L753)
+
+Both notification tests passed in ordinary and race builds on PostgreSQL 14.24 and PGlite 0.2.13. As a negative control, removing the second chain’s WS setting caused the PostgreSQL test to time out waiting for the second B block in default ordering and for the second A block in Omnichain. All 51 Go packages compiled and vet passed.
+
+```sh
+go test -count=1 -run '^Test(OrderedHeadNotifications|HeadNotifications)$' ./runtime
+go test -race -count=1 -run '^Test(OrderedHeadNotifications|HeadNotifications)$' ./runtime
+go test -run '^$' ./...
+go vet ./...
+```
