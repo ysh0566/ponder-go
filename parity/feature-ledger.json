@@ -2844,9 +2844,10 @@
       ],
       "evidence": [
         "parity/runs/native-omnichain-log-factory/RESULT.md",
-        "parity/runs/native-omnichain-factory-log-fork/RESULT.md"
+        "parity/runs/native-omnichain-factory-log-fork/RESULT.md",
+        "parity/runs/native-simultaneous-factory-forks/RESULT.md"
       ],
-      "remaining": "The finalized scanner covers finite historical ranges. Live two-chain forks cover the replacement of a factory child on either a cached or an uncached chain, even when the RPC no longer serves the orphan by hash. Simultaneous forks on both chains and additional interruption points remain open."
+      "remaining": "The finalized scanner covers finite historical ranges. Live two-chain forks cover the replacement of a factory child on either a cached or an uncached chain, even when the RPC no longer serves the orphan by hash. Both chains can also fork from a common height before the next poll, with different replacement registration heights. Forks with different ancestor heights and additional interruption points still need coverage."
     },
     {
       "id": "native-omnichain-mixed",

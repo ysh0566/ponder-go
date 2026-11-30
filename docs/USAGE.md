@@ -1207,6 +1207,8 @@ options.Live = &historical.RuntimeLiveOptions{
 
 两条链都只订阅工厂子合约日志时，打开选项需要同时设置 `FactorySources: true` 和 `SourceCheckpoints: true`。同一份配置里可以让一条链缓存 RPC，另一条链关闭缓存。运行中若旧区块已被节点丢弃，运行器会按已提交游标的高度核对当前区块。确认发生分叉后，它从共同祖先恢复工厂注册，撤销失效子合约的业务写入，并按全局顺序重放受影响的日志。另一条链上仍然有效的日志也可能再次进入回调。[两条 Anvil 链的可复现用例](../parity/runs/native-omnichain-factory-log-fork/RESULT.md)
 
+两条链在同一次轮询前都发生分叉时，运行器会按各链新分支的工厂日志恢复子地址。业务处理函数通过回调事务写入共享数据即可。测试中两条链从同一祖先高度分叉，新分支分别在第 3 块和第 2 块注册子地址。两种数据库都按链与区块的实际交易回执重建了共享业务行。[双链同时分叉与冷重启](../parity/runs/native-simultaneous-factory-forks/RESULT.md)
+
 #### 自行提交多链 Omnichain 实时区块
 
 自行管理事件流的 Go 应用可以使用 `store.OpenManagedLiveRuntimePostgres` 或 `store.OpenManagedLiveRuntimePGlite`，将存储排序设为 `schema.Omnichain`，并启用 `Continuous` 与 `SourceCheckpoints`。调用方需要取得每条参与链的进度，确定哪些完整区块可以按全局检查点提交。存储层会在执行回调前拒绝乱序批次和迟到的区块。
