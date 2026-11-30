@@ -275,6 +275,22 @@ histogram_quantile(0.95, sum by (le, table, method) (rate(ponder_indexing_cache_
 
 `ponder_indexing_store_raw_sql_duration` 记录回调 SQL 进入保存点后执行和清理所用的时间，包括数据库报错后的恢复。SQL 校验和执行前的缓存刷盘另行处理。比如，`increase(ponder_indexing_store_raw_sql_duration_count[5m])` 可估算最近五分钟回调提交了多少条 SQL。两组数据都在进程内累计。自行启动运行器时，传入 `metrics.WithHandlers(ctx, registry)` 即可采集。[执行失败和事务恢复测试](../store/sql_test.go)
 
+### 查看回调查链耗时和请求来源
+
+类型化 Go 处理函数通过 `args.Context.Client` 查链时，写入进程会记录每个高层方法的耗时。下面的 PromQL 按方法显示最近五分钟的第 95 百分位耗时，单位为毫秒。一次 `ReadContract` 包含内部重试和最终结果，成功与失败都产生一个耗时样本。
+
+```promql
+histogram_quantile(0.95, sum by (le, action) (rate(ponder_indexing_rpc_action_duration_bucket[5m])))
+```
+
+要查看读取结果的来源，可以按链、RPC 方法和来源统计每秒请求数。
+
+```promql
+sum by (chain, method, type) (rate(ponder_indexing_rpc_requests_total[5m]))
+```
+
+`rpc` 表示前台向节点请求，`database` 表示从持久缓存命中，`prefetch_database` 和 `prefetch_rpc` 表示回调使用了提前查库或向节点请求的结果。重试会产生新的请求。普通 Multicall 按成员记录缓存命中和节点返回的结果。整个批次在传输层失败时，没有可计入的成员结果。原始 `Request` 仅对索引客户端跟踪的 RPC 方法计数。直接使用 `indexing.Client` 时，将 `metrics.WithRPC(ctx, registry)` 传给客户端方法。[请求与缓存用例](../indexing/source_client_requests_test.go) · [预取用例](../indexing/source_prefetch_test.go)
+
 ### 查看 RPC 预取次数
 
 Go 索引客户端根据历史回调预测后续的合约读取。`ponder_indexing_rpc_prefetch_total` 按配置的链名、方法 `eth_call` 和预取类型计数。要比较各链最近五分钟的数据库查找量与提前发送给节点的请求量，可以使用下面的 PromQL。

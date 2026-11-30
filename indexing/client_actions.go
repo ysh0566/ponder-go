@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
@@ -144,10 +145,14 @@ func (c *Client) request(ctx context.Context, method string, params any) (json.R
 		return raw, err
 	}
 	raw, hit, err = c.cached(ctx, method, params)
-	if err != nil || hit {
+	if err != nil {
 		return raw, err
 	}
-	raw, err = c.sendRPC(ctx, method, params)
+	if hit {
+		metrics.CountIndexingRequest(ctx, c.chainName, method, "database")
+		return raw, nil
+	}
+	raw, err = c.sendIndexingRPC(ctx, method, params)
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +175,7 @@ func decodeHexResponse(raw json.RawMessage) (string, error) {
 
 // GetCode returns nil for an absent contract (the source action returns undefined).
 func (c *Client) GetCode(ctx context.Context, address string, options ...BlockOptions) (*string, error) {
+	defer metrics.BeginRPCAction(ctx, "getCode")()
 	tag, err := c.blockTag(ctx, options)
 	if err != nil {
 		return nil, err
@@ -191,6 +197,7 @@ func (c *Client) GetCode(ctx context.Context, address string, options ...BlockOp
 	return &value, nil
 }
 func (c *Client) GetStorageAt(ctx context.Context, address, slot string, options ...BlockOptions) (string, error) {
+	defer metrics.BeginRPCAction(ctx, "getStorageAt")()
 	tag, err := c.blockTag(ctx, options)
 	if err != nil {
 		return "", err
@@ -247,6 +254,11 @@ func retryEmptyWithWait[T any](ctx context.Context, enabled *bool, action func()
 	}
 }
 func (c *Client) ReadContract(ctx context.Context, contract ContractCall, options ...ReadContractOptions) (any, error) {
+	defer metrics.BeginRPCAction(ctx, "readContract")()
+	return c.readContract(ctx, contract, options...)
+}
+
+func (c *Client) readContract(ctx context.Context, contract ContractCall, options ...ReadContractOptions) (any, error) {
 	ctx, finish, admissionErr := c.set.managedRoots.begin(ctx)
 	if admissionErr != nil {
 		return nil, admissionErr

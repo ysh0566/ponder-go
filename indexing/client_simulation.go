@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ysh0566/ponder-go/metrics"
 )
 
 // CallOptions selects the block and transient state used for EVM execution.
@@ -26,6 +27,11 @@ type CallOptions struct {
 // Call executes a JSON-RPC transaction object at the callback block. The
 // result is hexadecimal data, or nil when the EVM returns no bytes.
 func (c *Client) Call(ctx context.Context, transaction Object, options ...CallOptions) (*string, error) {
+	defer metrics.BeginRPCAction(ctx, "call")()
+	return c.call(ctx, transaction, options...)
+}
+
+func (c *Client) call(ctx context.Context, transaction Object, options ...CallOptions) (*string, error) {
 	raw, err := c.executionRequest(ctx, "eth_call", transaction, options)
 	if err != nil {
 		return nil, err
@@ -41,6 +47,7 @@ func (c *Client) Call(ctx context.Context, transaction Object, options ...CallOp
 // EIP-7702 authorization adjustment used by the pinned upstream client.
 // Transaction quantities use the same hex encoding as Client.Request.
 func (c *Client) EstimateGas(ctx context.Context, transaction Object, options ...CallOptions) (*big.Int, error) {
+	defer metrics.BeginRPCAction(ctx, "estimateGas")()
 	if transaction["authorizationList"] != nil {
 		return c.estimateAuthorizedGas(ctx, transaction, options)
 	}
@@ -156,6 +163,7 @@ type ContractSimulation struct {
 // broadcasts the transaction. Empty output for a function that declares a
 // result follows the same retry policy as ReadContract.
 func (c *Client) SimulateContract(ctx context.Context, contract ContractCall, options ...SimulateContractOptions) (*ContractSimulation, error) {
+	defer metrics.BeginRPCAction(ctx, "simulateContract")()
 	if len(options) > 1 {
 		return nil, fmt.Errorf("SimulateContract accepts at most one options object")
 	}
@@ -200,7 +208,7 @@ func (c *Client) SimulateContract(ctx context.Context, contract ContractCall, op
 		opt.Deployless = nil
 	}
 	return retryClientAction(ctx, c, opt.RetryEmptyResponse, func(ctx context.Context) (*ContractSimulation, error) {
-		result, err := c.Call(ctx, tx, opt.CallOptions)
+		result, err := c.call(ctx, tx, opt.CallOptions)
 		if err != nil {
 			return nil, err
 		}

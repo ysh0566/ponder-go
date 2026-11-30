@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
@@ -33,6 +34,7 @@ type ENSNameOptions struct {
 // GetEnsName reverse-resolves an address at the indexing event's block using
 // the chain's configured ENS Universal Resolver, or an explicit override.
 func (c *Client) GetEnsName(ctx context.Context, address string, options ...ENSNameOptions) (*string, error) {
+	defer metrics.BeginRPCAction(ctx, "getEnsName")()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -63,7 +65,7 @@ func (c *Client) GetEnsName(ctx context.Context, address string, options ...ENSN
 	}
 	retry := false
 	args := []any{address, coinType, ensGateways(opts.GatewayURLs)}
-	result, err := c.ReadContract(ctx, ContractCall{ABI: parsed, Address: resolver, FunctionName: "reverseWithGateways", Args: args}, ReadContractOptions{BlockOptions: opts.BlockOptions, CCIPRead: opts.CCIPRead, RetryEmptyResponse: &retry})
+	result, err := c.readContract(ctx, ContractCall{ABI: parsed, Address: resolver, FunctionName: "reverseWithGateways", Args: args}, ReadContractOptions{BlockOptions: opts.BlockOptions, CCIPRead: opts.CCIPRead, RetryEmptyResponse: &retry})
 	if err != nil {
 		if !opts.Strict && isNullENSError(err, parsed) {
 			return nil, nil

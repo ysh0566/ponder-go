@@ -14,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
@@ -178,7 +179,9 @@ func TestCallbackSimulateContractAndEstimate(t *testing.T) {
 
 func TestSimulationRequestAndRetry(t *testing.T) {
 	fixtures := sourceContracts(t)
-	chain := Object{"id": 1}
+	registry := metrics.New()
+	ctx := metrics.WithRPC(t.Context(), registry)
+	chain := Object{"id": 1, "name": "mainnet"}
 	var sent []Object
 	var methods []string
 	tr := admissionRequester(func(ctx context.Context, method string, params, out any) error {
@@ -208,31 +211,35 @@ func TestSimulationRequestAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	contract := ContractCall{ABI: fixtures.abis["ERC20"], Address: sourceClientAlice, FunctionName: "totalSupply"}
-	sim, err := c.SimulateContract(t.Context(), contract)
+	sim, err := c.SimulateContract(ctx, contract)
 	if err != nil || fmt.Sprint(sim.Result) != "902" || len(sent) != 2 || !reflect.DeepEqual(sent[0], sent[1]) {
 		t.Fatalf("retried simulation %+v, %v, %v", sim, methods, err)
 	}
 	tx := Object{"from": sourceClientAlice, "data": "0x", "accessList": []any{}, "nonce": "0x0", "maxFeePerGas": "0xff"}
-	estimate, err := c.EstimateGas(t.Context(), tx)
+	estimate, err := c.EstimateGas(ctx, tx)
 	if err != nil || estimate.BitLen() != 65 || !reflect.DeepEqual(sent[2], tx) {
 		t.Fatal(estimate, err, sent)
 	}
 	for _, opt := range []SimulateContractOptions{{DataSuffix: "0x1"}, {DataSuffix: "xyz"}, {Transaction: Object{"data": "0x00"}}, {Transaction: Object{"input": "0x00"}}, {Transaction: Object{"to": sourceClientAlice}}} {
-		if _, err := c.SimulateContract(t.Context(), contract, opt); err == nil {
+		if _, err := c.SimulateContract(ctx, contract, opt); err == nil {
 			t.Fatalf("accepted %+v", opt)
 		}
 	}
-	if _, err := c.EstimateGas(t.Context(), tx, CallOptions{BlockOverrides: Object{"number": "0x1"}}); err == nil || !strings.Contains(err.Error(), "eth_estimateGas") {
+	if _, err := c.EstimateGas(ctx, tx, CallOptions{BlockOverrides: Object{"number": "0x1"}}); err == nil || !strings.Contains(err.Error(), "eth_estimateGas") {
 		t.Fatal(err)
 	}
 	for _, invalid := range []Object{{"to": "bad"}, {"from": "0xx"}, {"gasPrice": "0x1", "maxFeePerGas": "0x2"}, {"maxFeePerGas": "0x1", "maxPriorityFeePerGas": "0x3"}} {
-		if _, err := c.Call(t.Context(), invalid); err == nil {
+		if _, err := c.Call(ctx, invalid); err == nil {
 			t.Fatal("accepted invalid transaction", invalid)
 		}
 	}
 	if len(sent) != 3 {
 		t.Fatalf("invalid requests reached transport: %v", methods)
 	}
+	assertCallbackRPCMetrics(t, registry, callbackRPCMetrics{
+		Requests: map[string]float64{"mainnet/eth_call/rpc": 2, "mainnet/eth_estimateGas/rpc": 1},
+		Actions:  map[string]uint64{"simulateContract": 6, "estimateGas": 2, "call": 4},
+	})
 }
 
 // Public EIP-7702 test vector from the pinned viem signAuthorization action

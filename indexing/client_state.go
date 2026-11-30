@@ -7,6 +7,7 @@ import (
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ysh0566/ponder-go/metrics"
 )
 
 // FeeHistory holds gas usage and fees in wei. Reward is optional when no
@@ -21,6 +22,7 @@ type FeeHistory struct {
 // GetFeeHistory reads the requested range ending at the callback's block,
 // or at the block selected by options.
 func (c *Client) GetFeeHistory(ctx context.Context, blockCount uint64, rewardPercentiles []float64, options ...BlockOptions) (*FeeHistory, error) {
+	defer metrics.BeginRPCAction(ctx, "getFeeHistory")()
 	tag, err := c.blockTag(ctx, options)
 	if err != nil {
 		return nil, err
@@ -95,6 +97,7 @@ type StorageProof struct {
 // GetProof reads an account proof and proofs for the requested storage keys
 // at the callback's block, or at the block selected by options.
 func (c *Client) GetProof(ctx context.Context, address string, storageKeys []string, options ...BlockOptions) (*AccountProof, error) {
+	defer metrics.BeginRPCAction(ctx, "getProof")()
 	tag, err := c.blockTag(ctx, options)
 	if err != nil {
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"sync"
 
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
@@ -136,6 +137,7 @@ func (s *ClientSet) GetClient(chain Object) (*Client, error) {
 	return c, nil
 }
 func (c *Client) GetBalance(ctx context.Context, address string, options ...BalanceOptions) (*big.Int, error) {
+	defer metrics.BeginRPCAction(ctx, "getBalance")()
 	tag, err := c.blockTag(ctx, options)
 	if err != nil {
 		return nil, err

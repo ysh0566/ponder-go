@@ -9,6 +9,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/metrics"
 )
 
 const ensRecordsABI = `[
@@ -24,12 +25,18 @@ var ensRecordABI = sync.OnceValues(func() (abi.ABI, error) { return abi.Parse(en
 // It returns a checksummed Ethereum address by default, raw hex for an explicit
 // coin type, and nil for a missing record or an all-zero address.
 func (c *Client) GetEnsAddress(ctx context.Context, name string, options ...ENSNameOptions) (*string, error) {
+	defer metrics.BeginRPCAction(ctx, "getEnsAddress")()
 	return c.resolveENSRecord(ctx, name, nil, options)
 }
 
 // GetEnsText returns a named text record for an ENS-normalized name at the
 // event or selected block. Missing and empty text records return nil.
 func (c *Client) GetEnsText(ctx context.Context, name, key string, options ...ENSNameOptions) (*string, error) {
+	defer metrics.BeginRPCAction(ctx, "getEnsText")()
+	return c.getEnsText(ctx, name, key, options...)
+}
+
+func (c *Client) getEnsText(ctx context.Context, name, key string, options ...ENSNameOptions) (*string, error) {
 	return c.resolveENSRecord(ctx, name, &key, options)
 }
 

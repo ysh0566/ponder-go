@@ -17,6 +17,8 @@ type tableLabel struct{ table, operation string }
 // Network durations use the upstream millisecond histogram boundaries.
 var networkDurationBuckets = []float64{1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000, 500000}
 
+var indexingDurationBuckets = []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000}
+
 type Registry struct {
 	mu                                  sync.Mutex
 	reg                                 *prometheus.Registry
@@ -30,6 +32,8 @@ type Registry struct {
 	reorgs                              *prometheus.CounterVec
 	blockArrival, realtimeLatency       *prometheus.HistogramVec
 	rpcDuration, handlerDuration        *prometheus.HistogramVec
+	rpcActionDuration                   *prometheus.HistogramVec
+	indexingRequests                    *prometheus.CounterVec
 	rpcErrors, rpcPrefetch              *prometheus.CounterVec
 	historyTotal, historyCached         *prometheus.GaugeVec
 	historyDone                         *prometheus.GaugeVec
@@ -90,11 +94,13 @@ func New() *Registry {
 	r.requestSize = histogram("ponder_http_server_request_size_bytes", "Size of HTTP requests received by the server", sizes)
 	r.responseSize = histogram("ponder_http_server_response_size_bytes", "Size of HTTP responses served by the server", sizes)
 	r.duration = histogram("ponder_http_server_request_duration_ms", "Duration of HTTP responses served by the server", networkDurationBuckets)
+	r.rpcActionDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "ponder_indexing_rpc_action_duration", Help: "Duration of RPC actions", Buckets: indexingDurationBuckets}, []string{"action"})
+	r.indexingRequests = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ponder_indexing_rpc_requests_total", Help: "Number of RPC requests"}, []string{"chain", "method", "type"})
 	r.handlerDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "ponder_indexing_function_duration", Help: "Duration of indexing function execution",
-		Buckets: []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000},
+		Buckets: indexingDurationBuckets,
 	}, []string{"chain", "event"})
-	r.reg.MustRegister(r.cacheDuration, r.rawSQLDuration, r.dbDuration, r.dbErrors, r.postgresQueries, r.syncBlock, r.syncTimestamp, r.indexTime, r.syncRealtime, r.syncComplete, &r.info, r.handlerDuration, r.blockArrival, r.realtimeLatency, r.reorgs, r.rpcDuration, r.rpcErrors, r.rpcPrefetch, r.historyStart, r.historyEnd, r.historyTotal, r.historyCached, r.historyDone, r.groupDuration, r.extract, r.transform, r.completed, r.cache, r.queries, r.active, r.duration, r.requestSize, r.responseSize)
+	r.reg.MustRegister(r.cacheDuration, r.rawSQLDuration, r.dbDuration, r.dbErrors, r.postgresQueries, r.syncBlock, r.syncTimestamp, r.indexTime, r.syncRealtime, r.syncComplete, &r.info, r.handlerDuration, r.blockArrival, r.realtimeLatency, r.reorgs, r.rpcDuration, r.rpcErrors, r.rpcPrefetch, r.rpcActionDuration, r.indexingRequests, r.historyStart, r.historyEnd, r.historyTotal, r.historyCached, r.historyDone, r.groupDuration, r.extract, r.transform, r.completed, r.cache, r.queries, r.active, r.duration, r.requestSize, r.responseSize)
 	return r
 }
 

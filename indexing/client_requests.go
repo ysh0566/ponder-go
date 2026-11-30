@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	ponderabi "github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
@@ -32,8 +33,11 @@ func (c *Client) rpcRequest(ctx context.Context, method string, params []any, ca
 	if closed {
 		return nil, fmt.Errorf("indexing client is closed")
 	}
-	if !cache {
+	if !indexingRPCMethod(method) {
 		return c.sendRPC(ctx, method, params)
+	}
+	if !cache {
+		return c.sendIndexingRPC(ctx, method, params)
 	}
 	if method == "eth_call" && len(params) > 0 {
 		var call struct{ To, Data string }
@@ -51,7 +55,7 @@ func (c *Client) rpcRequest(ctx context.Context, method string, params []any, ca
 				return nil, err
 			}
 			if len(params) > 2 || len(fields) != 2 || fields["to"] == nil || fields["data"] == nil {
-				return c.sendRPC(ctx, method, params)
+				return c.sendIndexingRPC(ctx, method, params)
 			}
 			tag := "latest"
 			if len(params) > 1 {
@@ -59,12 +63,16 @@ func (c *Client) rpcRequest(ctx context.Context, method string, params []any, ca
 				tag, ok = params[1].(string)
 				if !ok {
 					// Hash-based block selectors have no per-member cache scope.
-					return c.sendRPC(ctx, method, params)
+					return c.sendIndexingRPC(ctx, method, params)
 				}
 			}
 			return c.rawAggregate(ctx, call.To, tag, call.Data)
 		}
 	}
+	return c.request(ctx, method, params)
+}
+
+func indexingRPCMethod(method string) bool {
 	switch method {
 	case "eth_getBalance", "eth_getTransactionCount", "eth_getBlockByNumber",
 		"eth_getBlockTransactionCountByNumber", "eth_getTransactionByBlockNumberAndIndex", "eth_call",
@@ -74,10 +82,15 @@ func (c *Client) rpcRequest(ctx context.Context, method string, params []any, ca
 		"eth_getBlockTransactionCountByHash", "eth_getTransactionByBlockHashAndIndex", "eth_getTransactionConfirmations",
 		"eth_getTransactionReceipt", "eth_getUncleByBlockHashAndIndex", "eth_getUncleCountByBlockHash",
 		"debug_traceBlockByHash", "debug_traceTransaction", "debug_traceCall":
-		return c.request(ctx, method, params)
+		return true
 	default:
-		return c.sendRPC(ctx, method, params)
+		return false
 	}
+}
+
+func (c *Client) sendIndexingRPC(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	metrics.CountIndexingRequest(ctx, c.chainName, method, "rpc")
+	return c.sendRPC(ctx, method, params)
 }
 
 func (c *Client) sendRPC(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -144,6 +157,7 @@ type GetBlockOptions struct {
 
 // GetBlock returns the block's RPC fields and retries null results using the indexing action policy.
 func (c *Client) GetBlock(ctx context.Context, opt GetBlockOptions) (Object, error) {
+	defer metrics.BeginRPCAction(ctx, "getBlock")()
 	if (opt.BlockNumber == nil) == (opt.BlockHash == "") {
 		return nil, fmt.Errorf("specify exactly one block number or hash")
 	}

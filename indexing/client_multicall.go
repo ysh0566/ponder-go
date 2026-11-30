@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	ponderabi "github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 )
 
@@ -61,6 +62,7 @@ type multicallWireResult struct {
 // The default deployment comes from the configured chain. Requests with a
 // sender or state override keep that context on the entire aggregate call.
 func (c *Client) Multicall(ctx context.Context, contracts []ContractCall, options MulticallOptions) ([]any, error) {
+	defer metrics.BeginRPCAction(ctx, "multicall")()
 	ctx, finish, admissionErr := c.set.managedRoots.begin(ctx)
 	if admissionErr != nil {
 		return nil, admissionErr
@@ -272,6 +274,7 @@ func (c *Client) beginMulticallChunk(ctx context.Context, items []multicallItem,
 				c.set.mu.RLock()
 				prefetched = c.prefetched[key]
 				c.set.mu.RUnlock()
+				c.countPrefetchedRequest(ctx, "eth_call", prefetched)
 			}
 			if prefetched != nil && prefetched.future {
 				select {
@@ -296,6 +299,9 @@ func (c *Client) beginMulticallChunk(ctx context.Context, items []multicallItem,
 			}
 			if err == nil && !hit && !batched {
 				raw, hit, err = c.cached(ctx, "eth_call", params[i])
+				if err == nil && hit {
+					metrics.CountIndexingRequest(ctx, c.chainName, "eth_call", "database")
+				}
 			}
 			if err != nil {
 				return fail(err)
@@ -325,6 +331,7 @@ func (c *Client) beginMulticallChunk(ctx context.Context, items []multicallItem,
 					remote = append(remote, i)
 					continue
 				}
+				metrics.CountIndexingRequest(ctx, c.chainName, "eth_call", "database")
 				value, err := decodeHexResponse(values[j])
 				if err != nil {
 					return fail(err)
@@ -390,6 +397,7 @@ func (c *Client) beginMulticallChunk(ctx context.Context, items []multicallItem,
 				if !ok {
 					return nil, fmt.Errorf("invalid aggregate3 returnData")
 				}
+				metrics.CountIndexingRequest(ctx, c.chainName, "eth_call", "rpc")
 				results[index] = multicallWireResult{success, value}
 				if success && !execution.custom() {
 					encoded, _ := json.Marshal(value)
