@@ -233,6 +233,24 @@ ponder_historical_total_blocks - ponder_historical_cached_blocks - ponder_histor
 
 双库来源扫描会复用已有区间，重叠来源只计算一次。关闭 RPC 缓存时，正在运行的来源扫描将已扫过的范围计入 `completed_blocks`。已完成的有限作业再次运行时，可以复用整个持久化结果。这些数值描述区块取数进度，回调的提交位置可查看 `ponder_indexing_timestamp`。[缓存、空区间与重启测试](../parity/runs/native-historical-block-counts/RESULT.md)
 
+### 查看回填覆盖的链上秒数
+
+有限历史回填运行器（`historical.Runner`）和双库有限区间 Omnichain（`historical.RuntimeRunner`）会按链发布三个 Gauge。直接调用 `Run` 时将 `metrics.WithHistorical(ctx, registry)` 传给运行器即可采集。
+
+| 指标 | 含义 |
+| --- | --- |
+| `ponder_historical_total_indexing_seconds` | 本轮起始区块与历史结束检查点之间的链上秒数，结束位置受开启作业时的最终性约束。 |
+| `ponder_historical_cached_indexing_seconds` | 本轮开始时，业务库已提交并能恢复的链上秒数。 |
+| `ponder_historical_completed_indexing_seconds` | 从恢复位置起，本轮已处理的链上秒数。每次成功提交历史分组后更新，完成时包括末尾没有事件的区间。 |
+
+下列查询显示每条链已覆盖的秒数。若起止区块具有相同时间戳，总秒数为零。判断作业是否结束可结合运行器返回的完成状态。
+
+```promql
+ponder_historical_cached_indexing_seconds + ponder_historical_completed_indexing_seconds
+```
+
+例如，区间为链上时间 100 到 130，恢复位置为 115。启动时三项依次为 30、15、0，成功结束时为 30、15、15。有限历史回填运行器按链确定区间。双库 Omnichain 以最早起点和共同最终性确定历史区间，各链仍使用自己的恢复位置。若最后一批含有晚于共同最终性时间的事件，已缓存秒数与本轮完成秒数之和可能暂时超过总量。回填成功结束时会将进度对齐到历史区间终点。[双库中断与恢复用例](../historical/omnichain_finalized_tail_test.go)
+
 ### 查看历史回填的起止时间
 
 抓取写入进程的 `/metrics`。以下 PromQL 表达式按链计算本次回填的墙钟耗时，单位为秒。

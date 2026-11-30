@@ -211,7 +211,7 @@ func (r *RuntimeRunner) refetchOmnichainBlock(ctx context.Context, chain source.
 	return events, r.validateOmnichainPartition(block.id, events, block.head)
 }
 
-func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexing.RuntimeEpoch, control store.ManagedLiveControl, proofs map[uint64]*runtimeLineage, result RuntimeResult, window *metrics.BackfillWindow) (out RuntimeResult, err error) {
+func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexing.RuntimeEpoch, control store.ManagedLiveControl, proofs map[uint64]*runtimeLineage, result RuntimeResult, window *metrics.BackfillWindow, hadCursors bool) (out RuntimeResult, err error) {
 	out = result
 	defer func() {
 		if epoch != nil {
@@ -235,6 +235,14 @@ func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexi
 	crash := make([]source.SourceCrashRecoveryCheckpoint, 0, len(chains))
 	for _, c := range chains {
 		crash = append(crash, source.SourceCrashRecoveryCheckpoint{ChainID: c.Local.ChainID, Checkpoint: store.ManagedLiveCursorCheckpoint(control, c.Local.ChainID)})
+	}
+	var recovered []source.SourceCrashRecoveryCheckpoint
+	if hadCursors {
+		recovered = crash
+	}
+	times, err := omnichainTimes(metrics.Historical(ctx), chains, recovered)
+	if err != nil {
+		return out, err
 	}
 	options := source.SourceHistoricalCoordinatorOptions{Chains: chains, BuildChains: chains, CrashRecovery: crash, QuerySize: r.options.Historical.QuerySize, Clock: r.options.Historical.Clock}
 	batches := source.FinalizedSourceOmnichain(epoch.Context(), options)
@@ -323,11 +331,12 @@ func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexi
 				out.HistoricalBlocks += int(last.BlockNumber - first.BlockNumber)
 			}
 		}
-		if registry := metrics.ChainSync(ctx); registry != nil {
-			// The acquired batch is sorted by checkpoint.
-			last := blocks[len(blocks)-1]
-			cp, _ := checkpoint.Decode(last.head.Checkpoint)
-			r.indexingTime.Commit(registry, last.id, cp.BlockTimestamp)
+		// The acquired batch is sorted by checkpoint.
+		last := blocks[len(blocks)-1]
+		cp, _ := checkpoint.Decode(last.head.Checkpoint)
+		r.indexingTime.Commit(metrics.ChainSync(ctx), last.id, cp.BlockTimestamp)
+		for _, h := range times {
+			h.Commit(cp.BlockTimestamp)
 		}
 		control, e = r.domains.Control(ctx)
 		if e != nil {
@@ -371,6 +380,9 @@ func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexi
 		return out, errors.Join(fmt.Errorf("omnichain activation failed"), err)
 	}
 	window.Finish()
+	for _, h := range times {
+		h.Finish()
+	}
 	if registry := metrics.ChainSync(ctx); registry != nil {
 		var end string
 		for i, chain := range r.build.Chains {

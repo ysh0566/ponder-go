@@ -69,11 +69,7 @@ The indexing client reports speculative contract reads by chain and source. Data
 
 The indexing client times each public RPC action and attributes tracked logical reads to the node, persisted cache or consumed prefetch. [Reading callback RPC metrics](USAGE.md#查看回调查链耗时和请求来源) · [Source cases](../parity/runs/native-callback-rpc-measurements/RESULT.md)
 
-The Go writer registers 36 of the 39 explicitly named upstream metric families under matching names. The three remaining families measure chain time during historical sync. The counts compare metric names exposed to monitoring systems. For example, the Go dev terminal can already display per-chain progress and handler timings. [Go registry](../metrics/registry.go) · [Process gauges](../metrics/process.go) · [Pinned upstream registry](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/internal/metrics.ts#L144-L445)
-
-| Area | Families without a matching Go metric | Measurement |
-| --- | ---: | --- |
-| Historical sync | 3 | Chain time in seconds uses `ponder_historical_total_indexing_seconds`, `ponder_historical_cached_indexing_seconds`, `ponder_historical_completed_indexing_seconds`. |
+The registry defines all 39 metric families explicitly named by the pinned release. The three historical chain-time gauges publish samples from the finite historical runner and the dual-store finalized Omnichain runner. The atomic Go indexer and the dual-store default multichain and Isolated paths still need these measurements. The finite runner plans each chain separately. Omnichain uses a shared start and finality boundary and a separate recovery checkpoint per chain. [Reading chain-time coverage](USAGE.md#查看回填覆盖的链上秒数) · [Dual-backend tests](../parity/runs/native-finite-chain-time/RESULT.md) · [Go registry](../metrics/registry.go) · [Process gauges](../metrics/process.go) · [Pinned upstream registry](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/internal/metrics.ts#L144-L445)
 
 ## Application verification
 

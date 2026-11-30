@@ -347,6 +347,16 @@ func (r *Runner) Run(ctx context.Context) (result Result, err error) {
 			crash[i] = source.SourceCrashRecoveryCheckpoint{ChainID: c.ChainID, Checkpoint: c.Cursor}
 			cursors[c.ChainID] = c.Cursor
 		}
+		var times map[uint64]*metrics.HistoricalChainTime
+		if measurements := metrics.Historical(run); measurements != nil {
+			times = make(map[uint64]*metrics.HistoricalChainTime, len(initial))
+			for _, c := range initial {
+				times[c.ChainID], e = beginChainTime(measurements, names[c.ChainID], c.Start, end[c.ChainID], c.Finalized, cursors[c.ChainID])
+				if e != nil {
+					return e
+				}
+			}
+		}
 		timeline := metrics.NewIndexingTimeline(names, false)
 		registry := metrics.ChainSync(run)
 		timeline.Restore(registry, func(id uint64) (uint64, bool) {
@@ -397,6 +407,7 @@ func (r *Runner) Run(ctx context.Context) (result Result, err error) {
 					return e
 				}
 				timeline.Commit(registry, group.ChainID, target.BlockTimestamp)
+				times[group.ChainID].Commit(target.BlockTimestamp)
 				result.Groups = append(result.Groups, done)
 				// Only a confirmed commit (including durable reconciliation) clears the
 				// ephemeral RPC values. Profiles/attempt counters are retained.
@@ -433,6 +444,7 @@ func (r *Runner) Run(ctx context.Context) (result Result, err error) {
 			return e
 		}
 		for _, c := range snapshot.Chains {
+			times[c.ChainID].Finish()
 			result.finiteEnds = append(result.finiteEnds, store.CheckpointState{ChainID: c.ChainID, ChainName: c.ChainName, LatestCheckpoint: end[c.ChainID], FinalizedCheckpoint: end[c.ChainID], SafeCheckpoint: end[c.ChainID]})
 		}
 		result.Completed = true

@@ -884,6 +884,7 @@ func TestFiniteHistoricalRunnerFiniteBoundary(t *testing.T) {
 				}
 				assertIndexingTime(t, registry, name, ts)
 				assertHistoricalBlockCounts(t, registry, name, 5, 0, 5)
+				assertHistoricalCoverage(t, registry, name, "indexing_seconds", 4, 0, 4)
 			}
 			finiteAssertEnds(t, r, 5)
 			latest := 0
@@ -902,6 +903,7 @@ func TestFiniteHistoricalRunnerFiniteBoundary(t *testing.T) {
 			}
 			for _, name := range []string{"one", "two"} {
 				assertHistoricalBlockCounts(t, reopened, name, 5, 5, 0)
+				assertHistoricalCoverage(t, reopened, name, "indexing_seconds", 4, 4, 0)
 			}
 		})
 	}
@@ -1711,7 +1713,8 @@ func TestFiniteHistoricalRunnerResumeCompleteCache(t *testing.T) {
 			}
 			f.options.OnCommitted = func(context.Context, GroupResult) error { return finiteStop }
 			r := f.start(t)
-			first, e := r.Run(context.Background())
+			freshMetrics := metrics.New()
+			first, e := r.Run(metrics.WithHistorical(t.Context(), freshMetrics))
 			if !errors.Is(e, finiteStop) || first.Completed || first.Resumed || len(first.Groups) != 1 {
 				t.Fatal("fresh complete-cache prefix", first, e)
 			}
@@ -1751,7 +1754,8 @@ func TestFiniteHistoricalRunnerResumeCompleteCache(t *testing.T) {
 				t.Fatal("reopened durable prefix/setup", reopened, prefix, setups, e)
 			}
 			t.Logf("resume complete-cache reopened: snapshot=%+v setups=%v", reopened, setups)
-			result, runErr := r.Run(context.Background())
+			reopenedMetrics := metrics.New()
+			result, runErr := r.Run(metrics.WithHistorical(t.Context(), reopenedMetrics))
 			if runErr != nil {
 				after, snapshotErr := r.owner.HistoricalSnapshot(context.Background())
 				if snapshotErr != nil {
@@ -1799,6 +1803,15 @@ func TestFiniteHistoricalRunnerResumeCompleteCache(t *testing.T) {
 			rows := finiteBalances(t, r)
 			if !reflect.DeepEqual(rows, map[string]string{"chain1": "8", "chain2": "8"}) || prefixCompleted+r.owner.Service().Metrics().Completed["Blocks:block"] != 2*end {
 				t.Fatal("complete-cache final rows/completions", rows, prefixCompleted, r.owner.Service().Metrics().Completed)
+			}
+			for _, chain := range prefix.Chains {
+				cp, err := checkpoint.Decode(chain.Cursor)
+				if err != nil {
+					t.Fatal(err)
+				}
+				span := int(cp.BlockTimestamp - 1001)
+				assertHistoricalCoverage(t, freshMetrics, chain.ChainName, "indexing_seconds", end-1, 0, span)
+				assertHistoricalCoverage(t, reopenedMetrics, chain.ChainName, "indexing_seconds", end-1, span, end-1-span)
 			}
 			finiteAssertEnds(t, r, end)
 			final, e := r.owner.HistoricalSnapshot(context.Background())

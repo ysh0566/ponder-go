@@ -70,16 +70,21 @@ func assertIndexingTime(t *testing.T, registry *metrics.Registry, chain string, 
 
 func assertHistoricalBlockCounts(t *testing.T, registry *metrics.Registry, chain string, total, cached, completed int) {
 	t.Helper()
+	assertHistoricalCoverage(t, registry, chain, "blocks", total, cached, completed)
+}
+
+func assertHistoricalCoverage(t *testing.T, registry *metrics.Registry, chain, unit string, total, cached, completed int) {
+	t.Helper()
 	body, err := registry.Collect(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for kind, value := range map[string]int{"total": total, "cached": cached, "completed": completed} {
-		sample := fmt.Sprintf("ponder_historical_%s_blocks{chain=%q} %d\n", kind, chain, value)
+		sample := fmt.Sprintf("ponder_historical_%s_%s{chain=%q} %d\n", kind, unit, chain, value)
 		if !strings.Contains(body, sample) {
 			var counts []string
 			for _, line := range strings.Split(body, "\n") {
-				if strings.HasPrefix(line, "ponder_historical_") && strings.Contains(line, "_blocks{") {
+				if strings.HasPrefix(line, "ponder_historical_") && strings.Contains(line, "_"+unit+"{") {
 					counts = append(counts, line)
 				}
 			}

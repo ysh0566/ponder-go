@@ -32,7 +32,11 @@ import type { Rpc } from "@/rpc/index.js";
 import { defaultLogFilterInclude } from "@/runtime/filter.js";
 import { runOmnichain } from "@/runtime/omnichain.js";
 import { createSyncStore } from "@/sync-store/index.js";
-import { blockToCheckpoint, encodeCheckpoint } from "@/utils/checkpoint.js";
+import {
+	blockToCheckpoint,
+	decodeCheckpoint,
+	encodeCheckpoint,
+} from "@/utils/checkpoint.js";
 
 // Supplemental source probe. Seed a fully synced sparse cache and run the
 // pinned source's real SQL paging, ABI decoding, callbacks and transactions.
@@ -318,7 +322,8 @@ async function sparseRun(
 				}),
 		};
 	};
-	const { common, database, run } = await open();
+	const initial = await open();
+	const { common, database, run } = initial;
 	const syncStore = createSyncStore({ common, qb: database.syncQB });
 	for (const { id } of chains) {
 		const filters = eventCallbacks[id - 1]!.map(
@@ -387,8 +392,46 @@ async function sparseRun(
 			stored: stored.map(({ id }) => id).sort(),
 		};
 	};
+	const checkChainTime = async ({
+		common,
+		crashRecoveryCheckpoint,
+	}: Awaited<ReturnType<typeof open>>) => {
+		// The interval starts at block one, with one second per block on both chains.
+		const total = endBlock - 1;
+		const m = common.metrics;
+		for (const [gauge, kind] of [
+			[m.ponder_historical_total_indexing_seconds, "total"],
+			[m.ponder_historical_cached_indexing_seconds, "cached"],
+			[m.ponder_historical_completed_indexing_seconds, "completed"],
+		] as const) {
+			const { values } = await gauge.get();
+			expect(values).toHaveLength(chains.length);
+			for (const chain of chains) {
+				const cursor = crashRecoveryCheckpoint?.find(
+					(c) => c.chainId === chain.id,
+				);
+				const stamp = cursor
+					? Number(decodeCheckpoint(cursor.checkpoint).blockTimestamp)
+					: 0;
+				const cached = Math.min(
+					total,
+					Math.max(0, stamp - Number(header(chain.id, 1).timestamp)),
+				);
+				const want =
+					kind === "total"
+						? total
+						: kind === "cached"
+							? cached
+							: total - cached;
+				expect(values.find((v) => v.labels.chain === chain.name)?.value).toBe(
+					want,
+				);
+			}
+		}
+	};
 	if (!fail) {
 		await run();
+		await checkChainTime(initial);
 		return { ...(await snapshot(database, true)), failAt };
 	}
 
@@ -406,6 +449,7 @@ async function sparseRun(
 		})),
 	);
 	await reopened.run();
+	await checkChainTime(reopened);
 	return {
 		...failed,
 		failAt,

@@ -115,3 +115,30 @@ func TestHistoricalBlockCounts(t *testing.T) {
 		expectSamples(t, r, "ponder_historical_"+name+"_blocks")
 	}
 }
+
+func TestHistoricalChainTime(t *testing.T) {
+	r := New()
+	labels := map[string]string{"chain": "one"}
+	check := func(total, cached, completed float64) {
+		t.Helper()
+		expectSamples(t, r, "ponder_historical_total_indexing_seconds", sample{labels, total})
+		expectSamples(t, r, "ponder_historical_cached_indexing_seconds", sample{labels, cached})
+		expectSamples(t, r, "ponder_historical_completed_indexing_seconds", sample{labels, completed})
+	}
+	h := r.BeginHistoricalChainTime("one", 10, 40, 25)
+	check(30, 15, 0)
+	h.Commit(2)
+	check(30, 15, 0)
+	h.Commit(32)
+	check(30, 15, 7)
+	h.Commit(70)
+	check(30, 15, 30)
+	h.Finish()
+	check(30, 15, 15)
+	r.BeginHistoricalChainTime("one", 42, 40, 50).Finish()
+	check(0, 0, 0)
+	r.ResetIndexing()
+	for _, kind := range []string{"total", "cached", "completed"} {
+		expectSamples(t, r, "ponder_historical_"+kind+"_indexing_seconds")
+	}
+}
