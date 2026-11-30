@@ -80,13 +80,16 @@ func TestOmnichainLiveFactoryLogFork(t *testing.T) {
 	for _, backend := range []string{"postgres", "pglite"} {
 		for _, forkID := range []uint64{101, 202} {
 			t.Run(fmt.Sprintf("%s/fork_%d", backend, forkID), func(t *testing.T) {
-				testOmnichainLiveFactoryLogFork(t, backend, forkID)
+				testOmnichainLiveFactoryLogFork(t, backend, map[uint64]int{forkID: 3})
 			})
 		}
+		t.Run(backend+"/fork_both", func(t *testing.T) {
+			testOmnichainLiveFactoryLogFork(t, backend, map[uint64]int{101: 3, 202: 2})
+		})
 	}
 }
 
-func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, forkID uint64) {
+func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, replacementBirth map[uint64]int) {
 	t.Helper()
 	continuousRoot(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
@@ -94,13 +97,13 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, forkID uint64
 	nodes := map[uint64]factoryForkChain{101: newFactoryForkChain(t, 101), 202: newFactoryForkChain(t, 202)}
 	sources := map[uint64]omniFactoryNode{}
 	events := map[uint64]map[int]string{}
-	var snapshot string
+	snapshots := map[uint64]string{}
 	for _, id := range []uint64{101, 202} {
 		n := nodes[id]
 		sources[id] = omniFactoryNode{url: n.url}
 		n.pings(t, 1, "", "")
-		if id == forkID {
-			snapshot = n.call("evm_snapshot").(string)
+		if replacementBirth[id] != 0 {
+			snapshots[id] = n.call("evm_snapshot").(string)
 		}
 		events[id] = make(map[int]string)
 		events[id][2] = n.pings(t, 2, factoryChild, factoryChild)
@@ -154,7 +157,8 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, forkID uint64
 	f := omnichainSharedFixture(t, backend, build)
 	o := RuntimeOptions{Historical: runtimeFixtureInput(f), FactorySources: true, SourceCheckpoints: true, BuildID: "omni-live-factory-fork", OpenID: "first", Live: &RuntimeLiveOptions{PollingInterval: time.Millisecond}}
 	var r *RuntimeRunner
-	var forked, reorged bool
+	var forked bool
+	reorgs := map[uint64]bool{}
 	old := ordered()
 	o.Live.OnProgress = func(ctx context.Context, e RuntimeLiveProgress) error {
 		switch e.Type {
@@ -168,16 +172,25 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, forkID uint64
 			if err := checkOmnichainShared(ctx, r, strings.Join(old, " ")); err != nil {
 				return err
 			}
-			n := nodes[forkID]
-			if n.call("evm_revert", snapshot) != true {
-				return fmt.Errorf("could not restore chain %d ancestor", forkID)
-			}
-			events[forkID][2] = n.pings(t, 2, "", "")
-			events[forkID][3] = n.pings(t, 3, factoryOther, factoryOther)
-			n.mine(4)
+			// Replace every selected node's old branch before returning to the poller.
 			for _, id := range []uint64{101, 202} {
+				n := nodes[id]
 				child := factoryChild
-				if id == forkID {
+				if birth := replacementBirth[id]; birth != 0 {
+					if n.call("evm_revert", snapshots[id]) != true {
+						return fmt.Errorf("could not restore chain %d ancestor", id)
+					}
+					for height := 2; height <= 3; height++ {
+						var register, active string
+						if height == birth {
+							register = factoryOther
+						}
+						if height >= birth {
+							active = factoryOther
+						}
+						events[id][height] = n.pings(t, height, register, active)
+					}
+					n.mine(4)
 					child = factoryOther
 				}
 				events[id][5] = nodes[id].pings(t, 5, "", child)
@@ -188,10 +201,10 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, forkID uint64
 			forked = true
 		case "reorg":
 			at, err := checkpoint.Decode(e.Head.Checkpoint)
-			if err != nil || at.BlockNumber != 1 || !forked || e.ChainID != forkID || reorged {
+			if err != nil || at.BlockNumber != 1 || !forked || replacementBirth[e.ChainID] == 0 || reorgs[e.ChainID] {
 				return fmt.Errorf("unexpected reorg %+v", e)
 			}
-			reorged = true
+			reorgs[e.ChainID] = true
 		}
 		return nil
 	}
@@ -203,8 +216,8 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, forkID uint64
 		}
 		r = runtimeOpen(t, backend, o)
 		result, err := r.Run(ctx)
-		if err != nil || !result.Completed || !result.Ready || result.Recovered != (pass == 1) || !forked || !reorged {
-			t.Fatalf("pass %d result %+v, fork/reorg %t/%t: %v", pass, result, forked, reorged, err)
+		if err != nil || !result.Completed || !result.Ready || result.Recovered != (pass == 1) || !forked || len(reorgs) == 0 {
+			t.Fatalf("pass %d result %+v, fork/reorg %t/%v: %v", pass, result, forked, reorgs, err)
 		}
 		if pass == 0 && !slices.Equal(calls, slices.Concat(old, ordered())) {
 			t.Fatalf("callback sequence %v, want original %v followed by canonical replay %v", calls, old, ordered())
@@ -237,8 +250,8 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, forkID uint64
 		table := schema.Quote(f.options.Owned.Storage.SyncNamespace+"_rpc_1") + ".factory_addresses"
 		rows := managedRows(t, db, "SELECT chain_id::text,block_number::text,address FROM "+table)
 		child, birth := factoryChild, "2"
-		if forkID == 101 {
-			child, birth = factoryOther, "3"
+		if height := replacementBirth[101]; height != 0 {
+			child, birth = factoryOther, fmt.Sprint(height)
 		}
 		if len(rows) != 1 || rows[0]["chain_id"] != "101" || rows[0]["block_number"] != birth || rows[0]["address"] != child {
 			t.Fatalf("final cached factory registrations: %v", rows)
