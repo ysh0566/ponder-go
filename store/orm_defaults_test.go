@@ -2,11 +2,56 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"github.com/ysh0566/ponder-go/schema"
 	"math/big"
+	"reflect"
 	"testing"
+
+	"github.com/ysh0566/ponder-go/schema"
 )
+
+func TestDeclaredBigIntDefaults(t *testing.T) {
+	const digits = "9007199254740993123456789"
+	wide, ok := new(big.Int).SetString(digits, 10)
+	if !ok {
+		t.Fatal("invalid expected integer")
+	}
+	for _, tc := range []struct {
+		name, column string
+		want         any
+	}{
+		{"decimal string", `{"type":"bigint","default":"` + digits + `"}`, wide},
+		{"JSON number", `{"type":"bigint","default":` + digits + `}`, wide},
+		{"array", `{"type":"bigint[]","default":[` + digits + `,"-1"]}`, []*big.Int{wide, big.NewInt(-1)}},
+		{"int8 bigint mode", `{"type":"int8","mode":"bigint","default":9007199254740993}`, big.NewInt(9007199254740993)},
+		{"null", `{"type":"bigint","default":null}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var column schema.Column
+			if err := json.Unmarshal([]byte(tc.column), &column); err != nil {
+				t.Fatal(err)
+			}
+			got, err := NormalizeColumn(column, Undefined, false)
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v (%T), want %v (%T), err %v", got, got, tc.want, tc.want, err)
+			}
+			if _, err = driverJSON(column, got); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	dynamic := schema.Column{Type: "bigint", DefaultFn: func() any { return digits }, OnUpdateFn: func() any { return 7 }}
+	for update, want := range map[bool]*big.Int{false: wide, true: big.NewInt(7)} {
+		got, err := NormalizeColumn(dynamic, Undefined, update)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("update=%t: got %v, want %v, err %v", update, got, want, err)
+		}
+	}
+	if _, err := NormalizeColumn(schema.Column{Type: "bigint", Default: "invalid"}, Undefined, false); err == nil {
+		t.Fatal("expected invalid bigint default error")
+	}
+}
 
 func TestUpstreamORMDefaults(t *testing.T) {
 	for _, dialect := range []string{"pglite", "postgres"} {

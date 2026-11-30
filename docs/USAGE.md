@@ -1612,3 +1612,13 @@ go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationSupe
 ```
 
 该种子选中七个回调。测试读取 Ethereum、Optimism 和 Base 的 1,104 个区块，核对各链回调的来源过滤条件和执行顺序，再逐行比较检查点、区块、交易、回执、调用轨迹及日志六张业务表。区块表为每个已执行回调写一行，同一区块可以出现多次。交易回执表仅在回调带有回执时写入。本次历史中有 10,841 行交易记录，其中 13 行回调带有回执。[种子、区间和六表行数](../parity/runs/native-super-assessment-history/RESULT.md)
+
+## 复现 The Compact 历史对账
+
+在仓库根目录安装 PGlite 驱动，并通过 `PONDER_TEST_POSTGRES` 指定专用 PostgreSQL 测试库。回放直接读取仓库内的四链日志和历史合约调用结果。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationTheCompact$' ./runtime
+```
+
+两种数据库都要复现 951 次回调的链内顺序和事件 ID，并逐列核对 12 张业务表中的 1,215 行。这包括转入和转出明细、按账户和资源锁计算的余额，以及首次遇到代币时查询的名称、符号和精度。自行编写 Go 索引器时，可在 JSON 表声明中使用十进制字符串为 `bigint` 列指定默认值，例如 `"default": "0"`。回调省略该列时，读取到的值为 `*big.Int`。[区间、数据来源与参考结果](../parity/runs/native-the-compact-history/RESULT.md)

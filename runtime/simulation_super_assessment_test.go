@@ -25,13 +25,13 @@ import (
 	"github.com/ysh0566/ponder-go/store"
 )
 
-type superBlock struct {
+type simulationEventBlock struct {
 	Header               Block
 	Transactions, Traces []events.Object
 	Logs                 []Log
 }
 
-func (b superBlock) decode(chain events.Object, id uint64, callbacks []events.Object) ([]events.Object, error) {
+func (b simulationEventBlock) decode(chain events.Object, id uint64, callbacks []events.Object) ([]events.Object, error) {
 	height, e1 := Number(b.Header.Number)
 	stamp, e2 := Number(b.Header.Timestamp)
 	if err := errors.Join(e1, e2); err != nil {
@@ -253,7 +253,7 @@ func TestSimulationSuperAssessment(t *testing.T) {
 	if err := json.Unmarshal(raw, &plan); err != nil {
 		t.Fatal(err)
 	}
-	var archive map[string]struct{ Blocks []superBlock }
+	var archive map[string]struct{ Blocks []simulationEventBlock }
 	readSimulationGzip(t, filepath.Join(root, "archive.json.gz"), &archive)
 	var tables map[string][]map[string]any
 	readSimulationGzip(t, filepath.Join(root, "tables.json.gz"), &tables)

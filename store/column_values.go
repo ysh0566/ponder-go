@@ -65,19 +65,21 @@ func containsBigInt(value any, seen map[uintptr]bool) bool {
 // defaults; explicit nil remains SQL NULL. JSON deliberately rejects big.Int.
 func NormalizeColumn(column schema.Column, value any, isUpdate bool) (any, error) {
 	if isUndefined(value) {
-		if isUpdate && column.OnUpdateFn != nil {
-			return cloneValue(column.OnUpdateFn()), nil
+		switch {
+		case isUpdate && column.OnUpdateFn != nil:
+			value = column.OnUpdateFn()
+		case column.HasDefault || column.Default != nil:
+			value = column.Default
+		case column.DefaultFn != nil:
+			value = column.DefaultFn()
+		case column.OnUpdateFn != nil:
+			value = column.OnUpdateFn()
+		default:
+			return nil, nil
 		}
-		if column.HasDefault || column.Default != nil {
-			return cloneValue(column.Default), nil
+		if !column.UsesBigInt() || column.MapToDriverValue != nil || column.MapFromDriverValue != nil {
+			return cloneValue(value), nil
 		}
-		if column.DefaultFn != nil {
-			return cloneValue(column.DefaultFn()), nil
-		}
-		if column.OnUpdateFn != nil {
-			return cloneValue(column.OnUpdateFn()), nil
-		}
-		return nil, nil
 	}
 	if value == nil {
 		return nil, nil

@@ -2,6 +2,7 @@
 package schema
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -46,6 +47,12 @@ type Column struct {
 	MapFromDriverValue  func(any) (any, error) `json:"-"`
 }
 
+// UsesBigInt reports whether the built-in scalar or array element is represented by *big.Int.
+func (c Column) UsesBigInt() bool {
+	base := strings.TrimSuffix(c.Type, "[]")
+	return base == "bigint" || (base == "int8" && c.Mode == "bigint")
+}
+
 func (c *Column) UnmarshalJSON(data []byte) error {
 	type plain Column
 	var value plain
@@ -57,8 +64,14 @@ func (c *Column) UnmarshalJSON(data []byte) error {
 		return e
 	}
 	*c = Column(value)
-	if _, present := fields["default"]; present && c.Default == nil {
-		c.HasDefault = true
+	if raw, present := fields["default"]; present {
+		if c.Default == nil {
+			c.HasDefault = true
+		} else if c.UsesBigInt() {
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.UseNumber()
+			return decoder.Decode(&c.Default)
+		}
 	}
 	return nil
 }

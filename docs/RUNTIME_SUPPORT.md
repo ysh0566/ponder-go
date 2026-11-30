@@ -79,12 +79,13 @@ The ERC-20 mint and factory swap end-to-end cases exercise native handlers on An
 
 The Go mixed-source replay for `super-assessment` matches all 32,536 rows across six tables for one published seed. Its seven active callbacks cover 1,104 distinct chain/block pairs. The Optimism account filter yields no callbacks. Its branch contributes no checkpoint row. [Super-assessment results](../parity/runs/native-super-assessment-history/RESULT.md)
 
-Two of the eight reference applications still need fixed-history comparisons. The table counts follow their pinned schemas.
+The Compact's Go handlers matched 951 ordered callbacks across Ethereum, Optimism, Unichain and Base. All 1,215 rows in twelve business tables matched the original handler on PostgreSQL and PGlite, including historical token metadata read at first use. The comparison begins with canonical historical logs. [The Compact results](../parity/runs/native-the-compact-history/RESULT.md)
+
+Seven of the eight reference applications have fixed-history comparisons. The remaining application uses the following tables.
 
 | Application | Results to compare |
 | --- | --- |
 | `basepaint` | All eight tables covering the global state, accounts, brushes, canvases, strokes, contributions, usage and withdrawals. |
-| `the-compact` | All twelve tables, including account balances, allocator registrations, resource locks and claims. |
 
 
 ## Callback RPC methods

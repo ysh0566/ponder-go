@@ -1,0 +1,675 @@
+{
+  "tables": [
+    {
+      "name": "account",
+      "columns": [
+        {
+          "name": "address",
+          "type": "hex",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "name": "allocator",
+      "columns": [
+        {
+          "name": "address",
+          "type": "hex",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "name": "allocator_registration",
+      "columns": [
+        {
+          "name": "allocator_address",
+          "type": "hex",
+          "property": "allocatorAddress",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "registered_at",
+          "type": "bigint",
+          "property": "registeredAt",
+          "notNull": true
+        }
+      ],
+      "exportName": "allocatorRegistration",
+      "primaryKey": [
+        "allocator_address",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "allocator_registration_allocator_address_index",
+          "columns": [
+            "allocator_address"
+          ]
+        },
+        {
+          "name": "allocator_registration_chain_id_index",
+          "columns": [
+            "chain_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "deposited_token",
+      "columns": [
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "token_address",
+          "type": "hex",
+          "property": "tokenAddress",
+          "notNull": true
+        },
+        {
+          "name": "first_seen_at",
+          "type": "bigint",
+          "property": "firstSeenAt",
+          "notNull": true
+        },
+        {
+          "name": "total_supply",
+          "type": "bigint",
+          "property": "totalSupply",
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "symbol",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "decimals",
+          "type": "integer",
+          "notNull": true
+        }
+      ],
+      "exportName": "depositedToken",
+      "primaryKey": [
+        "token_address",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "deposited_token_token_address_index",
+          "columns": [
+            "token_address"
+          ]
+        },
+        {
+          "name": "deposited_token_chain_id_index",
+          "columns": [
+            "chain_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "resource_lock",
+      "columns": [
+        {
+          "name": "lock_id",
+          "type": "bigint",
+          "property": "lockId",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "token_address",
+          "type": "hex",
+          "property": "tokenAddress",
+          "notNull": true
+        },
+        {
+          "name": "allocator_address",
+          "type": "hex",
+          "property": "allocatorAddress",
+          "notNull": true
+        },
+        {
+          "name": "reset_period",
+          "type": "bigint",
+          "property": "resetPeriod",
+          "notNull": true
+        },
+        {
+          "name": "is_multichain",
+          "type": "boolean",
+          "property": "isMultichain",
+          "notNull": true
+        },
+        {
+          "name": "minted_at",
+          "type": "bigint",
+          "property": "mintedAt",
+          "notNull": true
+        },
+        {
+          "name": "total_supply",
+          "type": "bigint",
+          "property": "totalSupply",
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "symbol",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "decimals",
+          "type": "integer",
+          "notNull": true
+        }
+      ],
+      "exportName": "resourceLock",
+      "primaryKey": [
+        "lock_id",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "resource_lock_lock_id_index",
+          "columns": [
+            "lock_id"
+          ]
+        },
+        {
+          "name": "resource_lock_chain_id_index",
+          "columns": [
+            "chain_id"
+          ]
+        },
+        {
+          "name": "resource_lock_token_address_chain_id_index",
+          "columns": [
+            "token_address",
+            "chain_id"
+          ]
+        },
+        {
+          "name": "resource_lock_allocator_address_chain_id_index",
+          "columns": [
+            "allocator_address",
+            "chain_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "account_token_balance",
+      "columns": [
+        {
+          "name": "account_address",
+          "type": "hex",
+          "property": "accountAddress",
+          "notNull": true
+        },
+        {
+          "name": "token_address",
+          "type": "hex",
+          "property": "tokenAddress",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "balance",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "last_updated_at",
+          "type": "bigint",
+          "property": "lastUpdatedAt",
+          "notNull": true
+        }
+      ],
+      "exportName": "accountTokenBalance",
+      "primaryKey": [
+        "account_address",
+        "token_address",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "account_token_balance_account_address_index",
+          "columns": [
+            "account_address"
+          ]
+        },
+        {
+          "name": "account_token_balance_token_address_chain_id_index",
+          "columns": [
+            "token_address",
+            "chain_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "account_resource_lock_balance",
+      "columns": [
+        {
+          "name": "account_address",
+          "type": "hex",
+          "property": "accountAddress",
+          "notNull": true
+        },
+        {
+          "name": "resource_lock",
+          "type": "bigint",
+          "property": "resourceLock",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "token_address",
+          "type": "hex",
+          "property": "tokenAddress",
+          "notNull": true
+        },
+        {
+          "name": "balance",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "withdrawal_status",
+          "type": "integer",
+          "property": "withdrawalStatus",
+          "notNull": true,
+          "default": 0
+        },
+        {
+          "name": "withdrawable_at",
+          "type": "bigint",
+          "property": "withdrawableAt",
+          "notNull": true,
+          "default": "0"
+        },
+        {
+          "name": "last_updated_at",
+          "type": "bigint",
+          "property": "lastUpdatedAt",
+          "notNull": true
+        }
+      ],
+      "exportName": "accountResourceLockBalance",
+      "primaryKey": [
+        "account_address",
+        "resource_lock",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "account_resource_lock_balance_account_address_index",
+          "columns": [
+            "account_address"
+          ]
+        },
+        {
+          "name": "account_resource_lock_balance_resource_lock_chain_id_index",
+          "columns": [
+            "resource_lock",
+            "chain_id"
+          ]
+        },
+        {
+          "name": "account_resource_lock_balance_token_address_chain_id_index",
+          "columns": [
+            "token_address",
+            "chain_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "account_delta",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "primary": true
+        },
+        {
+          "name": "address",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "counterparty",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "token_address",
+          "type": "hex",
+          "property": "tokenAddress",
+          "notNull": true
+        },
+        {
+          "name": "resource_lock",
+          "type": "bigint",
+          "property": "resourceLock",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "delta",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "block_number",
+          "type": "bigint",
+          "property": "blockNumber",
+          "notNull": true
+        },
+        {
+          "name": "block_timestamp",
+          "type": "bigint",
+          "property": "blockTimestamp",
+          "notNull": true
+        }
+      ],
+      "exportName": "accountDelta",
+      "indexes": [
+        {
+          "name": "account_delta_token_address_chain_id_index",
+          "columns": [
+            "token_address",
+            "chain_id"
+          ]
+        },
+        {
+          "name": "account_delta_resource_lock_chain_id_index",
+          "columns": [
+            "resource_lock",
+            "chain_id"
+          ]
+        },
+        {
+          "name": "account_delta_address_index",
+          "columns": [
+            "address"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "claim",
+      "columns": [
+        {
+          "name": "claim_hash",
+          "type": "hex",
+          "property": "claimHash",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "sponsor",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "allocator",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "arbiter",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "timestamp",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "block_number",
+          "type": "bigint",
+          "property": "blockNumber",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "claim_hash",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "claim_claim_hash_index",
+          "columns": [
+            "claim_hash"
+          ]
+        },
+        {
+          "name": "claim_chain_id_index",
+          "columns": [
+            "chain_id"
+          ]
+        },
+        {
+          "name": "claim_sponsor_index",
+          "columns": [
+            "sponsor"
+          ]
+        },
+        {
+          "name": "claim_allocator_index",
+          "columns": [
+            "allocator"
+          ]
+        },
+        {
+          "name": "claim_allocator_chain_id_index",
+          "columns": [
+            "allocator",
+            "chain_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "registered_compact",
+      "columns": [
+        {
+          "name": "claim_hash",
+          "type": "hex",
+          "property": "claimHash"
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "sponsor",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "timestamp",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "block_number",
+          "type": "bigint",
+          "property": "blockNumber",
+          "notNull": true
+        },
+        {
+          "name": "expires",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "typehash",
+          "type": "hex",
+          "notNull": true
+        }
+      ],
+      "exportName": "registeredCompact",
+      "primaryKey": [
+        "claim_hash",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "registered_compact_chain_id_index",
+          "columns": [
+            "chain_id"
+          ]
+        },
+        {
+          "name": "registered_compact_sponsor_index",
+          "columns": [
+            "sponsor"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allocatorLookup",
+      "columns": [
+        {
+          "name": "allocator_id",
+          "type": "bigint",
+          "property": "allocatorId",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "allocator_address",
+          "type": "hex",
+          "property": "allocatorAddress",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "allocator_id",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "allocatorLookup_chain_id_index",
+          "columns": [
+            "chain_id"
+          ]
+        },
+        {
+          "name": "allocatorLookup_allocator_address_index",
+          "columns": [
+            "allocator_address"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allocatorChainId",
+      "columns": [
+        {
+          "name": "allocator_address",
+          "type": "hex",
+          "property": "allocatorAddress",
+          "notNull": true
+        },
+        {
+          "name": "allocator_id",
+          "type": "bigint",
+          "property": "allocatorId",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "bigint",
+          "property": "chainId",
+          "notNull": true
+        },
+        {
+          "name": "first_seen_at",
+          "type": "bigint",
+          "property": "firstSeenAt",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "allocator_address",
+        "allocator_id",
+        "chain_id"
+      ],
+      "indexes": [
+        {
+          "name": "allocatorChainId_allocator_address_index",
+          "columns": [
+            "allocator_address"
+          ]
+        },
+        {
+          "name": "allocatorChainId_chain_id_index",
+          "columns": [
+            "chain_id"
+          ]
+        }
+      ]
+    }
+  ]
+}
