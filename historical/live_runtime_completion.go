@@ -302,7 +302,8 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 	children := make([]*source.SourceHistoricalChildren, len(r.build.Chains))
 	syncers := make([]*source.SourceHistoricalSync, len(children))
 	realtime := make([]*source.SourceRealtimeSync, len(children))
-	makeSources := func() error {
+	// Report the affected chain when restoring a factory prefix fails.
+	makeSources := func() (int, error) {
 		for i, c := range r.build.Chains {
 			id, _ := uintQuantity(c["id"])
 			if r.offlineAtOpen[id] != nil {
@@ -319,28 +320,28 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 					child, e = source.GetSourceChildAddresses(io, true, filters, s)
 					return e
 				}); err != nil {
-					return err
+					return -1, err
 				}
 			} else {
 				var e error
 				child, e = source.GetSourceChildAddresses(epoch.Context(), false, filters, nil)
 				if e != nil {
-					return e
+					return -1, e
 				}
 			}
 			if r.options.FactorySources {
 				if cursor, exists := control.Cursors[id]; exists {
 					raw, e := runtimeHashBlock(epoch.Context(), epoch.Requester(i), id, cursor.Hash)
 					if e != nil {
-						return e
+						return i, e
 					}
 					actual, e := runtimeHead(id, raw)
 					if e != nil || actual != cursor {
-						return fmt.Errorf("factory prefix root differs from durable cursor: %w", e)
+						return i, fmt.Errorf("factory prefix root differs from durable cursor: %w", e)
 					}
 					cp, e := checkpoint.Decode(cursor.Checkpoint)
 					if e != nil {
-						return e
+						return i, e
 					}
 					scan := true
 					if !store.ManagedLiveReachedBlock(control, id, cp.BlockNumber) {
@@ -354,18 +355,18 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 								pn, pe := uintQuantity(raw["number"])
 								pt, te := uintQuantity(raw["timestamp"])
 								if pe != nil || te != nil || raw["hash"] != expectedParent || pn+1 != cp.BlockNumber || pt > beforeTime {
-									return fmt.Errorf("factory Down prefix parent differs")
+									return i, fmt.Errorf("factory Down prefix parent differs")
 								}
 							}
 							if e != nil {
-								return e
+								return i, e
 							}
 						}
 					}
 					if scan {
 						_, e = source.RestoreManagedFactoryBranch(epoch.Context(), epoch.Requester(i), child, raw, nil, filters, source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(c["name"])})
 						if e != nil {
-							return e
+							return i, e
 						}
 					}
 				}
@@ -374,17 +375,17 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 			var e error
 			syncers[i], e = source.NewSourceHistoricalSync(id, epoch.Requester(i), nil, child, r.options.Historical.Acquisition)
 			if e != nil {
-				return e
+				return -1, e
 			}
 			realtime[i] = nil
 		}
-		return nil
+		return -1, nil
 	}
 	// The finalized Omnichain coordinator owns its historical child map. Its
 	// uncached generator scans the factory interval from the configured start,
 	// even when the business events resume at a later crash checkpoint.
 	if !r.finalizedOmnichain() {
-		if err = makeSources(); err != nil {
+		if _, err = makeSources(); err != nil {
 			return result, err
 		}
 	}
@@ -482,6 +483,36 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 	boundedDefault := r.options.Live == nil && r.build.Ordering == "multichain"
 	var fork *runtimeBoundedFork
 	var fetchFailure error
+
+	rebuildSources := func() error {
+		factoryIndex, err := makeSources()
+		fetchFailure = nil
+		if err == nil || ordered == nil {
+			return err
+		}
+		if factoryIndex >= 0 {
+			// The node may have discarded the old factory branch since the
+			// previous poll. Rewind only after confirming a different canonical
+			// header at the durable cursor's height.
+			id := runtimeChainID(r.build.Chains[factoryIndex])
+			cursor := control.Cursors[id]
+			var competing *runtimeBoundedFork
+			probeErr := checkOmnichainCursor(epoch.Context(), epoch, factoryIndex, id, cursor)
+			if errors.As(probeErr, &competing) && competing.head.Hash != cursor.Hash {
+				fork = competing
+				return nil
+			}
+			if retryOmnichainSource(probeErr) {
+				fetchFailure = probeErr
+				return nil
+			}
+		}
+		if retryOmnichainSource(err) {
+			fetchFailure = err
+			return nil
+		}
+		return err
+	}
 	for {
 		if err = run.Err(); err != nil {
 			return result, err
@@ -526,9 +557,8 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 					return result, e
 				}
 				ordered.chains = nil
-				fetchFailure = makeSources()
-				if fetchFailure != nil && !retryOmnichainSource(fetchFailure) {
-					return result, fetchFailure
+				if e = rebuildSources(); e != nil {
+					return result, e
 				}
 				continue
 			}
@@ -592,11 +622,8 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 					}
 				}
 				fork, activated = nil, false
-				if e = makeSources(); e != nil {
-					if ordered == nil || !retryOmnichainSource(e) {
-						return result, e
-					}
-					fetchFailure = e
+				if e = rebuildSources(); e != nil {
+					return result, e
 				}
 				continue
 			}
@@ -630,16 +657,15 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 				if e != nil {
 					return result, e
 				}
-				if e = makeSources(); e != nil {
-					if ordered == nil || !retryOmnichainSource(e) {
-						return result, e
-					}
-					fetchFailure = e
-					continue
-				}
 				control, e = r.domains.Control(run)
 				if e != nil {
 					return result, e
+				}
+				if e = rebuildSources(); e != nil {
+					return result, e
+				}
+				if fork != nil || fetchFailure != nil {
+					continue
 				}
 			}
 			ends := orderedEnds

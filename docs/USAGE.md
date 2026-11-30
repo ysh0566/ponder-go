@@ -1205,6 +1205,8 @@ options.Live = &historical.RuntimeLiveOptions{
 
 查询 `runner.Control(ctx)` 可获得最近提交的全局检查点 `OrderedCheckpoint` 和已不可撤销的 `OrderedSafeCheckpoint`。运行中遇到分叉时，运行器会暂停就绪状态，撤销受影响的业务写入，并按新的跨链顺序重放回调。即使分叉链的回调还在等待，另一条链也可能已经提交了需要重放的写入。重启时保留两库、配置和 `BuildID`，换用新的 `OpenID`。回调可能再次执行，需要随分叉撤销的变更应写入业务事务。[两链回调和恢复测试](../historical/omnichain_live_multichain_test.go) · [运行记录](../parity/runs/native-omnichain-live-scheduler/RESULT.md)
 
+两条链都只订阅工厂子合约日志时，打开选项需要同时设置 `FactorySources: true` 和 `SourceCheckpoints: true`。同一份配置里可以让一条链缓存 RPC，另一条链关闭缓存。运行中若旧区块已被节点丢弃，运行器会按已提交游标的高度核对当前区块。确认发生分叉后，它从共同祖先恢复工厂注册，撤销失效子合约的业务写入，并按全局顺序重放受影响的日志。另一条链上仍然有效的日志也可能再次进入回调。[两条 Anvil 链的可复现用例](../parity/runs/native-omnichain-factory-log-fork/RESULT.md)
+
 #### 自行提交多链 Omnichain 实时区块
 
 自行管理事件流的 Go 应用可以使用 `store.OpenManagedLiveRuntimePostgres` 或 `store.OpenManagedLiveRuntimePGlite`，将存储排序设为 `schema.Omnichain`，并启用 `Continuous` 与 `SourceCheckpoints`。调用方需要取得每条参与链的进度，确定哪些完整区块可以按全局检查点提交。存储层会在执行回调前拒绝乱序批次和迟到的区块。

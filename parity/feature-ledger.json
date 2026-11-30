@@ -2662,7 +2662,7 @@
       "evidence": [
         "parity/runs/native-omnichain-log-ranges/RESULT.md"
       ],
-      "remaining": "This entry covers per-filter ranges in the finalized scanner. Static log-only sources also run through the live scheduler. Additional factory log fork cases remain open."
+      "remaining": "This entry covers per-filter ranges in the finalized scanner. Static log-only sources also run through the live scheduler. The native-omnichain-log-factory entry covers live replacement of a factory child."
     },
     {
       "id": "native-omnichain-factory",
@@ -2737,7 +2737,7 @@
       "evidence": [
         "parity/runs/native-omnichain-uncached-logs/RESULT.md"
       ],
-      "remaining": "Finalized snapshots cover static and factory logs with per-chain caching. Static log-only sources also have live coverage with a cache-disabled peer. Additional live factory forks remain open."
+      "remaining": "Finalized snapshots cover static and factory logs with per-chain caching. Static log-only sources also have live coverage with a cache-disabled peer. The native-omnichain-log-factory entry covers live forks on the cached and uncached chain."
     },
     {
       "id": "native-managed-cli-serve",
@@ -2827,21 +2827,25 @@
         "historical/live_runtime_logonly.go",
         "store/managed_live_log_factory.go",
         "store/managed_live_log_rpc.go",
-        "store/managed_live_logonly_scan.go"
+        "store/managed_live_logonly_scan.go",
+        "historical/live_runtime_completion.go"
       ],
       "native_test_files": [
         "historical/omnichain_factory_test.go",
-        "store/managed_live_log_factory_test.go"
+        "store/managed_live_log_factory_test.go",
+        "historical/omnichain_factory_log_fork_test.go"
       ],
       "upstream_sources": [
         "packages/core/src/sync-historical/index.ts",
         "packages/core/src/sync-historical/in-memory.ts",
-        "packages/core/src/runtime/events.ts"
+        "packages/core/src/runtime/events.ts",
+        "packages/core/src/sync-realtime/index.ts"
       ],
       "evidence": [
-        "parity/runs/native-omnichain-log-factory/RESULT.md"
+        "parity/runs/native-omnichain-log-factory/RESULT.md",
+        "parity/runs/native-omnichain-factory-log-fork/RESULT.md"
       ],
-      "remaining": "Ranges must be finite and globally finalized. Other chains may have a covering block callback. Live reorgs and independent Isolated ordering remain open."
+      "remaining": "The finalized scanner covers finite historical ranges. Live two-chain forks cover the replacement of a factory child on either a cached or an uncached chain, even when the RPC no longer serves the orphan by hash. Simultaneous forks on both chains and additional interruption points remain open."
     },
     {
       "id": "native-omnichain-mixed",

@@ -25,11 +25,10 @@ type omniFactoryNode struct {
 	txs        map[int]string
 }
 
-func mineOmniFactory(t *testing.T, id uint64, birth int, child, decoy string, times []int, sparse bool) omniFactoryNode {
+func omniFactoryRPC(t *testing.T, url string) func(string, ...any) any {
 	t.Helper()
-	node := omniFactoryNode{url: testanvil.StartChain(t, id, "--no-mining", "--timestamp", "1700000000"), child: child, txs: map[int]string{}}
-	client := rpc.New(node.url)
-	call := func(method string, args ...any) any {
+	client := rpc.New(url)
+	return func(method string, args ...any) any {
 		t.Helper()
 		if args == nil {
 			args = []any{}
@@ -40,6 +39,12 @@ func mineOmniFactory(t *testing.T, id uint64, birth int, child, decoy string, ti
 		}
 		return result
 	}
+}
+
+func mineOmniFactory(t *testing.T, id uint64, birth int, child, decoy string, times []int, sparse bool) omniFactoryNode {
+	t.Helper()
+	node := omniFactoryNode{url: testanvil.StartChain(t, id, "--no-mining", "--timestamp", "1700000000"), child: child, txs: map[int]string{}}
+	call := omniFactoryRPC(t, node.url)
 	sender := call("eth_accounts").([]any)[0].(string)
 	// The parent emits Created(indexed child). Both candidate children emit
 	// Ping(value) and return the uint256 argument passed to record(value).
@@ -69,14 +74,14 @@ func mineOmniFactory(t *testing.T, id uint64, birth int, child, decoy string, ti
 	return node
 }
 
-func omniFactoryBuild(t *testing.T, nodes map[uint64]omniFactoryNode, handler func(string) indexing.Handler, logChains map[uint64]bool) *config.SourceIndexingBuild {
+func omniFactoryBuild(t *testing.T, nodes map[uint64]omniFactoryNode, handler func(string) indexing.Handler, logChains map[uint64]bool, window, discoveryEnd int) *config.SourceIndexingBuild {
 	t.Helper()
 	both := map[string]any{"one": map[string]any{}, "two": map[string]any{}}
 	created := abi.Event{Type: "event", Name: "Created", Inputs: []abi.Parameter{
 		{Name: "child", Type: "address", Indexed: true},
 	}}
 	children, err := config.FactoryByParameter(created, config.DynamicFactoryParameter("child"),
-		config.FactoryOptions{Address: factoryParent, StartBlock: 1, EndBlock: 2})
+		config.FactoryOptions{Address: factoryParent, StartBlock: 1, EndBlock: discoveryEnd})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +93,8 @@ func omniFactoryBuild(t *testing.T, nodes map[uint64]omniFactoryNode, handler fu
 	cfg := map[string]any{
 		"ordering": "omnichain",
 		"chains": map[string]any{
-			"one": map[string]any{"id": 101, "rpc": nodes[101].url, "reorgWindow": 0},
-			"two": map[string]any{"id": 202, "rpc": nodes[202].url, "reorgWindow": 0, "cacheRpcRequests": false},
+			"one": map[string]any{"id": 101, "rpc": nodes[101].url, "reorgWindow": window},
+			"two": map[string]any{"id": 202, "rpc": nodes[202].url, "reorgWindow": window, "cacheRpcRequests": false},
 		},
 		"blocks":   map[string]any{"Head": map[string]any{"chain": both, "startBlock": 1, "endBlock": 4, "interval": 1}},
 		"accounts": map[string]any{"Account": map[string]any{"chain": both, "address": children, "startBlock": 1, "endBlock": 4}},
@@ -210,7 +215,7 @@ func testOmnichainFactory(t *testing.T, logChains map[uint64]bool) {
 					return nil
 				}
 			}
-			b := omniFactoryBuild(t, nodes, handler, logChains)
+			b := omniFactoryBuild(t, nodes, handler, logChains, 0, 2)
 			fixture := newManagedFiniteFixture(t, backend, b)
 			omnichainGoldenStorage(&fixture)
 			opts := RuntimeOptions{FactorySources: true, SourceCheckpoints: true, Historical: runtimeFixtureInput(fixture), BuildID: "omni-factory"}
@@ -305,7 +310,7 @@ func TestRuntimeOmnichainFactoryPreflight(t *testing.T) {
 			handler := func(string) indexing.Handler {
 				return func(context.Context, *indexing.HandlerArgs) error { t.Fatal("preflight invoked handler"); return nil }
 			}
-			build := omniFactoryBuild(t, nodes, handler, nil)
+			build := omniFactoryBuild(t, nodes, handler, nil, 0, 2)
 			expected := "require opt-in"
 			for i, group := range build.Executable().EventCallbacks {
 				switch mode {
