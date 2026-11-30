@@ -20,7 +20,7 @@ import (
 )
 
 // RuntimeLiveOptions enables live polling for default multichain, Isolated and
-// single-chain Omnichain deployments.
+// Omnichain deployments.
 // Wait is a cancellable scheduling boundary; OnProgress observes completed
 // native transitions and cannot supply fetched blocks or database receipts.
 type RuntimeLiveOptions struct {
@@ -1035,7 +1035,7 @@ func (r *RuntimeRunner) coordinateRuntimeReorg(ctx context.Context, index int, r
 		}
 		result, err = r.domains.CoordinateReorg(ctx, request)
 	}
-	if err == nil && result.Outcome == "reorg" && len(request.Orphaned) != 0 {
+	if err == nil && result.Outcome == "reorg" && (len(request.Orphaned) != 0 || (result.Reorg != nil && len(result.Reorg.Removed) != 0)) {
 		r.observeSyncHead(ctx, index, request.Reorg.Ancestor)
 		metrics.ChainSync(ctx).SetSyncPhase(fmt.Sprint(r.build.Chains[index]["name"]), false)
 		metrics.ObserveReorg(ctx, fmt.Sprint(r.build.Chains[index]["name"]))

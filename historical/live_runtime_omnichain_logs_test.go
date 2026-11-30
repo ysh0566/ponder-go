@@ -132,14 +132,15 @@ func omniLogsRPCWithSelectors(t *testing.T, g omniLogsGolden, header func(uint64
 			}
 			from, fe := uintQuantity(f["fromBlock"])
 			to, te := uintQuantity(f["toBlock"])
-			if fe != nil || te != nil {
+			hash, byHash := f["blockHash"].(string)
+			if !byHash && (fe != nil || te != nil) {
 				http.Error(w, "log range", 400)
 				return
 			}
 			selected := []map[string]any{}
 			for _, l := range logs[id] {
 				n, e := uintQuantity(l["blockNumber"])
-				if e == nil && n >= from && n <= to {
+				if (byHash && l["blockHash"] == hash) || (!byHash && e == nil && n >= from && n <= to) {
 					selected = append(selected, l)
 				}
 			}

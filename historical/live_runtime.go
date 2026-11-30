@@ -32,14 +32,14 @@ type runtimeRunnerCallbackKey struct{}
 // RuntimeOptions selects the owned RuntimeRunner lifecycle. A nil Live runs a
 // fixed range. Default multichain supports setup and per-chain RPC caching in
 // either mode. Isolated supports finalized ranges or continuous per-chain
-// finality and reorgs. Omnichain supports continuous indexing with one participating
-// chain. Multi-chain Omnichain snapshots consume finalized ranges. Setup
+// finality and reorgs. Omnichain orders live blocks across participating chains
+// or consumes finalized snapshots. Omnichain setup
 // reads must fit within the common finalized checkpoint.
 // BuildID identifies handler code. OpenID is unique to a single opening.
 type RuntimeOptions struct {
 	// SourceCheckpoints enables source initial positions for bounded or continuous
 	// multichain runs, including a first event at block zero.
-	// Isolated and finalized Omnichain enable these positions automatically.
+	// Isolated and Omnichain enable these positions automatically.
 	SourceCheckpoints bool
 	// Development marks this deployment as a development shadow in its metadata.
 	Development bool
@@ -182,9 +182,6 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 	}
 	if o.OmnichainFinalityPollInterval < 0 || (o.OmnichainFinalityPollInterval > 0 && (b.Ordering != "omnichain" || o.Live != nil)) {
 		return nil, fmt.Errorf("OmnichainFinalityPollInterval requires a nonnegative interval and a finalized Omnichain run")
-	}
-	if b.Ordering == "omnichain" && o.Live != nil && len(b.Chains) != 1 {
-		return nil, fmt.Errorf("multiple Omnichain chains currently require the bounded finalized runtime")
 	}
 	const maxQuerySize = 12000
 	if o.Historical.QuerySize < 0 || o.Historical.QuerySize > maxQuerySize {
@@ -413,14 +410,18 @@ func (r *RuntimeRunner) acquireOpeningHeads(ctx context.Context, reqs []rpc.Requ
 }
 
 func (r *RuntimeRunner) acquireChainFinality(ctx context.Context, i int, req rpc.AsyncRequester) (indexing.Object, error) {
+	progress := source.NewSourceSyncProgressRPC(req)
+	latest := <-progress.BeginBlockByNumber(ctx, "latest", false, source.SourceSyncProgressRequestOptions{RetryNullBlockRequest: true})
+	if latest.Err != nil {
+		return nil, latest.Err
+	}
+	return r.finalityAtHead(ctx, i, req, latest.Block)
+}
+
+func (r *RuntimeRunner) finalityAtHead(ctx context.Context, i int, req rpc.AsyncRequester, latest indexing.Object) (indexing.Object, error) {
 	c := r.build.Chains[i]
 	id := runtimeChainID(c)
 	progress := source.NewSourceSyncProgressRPC(req)
-	latestResult := <-progress.BeginBlockByNumber(ctx, "latest", false, source.SourceSyncProgressRequestOptions{RetryNullBlockRequest: true})
-	latest, e := latestResult.Block, latestResult.Err
-	if e != nil {
-		return nil, e
-	}
 	n, e := uintQuantity(latest["number"])
 	if e != nil {
 		return nil, e

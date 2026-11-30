@@ -114,6 +114,10 @@ func (r *RuntimeRunner) boundedReorgBranch(ctx context.Context, epoch *indexing.
 	}
 }
 
+func runtimeReorgHasWrites(c store.ManagedLiveControl, request store.ManagedLiveDomainReorg) bool {
+	return len(request.Orphaned) > 0 || c.OrderedCheckpoint > request.Reorg.Ancestor.Checkpoint
+}
+
 // The caller seals the active epoch before changing either storage domain.
 func (r *RuntimeRunner) applyBoundedReorg(ctx context.Context, index int, c store.ManagedLiveControl, request store.ManagedLiveDomainReorg) (store.ManagedLiveControl, error) {
 	if c.Serving {
@@ -126,8 +130,13 @@ func (r *RuntimeRunner) applyBoundedReorg(ctx context.Context, index int, c stor
 			return c, err
 		}
 	}
-	if len(request.Orphaned) == 0 {
+	if !runtimeReorgHasWrites(c, request) {
 		return c, nil
+	}
+	if c.OrderedCheckpoint != "" {
+		if err := r.liveNotify(ctx, "paused", runtimeChainID(r.build.Chains[index]), request.Reorg.Ancestor); err != nil {
+			return c, err
+		}
 	}
 	request.Reorg.ID = r.nextID("bounded-reorg")
 	request.Reorg.Generation = c.Generation

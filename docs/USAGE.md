@@ -9,7 +9,7 @@
 | 用 Go 配置链和来源，在回调里写业务表 | `runtime.NewIndexer` | 默认多链、Isolated、Omnichain 均可回填并持续追块。 |
 | 用来源声明和 Go 回调启动单库索引器 | `runtime.NewSourceIndexer` | 三种排序均可用，固定区块边界可离线编译。 |
 | 已用 Go 编译来源配置，并注册了 `runtime.Handler` | `runtime.NewIndexerFromSource` | 沿用编译配置选定的排序，一次启动所有注册了来源的链。 |
-| 分开管理业务数据和同步缓存，使用 `indexing.Handler` | `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGlite` | 默认多链与 Isolated 均可持续运行。Omnichain 支持一条链持续追块，也支持多条链按全局顺序回填已最终确认的区块。 |
+| 分开管理业务数据和同步缓存，使用 `indexing.Handler` | `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGlite` | 三种排序均可持续运行。Omnichain 按全局检查点提交各链区块，也可只回填已最终确认的区间。 |
 
 如果各链分别维护自己的余额，使用 Isolated，在业务表主键中包含 `chain_id`。如果多条链共同维护一个按事件先后计算的值，使用 Omnichain，运行器会按跨链 checkpoint 排序回调。PostgreSQL 双库存储使用同一数据库内的两个命名空间，PGlite 使用两个数据目录。[独立多链示例](#从同一个-go-项目索引多条链) · [跨链排序示例](#按全局顺序索引多条链) · [双库存储](#独立存储的有限区间索引)
 
@@ -17,7 +17,7 @@
 
 双库 Isolated 使用 `config.BuildRuntimeSourceIndexing` 编译 Go 回调时，固定或省略的区块边界无需访问 RPC。设置 `RuntimeOptions.Live` 后，首次启动和冷重启都可在一条链暂时离线时让健康链先提交。使用明确的 `"latest"` 边界时，编译仍需读取对应链的节点。仅执行已确认区间的回填需要在打开时核验各参与链。[Isolated 实时配置](#双库-isolated-实时追块) · [首启与恢复测试](../historical/isolated_live_outage_test.go)
 
-多条链按全局顺序持续追块并自动保存业务数据时，使用普通入口的 Omnichain 模式。双库 Omnichain 的一条参与链可以开启实时追块。多条链使用 `Live = nil` 回填已最终确认的区间，也可以提前启动，等待区间最终确认。[单链实时配置](#双库-omnichain-在一条链上持续追块) · [跨链排序示例](#按全局顺序索引多条链) · [提前启动](#等待双库-omnichain-的区间最终确认) · [运行器检查](../historical/live_runtime.go)
+多条链按全局顺序更新同一份业务数据时，可以选单库 Omnichain，也可以用双库 Omnichain 并启用 `RuntimeOptions.Live`。多条链使用 `Live = nil` 回填已最终确认的区间，也可以提前启动，等待区间最终确认。[双库多链实时配置](#双库-omnichain-在多条链上持续追块) · [跨链排序示例](#按全局顺序索引多条链) · [提前启动](#等待双库-omnichain-的区间最终确认) · [运行器检查](../historical/live_runtime.go)
 
 ### 读取 Omnichain 历史和实时事件
 
@@ -877,7 +877,7 @@ chain := config.Chain{
 
 `PollingIntervalMS` 控制定时检查的间隔。订阅断线或网关拒绝订阅时，定时检查仍会追块。使用普通 HTTP 轮询的项目可以省略 `WS`。同一项目只更换通知地址时会沿用已有索引区间。[通知、断线与重连实测](../parity/runs/native-head-notifications/RESULT.md)
 
-使用独立业务库和同步库时，默认多链和 Isolated 都按 Go 来源配置中每条链的 `ws` 订阅新区块，并按该链的 `pollingInterval` 定时查询 RPC。省略 `ws` 后只轮询，省略 `pollingInterval` 时默认一秒。收到通知后，运行器从该链配置的 RPC 读取规范区块。订阅丢失期间，定时检查会从已提交位置补齐新区块。临时 RPC 错误的重试间隔仍由 `RetryInterval` 单独控制。[双库追块与断线验证](../parity/runs/native-managed-head-notifications/RESULT.md)
+使用独立业务库和同步库时，默认多链和 Isolated 都按 Go 来源配置中每条链的 `ws` 订阅新区块，并按该链的 `pollingInterval` 定时查询 RPC。省略 `ws` 后只轮询，省略 `pollingInterval` 时默认一秒。收到通知后，运行器从该链配置的 RPC 读取规范区块。订阅丢失期间，定时检查会从已提交位置补齐新区块。双库多链 Omnichain 则在任一参与链通知到达或最短轮询间隔到期后，核对各链的进度。临时 RPC 错误的重试间隔仍由 `RetryInterval` 单独控制。[双库追块与断线验证](../parity/runs/native-managed-head-notifications/RESULT.md)
 
 将 `options.Live` 设为 `&historical.RuntimeLiveOptions{}` 即可使用逐链配置。要让所有参与链每 250 毫秒检查一次链头，可以显式设置作业级间隔。各链的 WebSocket 通知仍然生效。
 
@@ -1093,7 +1093,7 @@ Go 应用通过 `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGli
 
 #### 订阅双库索引器的事件组提交
 
-在 `historical.RuntimeOptions` 上设置 `OnCommitted`，可以在业务事务提交后收到每条链的事件组进度。默认多链、Isolated 和单条参与链的 Omnichain 都支持回填、实时追块和重放。多条参与链的 Omnichain 支持已最终确认的回填。
+在 `historical.RuntimeOptions` 上设置 `OnCommitted`，可以在业务事务提交后收到每条链的事件组进度。三种排序均支持回填、实时追块和重放。多条链按 Omnichain 持续追块时，每个区块按全局顺序单独提交。
 
 ```go
 opts.OnCommitted = func(ctx context.Context, c historical.RuntimeCommit) error {
@@ -1188,11 +1188,26 @@ return err
 
 使用 PGlite 时调用 `historical.OpenRuntimePGlite`。保留业务库、同步库和 `BuildID`，给重启后的运行器分配新的 `OpenID`，并沿用相同的实时配置。分叉期间可通过 `Ready` 观察暂停与恢复，未最终确认的回调可能再次执行。[两种后端的分叉和恢复测试](../historical/omnichain_live_single_test.go)
 
+#### 双库 Omnichain 在多条链上持续追块
+
+在 Go 来源配置中设置 `ordering: "omnichain"`，给每条参与链注册回调。业务数据和同步缓存使用两个 PostgreSQL 命名空间或两个 PGlite 目录。沿用上节的打开与关闭代码，在首次打开前设置实时选项。
+
+```go
+options.Live = &historical.RuntimeLiveOptions{
+    PollingInterval: time.Second,
+    RetryInterval:   2 * time.Second,
+}
+```
+
+运行器先读取各链链头，再提交各链共同进度以内最早的完整区块。区块时间相同时，按链 ID、区块高度排序。例如 A 的节点到达第 4 块、B 才到第 2 块时，A 上时间晚于 B 链头的回调会等待。需要长期跟链的来源可以省略 `endBlock`。如果各链都设置了结束高度，已最终确认结束区块的链会解除对其他链的进度限制，全部结束区块都已确认和处理后，`Run` 返回 `Completed=true`。
+
+查询 `runner.Control(ctx)` 可获得最近提交的全局检查点 `OrderedCheckpoint` 和已不可撤销的 `OrderedSafeCheckpoint`。运行中遇到分叉时，运行器会暂停就绪状态，撤销受影响的业务写入，并按新的跨链顺序重放回调。即使分叉链的回调还在等待，另一条链也可能已经提交了需要重放的写入。重启时保留两库、配置和 `BuildID`，换用新的 `OpenID`。回调可能再次执行，需要随分叉撤销的变更应写入业务事务。[两链回调和恢复测试](../historical/omnichain_live_multichain_test.go) · [运行记录](../parity/runs/native-omnichain-live-scheduler/RESULT.md)
+
 #### 自行提交多链 Omnichain 实时区块
 
 自行管理事件流的 Go 应用可以使用 `store.OpenManagedLiveRuntimePostgres` 或 `store.OpenManagedLiveRuntimePGlite`，将存储排序设为 `schema.Omnichain`，并启用 `Continuous` 与 `SourceCheckpoints`。调用方需要取得每条参与链的进度，确定哪些完整区块可以按全局检查点提交。存储层会在执行回调前拒绝乱序批次和迟到的区块。
 
-`Control` 返回的 `OrderedCheckpoint` 指向最近提交的区块，`OrderedSafeCheckpoint` 指向可以清理撤销记录的最后一个区块。分叉时通过 `CoordinateReorg` 提交共同祖先和孤块。恢复后根据各链的 `Cursors` 重新取得替换及重放区块，按全局顺序提交，直到 `ReplayTargets` 清空。高层 `historical.RuntimeRunner` 的多链实时调度仍待接入。[两条链写同一业务行、中断和两次重启的完整示例](../store/managed_live_omnichain_continuous_test.go)
+`Control` 返回的 `OrderedCheckpoint` 指向最近提交的区块，`OrderedSafeCheckpoint` 指向可以清理撤销记录的最后一个区块。分叉时通过 `CoordinateReorg` 提交共同祖先和孤块。恢复后根据各链的 `Cursors` 重新取得替换及重放区块，按全局顺序提交，直到 `ReplayTargets` 清空。使用高层运行器时，这些步骤由 `Run` 自动执行。[两条链写同一业务行、中断和两次重启的完整示例](../store/managed_live_omnichain_continuous_test.go)
 
 #### 分次回填双库 Omnichain
 

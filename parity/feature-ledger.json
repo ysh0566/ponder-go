@@ -433,7 +433,7 @@
         "parity/runs/m45-omnichain-events-v15-20261103/VALIDATION.md",
         "parity/runs/m45-omnichain-events-v15-20261103/SOURCE-CONTRACT.md"
       ],
-      "remaining": "Subsequent native Omnichain records cover log-only ranges, genesis, account and contract CALL callbacks, setup and application exits on both engines. Independent storage still requires finalized ranges, each chain using a covering block callback or contract logs. Live reorgs and engine exits at other lifecycle stages remain open.",
+      "remaining": "Finalized snapshots cover static and factory sources, account and contract CALL callbacks and setup. The live dual-store runner covers cross-chain ordering, interrupted shared rollback and cold reopen. Further mixed-source engine faults and host outages remain open.",
       "native_test_files": [
         "historical/live_runtime_omnichain_logonly_crash_test.go",
         "historical/live_runtime_omnichain_logonly_test.go",
@@ -1803,7 +1803,7 @@
         "parity/runs/native-head-notifications/RESULT.md",
         "parity/runs/native-managed-head-notifications/RESULT.md"
       ],
-      "remaining": "The default multichain and Omnichain single-store schedulers share the shortest participating interval. Continuous dual-store default multichain and Isolated workers independently consume head notifications and poll each chain. Dual-store Omnichain live polling across multiple chains remains open."
+      "remaining": "The default multichain and Omnichain single-store schedulers share the shortest participating interval. Continuous dual-store default multichain and Isolated workers independently consume head notifications and poll each chain. Dual-store multi-chain Omnichain wakes the shared poller on any participating notification or the shortest polling interval."
     },
     {
       "id": "native-ordered-indexer",
@@ -2465,7 +2465,7 @@
       "evidence": [
         "parity/runs/native-omnichain-genesis/RESULT.md"
       ],
-      "remaining": "The independent Omnichain runner still requires finite ranges under global finality, with each chain choosing its own callback mode. Live indexing remains open."
+      "remaining": "This entry covers genesis in finalized snapshots. The native-omnichain-handoff entry tracks live scheduling and recovery."
     },
     {
       "id": "native-omnichain-account-events",
@@ -2486,7 +2486,7 @@
       "evidence": [
         "parity/runs/native-omnichain-account-events/RESULT.md"
       ],
-      "remaining": "The independent Omnichain runner requires finalized, bounded ranges. Account and contract CALL callbacks require a covering closing block callback on their own chain. Live reorgs remain open."
+      "remaining": "Finalized account and CALL sources can run without a covering block callback. Additional live forks with mixed account and CALL sources remain to be verified."
     },
     {
       "id": "native-custom-transport",
@@ -2556,7 +2556,7 @@
       "evidence": [
         "parity/runs/native-omnichain-setup/RESULT.md"
       ],
-      "remaining": "Independent Omnichain setup covers bounded, finalized deployments. Live indexing remains open. Mixed closing-block and log-only chains are covered by native-omnichain-mixed."
+      "remaining": "Setup reads must fit under common finality. Mixed closing-block and log-only chains are covered by native-omnichain-mixed."
     },
     {
       "id": "native-omnichain-engine-recovery",
@@ -2637,7 +2637,7 @@
       "evidence": [
         "parity/runs/native-omnichain-abi-tail/RESULT.md"
       ],
-      "remaining": "Static-log-only deployments require global finality. Log callbacks may use different finite ranges on a chain. Live reorgs remain open. Factory log sources are covered by native-omnichain-log-factory."
+      "remaining": "The finalized scanner verifies undecodable log tails across different source ranges. Factory sources are covered by native-omnichain-log-factory. Broader live log fork cases remain open."
     },
     {
       "id": "native-omnichain-log-ranges",
@@ -2659,7 +2659,7 @@
       "evidence": [
         "parity/runs/native-omnichain-log-ranges/RESULT.md"
       ],
-      "remaining": "Independent static-log-only Omnichain requires finite ranges under global finality. Live reorgs remain open. Factory log sources are covered by native-omnichain-log-factory."
+      "remaining": "This entry covers per-filter ranges in the finalized scanner. Static log-only sources also run through the live scheduler. Additional factory log fork cases remain open."
     },
     {
       "id": "native-omnichain-factory",
@@ -2682,7 +2682,7 @@
       "evidence": [
         "parity/runs/native-omnichain-factory/RESULT.md"
       ],
-      "remaining": "Independent Omnichain factory sources require bounded global finality. Factory account and CALL callbacks require a covering block callback on their own chain. Live reorgs remain open."
+      "remaining": "The finalized scanner covers factory sources. More live forks with factory account and CALL callbacks require verification."
     },
     {
       "id": "native-managed-cli-start",
@@ -2734,7 +2734,7 @@
       "evidence": [
         "parity/runs/native-omnichain-uncached-logs/RESULT.md"
       ],
-      "remaining": "Static and factory contract log sources support finite ranges under global finality. Live reorgs remain open."
+      "remaining": "Finalized snapshots cover static and factory logs with per-chain caching. Static log-only sources also have live coverage with a cache-disabled peer. Additional live factory forks remain open."
     },
     {
       "id": "native-managed-cli-serve",
@@ -2863,7 +2863,7 @@
       "evidence": [
         "parity/runs/native-omnichain-mixed/RESULT.md"
       ],
-      "remaining": "Independent Omnichain supports finalized bounded ranges. A chain consuming account or CALL callbacks needs a covering block callback. Live indexing, cross-chain reorgs and independent Isolated ordering remain open."
+      "remaining": "This entry covers different source kinds on each chain in a finalized scan. Direct account and CALL scans have separate coverage. Wider mixed-source live fork tests remain open."
     },
     {
       "id": "native-account-proxy-templates",
@@ -2916,7 +2916,7 @@
       "evidence": [
         "parity/runs/native-omnichain-sparse-accounts/RESULT.md"
       ],
-      "remaining": "Uncached account callbacks and contract CALLs require a covering block callback. Independent Isolated ordering, live Omnichain and cross-chain reorg recovery remain open."
+      "remaining": "The finalized scanner covers direct account sources. See native-omnichain-uncached-accounts and native-omnichain-sparse-contract-calls for direct uncached coverage. Live mixed account forks require further verification."
     },
     {
       "id": "native-omnichain-uncached-accounts",
@@ -2942,7 +2942,7 @@
       "evidence": [
         "parity/runs/native-omnichain-uncached-accounts/RESULT.md"
       ],
-      "remaining": "Independent Isolated ordering, live Omnichain with cross-chain reorg recovery, and contract CALLs without a covering block callback remain open."
+      "remaining": "Direct finalized account callbacks require hash-addressed node history when caching is disabled. Additional uncached live account fork combinations remain open."
     },
     {
       "id": "native-block-templates",
@@ -3156,7 +3156,7 @@
       "evidence": [
         "parity/runs/native-omnichain-sparse-contract-calls/RESULT.md"
       ],
-      "remaining": "Independent-store Isolated scheduling and live Omnichain reorgs remain open. Uncached historical proofs require node access to hash-addressed call traces."
+      "remaining": "Uncached historical proofs require node access to hash-addressed call traces. Additional dual-store Omnichain live CALL fork combinations remain open."
     },
     {
       "id": "native-reference-erc20",
@@ -3254,7 +3254,7 @@
         "parity/runs/native-omnichain-block-intervals/RESULT.md",
         "parity/runs/native-signed-block-intervals/RESULT.md"
       ],
-      "remaining": "The finalized independent-store runner requires finite locally finalized source ranges and a nonzero safe-integer block period. Live Omnichain and cross-chain reorgs remain open."
+      "remaining": "The block period must be a nonzero safe integer. The live scheduler covers ordered block callbacks and shared replay. Further live sampling intervals remain to be verified."
     },
     {
       "id": "native-mixed-source-reorg",
@@ -3283,7 +3283,7 @@
         "parity/runs/native-dual-mixed-engine/RESULT.md",
         "parity/runs/native-isolated-mixed-engine/RESULT.md"
       ],
-      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default and Isolated independent-store runners also cover engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules and multi-chain live Omnichain with separate stores remain open."
+      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default and Isolated independent-store runners also cover engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules including the dual-store live Omnichain path remain open."
     },
     {
       "id": "native-isolated-finalized",
@@ -3460,7 +3460,7 @@
         "parity/runs/native-omnichain-finalized-tail/RESULT.md",
         "parity/runs/native-omnichain-peer-finality-check/RESULT.md"
       ],
-      "remaining": "Open-ended Go sources can advance through finalized snapshots across openings. Finite jobs commit the locally finalized tail after the common historical checkpoint. Multi-chain live Omnichain with separate stores requires unfinalized event handoff, global live ordering and cross-chain reorg recovery."
+      "remaining": "Open-ended Go sources can advance through finalized snapshots across openings. Finite jobs commit the locally finalized tail after the common historical checkpoint. Multi-chain tentative indexing uses the live scheduler tracked by native-omnichain-handoff."
     },
     {
       "id": "native-historical-commit-observers",
@@ -3564,7 +3564,7 @@
       "evidence": [
         "parity/runs/native-runtime-commit-notifications/RESULT.md"
       ],
-      "remaining": "Notifications are in-process observations. Multi-chain live Omnichain with separate stores still requires unfinalized handoff and coordinated cross-chain fork recovery."
+      "remaining": "Notifications are in-process observations. A crash can interrupt delivery after a durable commit. Tentative shared groups can be replayed after a fork."
     },
     {
       "id": "native-bounded-reorg",
@@ -3589,7 +3589,7 @@
       "evidence": [
         "parity/runs/native-bounded-reorg/RESULT.md"
       ],
-      "remaining": "Bounded default ranges require available end heights. Source coverage for faults and multi-chain live Omnichain with separate stores remain open."
+      "remaining": "Bounded default ranges require available end heights. Additional source and engine fault combinations remain open."
     },
     {
       "id": "native-column-codecs",
@@ -3620,6 +3620,7 @@
       "status": "verified_subset",
       "implementation_files": [
         "historical/live_runtime_completion.go",
+        "historical/omnichain_live.go",
         "store/managed_live_runtime.go",
         "store/managed_live_omnichain.go",
         "store/managed_live_segments.go",
@@ -3633,6 +3634,7 @@
       "native_test_files": [
         "runtime/source_omnichain_stream_test.go",
         "historical/omnichain_live_single_test.go",
+        "historical/omnichain_live_multichain_test.go",
         "store/managed_live_omnichain_continuous_test.go",
         "runtime/source_runtime_multichain_test.go"
       ],
@@ -3644,9 +3646,10 @@
       "evidence": [
         "parity/runs/native-omnichain-handoff/RESULT.md",
         "parity/runs/native-omnichain-single-live/RESULT.md",
-        "parity/runs/native-omnichain-live-journal/RESULT.md"
+        "parity/runs/native-omnichain-live-journal/RESULT.md",
+        "parity/runs/native-omnichain-live-scheduler/RESULT.md"
       ],
-      "remaining": "The source stream runs in memory. The dual-store runner handles live indexing and durable fork recovery on one participating chain. The lower-level live stores admit globally increasing multi-chain blocks, rewind the complete ordered suffix and recover from a stopped reorg. The runner still needs to coordinate multi-chain head watermarks, historical handoff and canonical replay."
+      "remaining": "The source stream runs in memory. The dual-store live runner automatically orders and persists multi-chain blocks. Coverage includes shared-row rollback and replay, a peer-only rewind interrupted after business commit, and per-chain log caching. More mixed factory, account and contract CALL source faults and host outages remain to be verified."
     },
     {
       "id": "native-seeded-multichain",
@@ -3846,7 +3849,7 @@
         "parity/runs/native-dual-mixed-engine/RESULT.md",
         "parity/runs/native-isolated-mixed-engine/RESULT.md"
       ],
-      "remaining": "Default and Isolated dual-store runtimes cover a two-chain fork during a replacement CALL with factory log callbacks. The Isolated case checks the healthy chain before and after rollback and before resumed callbacks. Other interruption points, multi-chain live Omnichain with separate stores and host power loss remain open."
+      "remaining": "Default and Isolated dual-store runtimes cover a two-chain fork during a replacement CALL with factory log callbacks. The Isolated case checks the healthy chain before and after rollback and before resumed callbacks. Other interruption points, engine loss during mixed-source live Omnichain replay and host power loss remain open."
     }
   ]
 }
