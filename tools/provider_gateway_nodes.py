@@ -1,4 +1,4 @@
-"""Start OP Labs proxyd in front of the captured Base archive and a Swell development chain."""
+"""Start OP Labs proxyd in front of the captured Base and Swell archives."""
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 import json
@@ -50,11 +50,7 @@ def ready(process, port, chain):
     raise TimeoutError(f"{process.args[0]} did not become ready at {url}")
 
 
-def start_gateways(proxyd, anvil, base_backend, output, stack):
-    anvil_port = available_port()
-    chain = start_process([anvil.resolve(), "--host", "127.0.0.1", "--port", str(anvil_port),
-                           "--chain-id", "1923", "--number", "6003001", "--accounts", "0", "--silent"], output, "swell-anvil", stack)
-    swell_backend = ready(chain, anvil_port, 1923)
+def start_gateways(proxyd, base_backend, swell_backend, output, stack):
     gateways = {}
     for name, chain_id, backend, timeout, max_range in (
         ("base", 8453, base_backend, 2, 1000000), ("swell", 1923, swell_backend, 10, 1000)

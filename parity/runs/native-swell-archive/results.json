@@ -1,0 +1,57 @@
+{
+  "revision": "17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334",
+  "source_file": "packages/utils/src/_test/swell.test.ts",
+  "source_id": "51499e4858745db713da",
+  "assertions_sha256": "42c1970ac6ef54cf2aa55d2a9269d8f5c6b0e0c5111b79e8251b13f3d2424c32",
+  "source_test": "swell success",
+  "fixture": "testdata/rpc/swell-index.tar.gz",
+  "fixture_sha256": "1ab4b5b113b0971b87d1931bb99b20f8952c3e80c596caf140c455f2b47cf3e6",
+  "coverage": {
+    "chainID": 1923,
+    "first": 6002000,
+    "last": 6003000,
+    "headers": 1001,
+    "firstHash": "0xd852dd2479f818e90f2812cd0cdb9ae849ed24f4678a186dd93eb7fff0fb35c7",
+    "lastHash": "0x9627624e587bdc0027a4fd83e2fcbdf01557d594fe4c626adbf1eeaf136abd84",
+    "headerHashListSha256": "1e0d4da4aabff8556497044cf536e0182806ca44608e7463dd25a02b11fcd44a",
+    "nonzeroBloomBlocks": 13,
+    "receiptsChecked": 29,
+    "logTransactions": 15,
+    "logs": 58
+  },
+  "collector": "swell.drpc.org",
+  "gateway": "OP Labs proxyd 4.37.0",
+  "tests": {
+    "go-success": {
+      "status": "passed",
+      "results": [
+        "--- PASS: TestUpstreamLiveProviderPolicies/51499e4858745db713da (0.01s)"
+      ]
+    },
+    "go-range": {
+      "status": "passed",
+      "results": [
+        "--- PASS: TestUpstreamProviderRangeErrors/swell/swell_block_range (0.00s)"
+      ]
+    },
+    "race-success": {
+      "status": "passed",
+      "results": [
+        "--- PASS: TestUpstreamLiveProviderPolicies/51499e4858745db713da (0.02s)"
+      ]
+    },
+    "race-range": {
+      "status": "passed",
+      "results": [
+        "--- PASS: TestUpstreamProviderRangeErrors/swell/swell_block_range (0.00s)"
+      ]
+    },
+    "upstream": {
+      "status": "passed",
+      "results": [
+        "✓ src/_test/swell.test.ts > swell success 85ms",
+        "✓ src/_test/swell.test.ts > swell block range 13ms"
+      ]
+    }
+  }
+}

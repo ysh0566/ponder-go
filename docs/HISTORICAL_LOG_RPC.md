@@ -118,14 +118,16 @@ The versions below were run on Linux amd64. Start each local chain in its own te
 
 | Original test file | Node software | Local RPC |
 | --- | --- | --- |
-| `swell.test.ts` | OP Labs proxyd v4.37.0 in front of Anvil 1.8.5 | `http://127.0.0.1:18546` |
+| `swell.test.ts` | OP Labs proxyd v4.37.0 in front of the Swell historical log index | `http://127.0.0.1:18546` |
 | `avalanche.test.ts` | AvalancheGo v1.13.3 with Coreth v0.15.3-rc.1 | `http://127.0.0.1:9650/ext/bc/C/rpc` |
 | `ankr-tac.test.ts` | TAC v1.6.4 with its Cosmos EVM fork v0.6.0-tac.15 | `http://127.0.0.1:8545` |
 
-For Swell, start the two processes in the same network namespace. The proxy rejects a difference of 1,001 blocks. The original query succeeds at the downstream Anvil listener.
+For Swell, start the two processes in the same network namespace. The proxy rejects a difference of 1,001 blocks. The accepted range of 6,002,000 through 6,003,000 returns the original 58 logs.
 
 ```sh
-anvil --host 127.0.0.1 --port 18545 --chain-id 1923 --number 6003001 --silent
+swell_index=$(mktemp -d)
+tar -xzf testdata/rpc/swell-index.tar.gz -C "$swell_index"
+python3 tools/historical_log_rpc.py serve "$swell_index/index-swell" --port 18545
 # In another terminal
 proxyd tools/rpcnode-fixtures/proxyd.toml
 ```
@@ -162,18 +164,18 @@ python3 tools/upstream_utils_suite.py --upstream "$PONDER_UPSTREAM" \
   --output "$REPORTS/utils"
 ```
 
-The default runner starts 19 loopback listeners for 28 complete test files. Eight original environment variables point to these listeners. The HTTP adapter maps 20 original URL literals. The remaining runtime files use their original transports. A separate Vitest invocation runs the type declarations. The three pairs of JSON and exit-code files retain failures from all partitions. Public endpoint results can change between runs.
+The default runner starts 20 archive listeners on loopback and routes 28 complete test files locally. Passing proxyd also routes the complete Swell file locally. Eight original environment variables point to these listeners. The HTTP adapter maps 20 original URL literals. The remaining runtime files use their original transports. A separate Vitest invocation runs the type declarations. The three pairs of JSON and exit-code files retain failures from all partitions. Public endpoint results can change between runs.
 
 ## Run Base and Swell behind a real gateway
 
-Pass OP Labs proxyd 4.37.0 and Foundry Anvil 1.8.5 to run the full Base and Swell files with local gateway processes. The launcher uses ephemeral loopback ports and releases its processes after Vitest finishes.
+Pass OP Labs proxyd 4.37.0 to run the full Base and Swell files with local gateway processes. The launcher uses ephemeral loopback ports and releases its processes after Vitest finishes.
 
 ```sh
 python3 tools/upstream_utils_suite.py --upstream "$PONDER_UPSTREAM" \
-  --gateway-binaries /path/to/proxyd /path/to/anvil --output "$REPORTS/utils-gateways"
+  --gateway-binaries /path/to/proxyd --output "$REPORTS/utils-gateways"
 ```
 
-The Base backend has historical logs for blocks 10,000,000 through 10,020,000. It serves all responses at 256 KiB/s and the gateway has a two-second response timeout. The smaller query returns 77 logs. The full query returns 2,420 logs directly, taking longer than two seconds at the configured rate. Proxyd returns its own HTTP 503 and JSON-RPC error. Swell uses the gateway’s 1,000-block range limit in front of a fresh development chain at height 6,003,001. Its range assertion passes. Its historical success case still requires the 58 mainnet logs.
+The Base backend has historical logs for blocks 10,000,000 through 10,020,000. It serves all responses at 256 KiB/s and the gateway has a two-second response timeout. The smaller query returns 77 logs. The full query returns 2,420 logs directly, taking longer than two seconds at the configured rate. Proxyd returns its own HTTP 503 and JSON-RPC error. Swell uses the gateway’s 1,000-block range limit in front of the canonical log index. The original file passes both its log-count and range assertions.
 
 The Tron fixture comes from TronGrid’s public JSON-RPC endpoint. The index verifies the block hash at 71,588,814 and the edge receipts. Its separate range-error record includes that same hash as the parent of block 71,588,815. The collector can space requests to respect public endpoint quotas.
 
@@ -200,7 +202,7 @@ Both original files pass with these listeners. The wider queries also produce th
 
 ```sh
 python3 tools/upstream_utils_suite.py --upstream ../ponder-upstream \
-  --gateway-binaries /path/to/proxyd /path/to/anvil \
+  --gateway-binaries /path/to/proxyd \
   --range-policy-nodes http://127.0.0.1:9650/ext/bc/C/rpc http://127.0.0.1:8545 \
   --local-only --output "$REPORTS/utils-live-range-policies"
 ```
@@ -297,7 +299,4 @@ The file takes precedence for the whole run. A missing endpoint appears as a
 skip. The normal offline suite runs the archive and error-capture tests, while
 the opt-in suite records the actual responses of the selected services.
 
-The Swell success case needs the 58 canonical logs in blocks 6,002,000 through
-6,003,000 inclusive. Starting a fresh local chain at that height produced zero
-logs. The original and native results include that failure.
-[Provider observations and test outcomes](../parity/runs/provider-policy-assertions/RESULT.md)
+The Swell success case uses the 58 canonical logs in blocks 6,002,000 through 6,003,000 inclusive. The local archive filters actual log records by range, address and topics. A gateway using the supplied range limit reproduces the original rejection for the longer query. [Swell verification](../parity/runs/native-swell-archive/RESULT.md) · [Provider-policy cases](../parity/runs/provider-policy-assertions/RESULT.md)
