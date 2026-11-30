@@ -16,20 +16,34 @@ type atomicHistoricalScan struct {
 	chain    string
 	start    uint64
 	missing  []interval.Interval
+	time     *metrics.HistoricalChainTime
+	endTime  uint64
 }
 
 type atomicBackfillKey struct{}
+
+type atomicBackfillAttempt struct {
+	missing     []interval.Interval
+	recovered   uint64
+	hasRecovery bool
+}
+
+type atomicBackfill map[uint64]*atomicBackfillAttempt
 
 func (e *Engine) historicalScan(ctx context.Context, start uint64, missing []interval.Interval) *atomicHistoricalScan {
 	registry := metrics.Historical(ctx)
 	if registry == nil {
 		return nil
 	}
-	if gaps, ok := ctx.Value(atomicBackfillKey{}).(map[uint64][]interval.Interval); ok {
+	if attempts, ok := ctx.Value(atomicBackfillKey{}).(atomicBackfill); ok {
+		if attempts[e.chain.ID] == nil {
+			attempts[e.chain.ID] = &atomicBackfillAttempt{}
+		}
+		attempt := attempts[e.chain.ID]
 		// A failed attempt may already have committed a prefix. Its newly
 		// acquired heights still belong to this backfill on the next attempt.
-		missing = interval.Union(append(gaps[e.chain.ID], missing...))
-		gaps[e.chain.ID] = missing
+		missing = interval.Union(append(attempt.missing, missing...))
+		attempt.missing = missing
 	} else {
 		missing = slices.Clone(missing)
 	}
@@ -39,6 +53,7 @@ func (e *Engine) historicalScan(ctx context.Context, start uint64, missing []int
 func (s *atomicHistoricalScan) empty() {
 	if s != nil {
 		s.registry.SetHistoricalBlocks(s.chain, 0, 0, 0)
+		s.time.Finish()
 	}
 }
 
@@ -59,4 +74,5 @@ func (s *atomicHistoricalScan) finish(through uint64) {
 		completed += float64(min(uint64(gap[1]), through) - uint64(gap[0]) + 1)
 	}
 	s.registry.SetHistoricalBlocks(s.chain, total, total-completed, completed)
+	s.time.Finish()
 }

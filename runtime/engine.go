@@ -258,6 +258,9 @@ func (e *Engine) syncToHead(ctx context.Context, samples polledHeads, window *me
 		return false, err
 	}
 	scan := e.historicalScan(ctx, start, missing)
+	if err := scan.planChainTime(ctx, e, latest, head); err != nil {
+		return false, err
+	}
 	if start > head {
 		scan.empty()
 		if e.staged != nil {
@@ -305,6 +308,7 @@ func (e *Engine) syncToHead(ctx context.Context, samples polledHeads, window *me
 			if err = e.process(ctx, b, latest, headerDuration); err != nil {
 				return false, err
 			}
+			scan.commitChainTime(b)
 			samples.committed(e.chain.ID, b)
 		}
 	}
@@ -875,7 +879,7 @@ func pollIndexer(ctx context.Context, pollInterval time.Duration, ready func(boo
 	pollCtx := metrics.WithRealtime(ctx, nil)
 	if metrics.Historical(ctx) != nil {
 		// One poller owns this plan through retries. The live context drops it.
-		pollCtx = context.WithValue(pollCtx, atomicBackfillKey{}, map[uint64][]interval.Interval{})
+		pollCtx = context.WithValue(pollCtx, atomicBackfillKey{}, atomicBackfill{})
 	}
 	for {
 		done, err := sync(pollCtx, samples, window)

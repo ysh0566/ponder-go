@@ -66,6 +66,16 @@ func (b SyncBlock) CompletionID() string {
 	return fmt.Sprintf("complete:%d:%s", b.ChainID, b.Hash)
 }
 
+// SyncedBlockTime reads just the timestamp of a persisted header.
+func (s *Store) SyncedBlockTime(ctx context.Context, chain, number uint64) (uint64, bool, error) {
+	rows, err := databaseQuery(ctx, s.Backend, "select_blocks", "SELECT timestamp::text AS timestamp FROM "+s.syncTable("blocks")+" WHERE chain_id=$1 AND number=$2", chain, number)
+	if err != nil || len(rows.Rows) == 0 {
+		return 0, false, err
+	}
+	ts, err := strconv.ParseUint(fmt.Sprint(rows.Rows[0]["timestamp"]), 10, 64)
+	return ts, true, err
+}
+
 func (s *Store) SyncedBlock(ctx context.Context, chain, number uint64) (*SyncBlock, error) {
 	r, e := databaseQuery(ctx, s.Backend, "select_blocks", "SELECT hash,parent_hash,timestamp::text AS timestamp,payload::text AS payload FROM "+s.syncTable("blocks")+" WHERE chain_id=$1 AND number=$2", chain, number)
 	if e != nil {
