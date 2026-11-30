@@ -1032,7 +1032,8 @@
         "parity/runs/native-indexing-store-durations/RESULT.md",
         "parity/runs/native-indexing-rpc-prefetch/RESULT.md",
         "parity/runs/native-callback-rpc-measurements/RESULT.md",
-        "parity/runs/native-finite-chain-time/RESULT.md"
+        "parity/runs/native-finite-chain-time/RESULT.md",
+        "parity/runs/native-polled-head-sample-assertion/RESULT.md"
       ],
       "remaining": "The writer registers all 39 named upstream metric families, including historical group durations and per-chain wall-clock backfill start and end timestamps. Committed indexing time follows the ordering and can move back after a reorg. Per-chain historical block counts cover cached ranges, newly acquired blocks and empty ranges. The cache and raw SQL histograms cover store operations in writer transactions. Predictive contract reads report database candidates and RPC admission by chain. The client times the public RPC action and counts tracked logical requests by chain, method and result source. The finite historical runner and dual-store finalized Omnichain report total, cached and completed indexing seconds. The atomic indexer and dual-store default and Isolated paths still need these chain-time measurements. The writer and query server record labeled database attempts and PostgreSQL submissions by pool. The writer reports the processed height, block timestamp and realtime or completed phase by chain. The application reports its Go version and active command, database and writer ordering. The writer observes setup and event callback duration by chain and event. The writer counts successful canonical fork rollbacks by chain and records RPC outcomes by chain and method. The dual-store continuous writer and the atomic Go indexer observe arrival and processing latency after committing a polled head. Comparative production benchmarks remain open.",
       "native_test_files": [
