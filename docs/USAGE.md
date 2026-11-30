@@ -1543,3 +1543,13 @@ go test -tags simulation -p 1 -count=1 -v -timeout=1h -run '^TestSimulationRefer
 ```
 
 测试先让索引器追上高度 13,145,019，再发布新的链头。高度 13,145,021 的第一次 RPC 读取失败并重试。区块 13,145,159 包含三个事件，第二个回调写入业务数据后触发 SQL 错误。重启时已保存该区块的头，而业务检查点停在第一个事件。新的索引器从第二个事件继续，追到 13,147,000 后逐行核对全部四张表。[实时恢复验收](../parity/runs/native-erc20-live-restart/RESULT.md)
+
+## 复现 Uniswap V4 历史对账
+
+此用例用 Go 处理 Ethereum、Optimism 和 Base 上 `PoolManager` 的 `Initialize` 与 `Swap` 事件。每条链读取 251 个已记录的连续区块。设置测试专用 PostgreSQL 连接 `PONDER_TEST_POSTGRES` 并安装 PGlite 驱动，然后在仓库根目录运行以下命令。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationUniswapV4$' ./runtime
+```
+
+测试在两个数据库上分别核对 `pool` 的 3 行和 `swap` 的 1,016 行，覆盖池子与链的复合主键、兑换事件 ID、带符号的代币数量、价格和流动性。参考表由固定版上游应用写入独立 PostgreSQL 数据库生成。[区块范围、数据来源和复算命令](../parity/runs/native-uniswap-v4-history/RESULT.md)

@@ -1,0 +1,131 @@
+{
+  "tables": [
+    {
+      "name": "swap",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "primary": true
+        },
+        {
+          "name": "pool_id",
+          "type": "hex",
+          "property": "poolId",
+          "notNull": true
+        },
+        {
+          "name": "sender",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "amount0",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "amount1",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "sqrt_price_x_96",
+          "type": "bigint",
+          "property": "sqrtPriceX96",
+          "notNull": true
+        },
+        {
+          "name": "liquidity",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "tick",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "fee",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "integer",
+          "property": "chainId",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "swap_pool_id_index",
+          "columns": [
+            "pool_id"
+          ]
+        },
+        {
+          "name": "swap_sender_index",
+          "columns": [
+            "sender"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pool",
+      "columns": [
+        {
+          "name": "pool_id",
+          "type": "hex",
+          "property": "poolId",
+          "notNull": true
+        },
+        {
+          "name": "currency0",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "currency1",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "fee",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "tick_spacing",
+          "type": "integer",
+          "property": "tickSpacing",
+          "notNull": true
+        },
+        {
+          "name": "hooks",
+          "type": "hex",
+          "notNull": true
+        },
+        {
+          "name": "chain_id",
+          "type": "integer",
+          "property": "chainId",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "pool_pool_id_index",
+          "columns": [
+            "pool_id"
+          ]
+        }
+      ],
+      "primaryKey": [
+        "pool_id",
+        "chain_id"
+      ]
+    }
+  ]
+}
