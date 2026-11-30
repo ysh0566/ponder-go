@@ -3687,12 +3687,15 @@
         "parity/simulation/archive_capture.py",
         "parity/simulation/reference-erc20/oracle.config.mjs",
         "parity/simulation/reference-erc20/oracle.test.mjs",
-        "parity/simulation/reference-erc20/config.json"
+        "parity/simulation/reference-erc20/config.json",
+        "parity/simulation/reference-erc20/live-forks.json",
+        "parity/simulation/reference-erc20/completion-headers.json"
       ],
       "native_test_files": [
         "runtime/simulation_erc20_test.go",
         "runtime/simulation_erc20_live_test.go",
-        "runtime/simulation_archive_test.go"
+        "runtime/simulation_archive_test.go",
+        "runtime/simulation_erc20_fork_test.go"
       ],
       "upstream_sources": [
         "simulation-test/apps/reference-erc20/ponder.config.ts",
@@ -3705,9 +3708,10 @@
       ],
       "evidence": [
         "parity/runs/native-seeded-erc20/RESULT.md",
-        "parity/runs/native-erc20-live-restart/RESULT.md"
+        "parity/runs/native-erc20-live-restart/RESULT.md",
+        "parity/runs/native-erc20-live-forks/RESULT.md"
       ],
-      "remaining": "Initial header read failures and a live RPC retry followed by a SQL error and mid-block restart are covered. Other fault schedules, live forks and four other applications remain open."
+      "remaining": "Two shallow ERC-20 forks selected by a second public seed, a cold reopen on an empty branch, and canonical RPC/SQL fault recovery are covered. Deeper forks and additional combinations of RPC outages and process interruption remain open."
     },
     {
       "id": "native-uniswap-v4-history",

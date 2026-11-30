@@ -58,6 +58,7 @@ func simulationERC20Event(ctx context.Context, c *Context) error {
 }
 
 type simulationERC20Fixture struct {
+	archive   simulationArchive
 	input     *config.SourceConfiguration
 	transport rpc.TransportFunc
 	model     schema.Schema
@@ -82,9 +83,7 @@ func readSimulationERC20(t *testing.T) simulationERC20Fixture {
 	if len(archive.Blocks) != 2001 || len(archive.Logs) != 4970 {
 		t.Fatalf("unexpected archive: %d blocks and %d logs", len(archive.Blocks), len(archive.Logs))
 	}
-	transport := archive.transport(1, "0x32353A6C91143bfd6C7d363B546e62a9A2489A20",
-		"0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
-		"0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925")
+
 	errorsFile, err := os.ReadFile(filepath.Join(root, "initial-block-errors.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +108,13 @@ func readSimulationERC20(t *testing.T) simulationERC20Fixture {
 	if len(tables) != 4 || len(tables["transfer_event"]) != 3757 || len(tables["approval_event"]) != 1213 {
 		t.Fatal("incomplete reference tables")
 	}
-	return simulationERC20Fixture{input: input, transport: transport, model: model, failures: failures, tables: tables}
+	return simulationERC20Fixture{archive: archive, input: input, transport: simulationERC20RPC(archive), model: model, failures: failures, tables: tables}
+}
+
+func simulationERC20RPC(archive simulationArchive) rpc.TransportFunc {
+	return archive.transport(1, "0x32353A6C91143bfd6C7d363B546e62a9A2489A20",
+		"0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+		"0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925")
 }
 
 func (f simulationERC20Fixture) indexer(t *testing.T, db *store.Store, transport rpc.TransportFunc, handler Handler) ApplicationIndexer {
