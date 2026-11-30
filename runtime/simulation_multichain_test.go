@@ -32,6 +32,7 @@ var wethNetworks = []struct {
 }
 
 type wethSimulation struct {
+	archives   map[string]simulationArchive
 	input      *config.SourceConfiguration
 	transports map[string]rpc.TransportFunc
 	balances   map[string]string
@@ -78,7 +79,7 @@ func readWETHSimulation(t *testing.T) wethSimulation {
 		{Name: "address", Type: "hex", Primary: true},
 		{Name: "balance", Type: "bigint", NotNull: true},
 	}}
-	return wethSimulation{input: input, transports: transports, balances: want, model: schema.Schema{Tables: []schema.Table{account}}}
+	return wethSimulation{archives: archives, input: input, transports: transports, balances: want, model: schema.Schema{Tables: []schema.Table{account}}}
 }
 
 func (f wethSimulation) indexer(t *testing.T, db *store.Store, transports map[string]rpc.TransportFunc, handler Handler) ApplicationIndexer {

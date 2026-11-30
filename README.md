@@ -37,7 +37,7 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 还有四类验证工作。
 
 - **故障恢复**。双库三种排序均已验证工厂子合约分叉后，在重放新分支的 CALL 时中断数据库并恢复。Omnichain 还覆盖了另一条链重放 CALL 时的中断，恢复后核对了跨链写入顺序、子合约地址和交易回执。中断目标包括 PostgreSQL、PGlite 业务库和 PGlite 同步库。主机掉电、账户回调与其他中断时机仍待验证。[Omnichain](parity/runs/native-omnichain-mixed-engine/RESULT.md) · [默认多链](parity/runs/native-dual-mixed-engine/RESULT.md) · [Isolated](parity/runs/native-isolated-mixed-engine/RESULT.md) · [已覆盖的恢复场景](docs/RUNTIME_SUPPORT.md)
-- **应用结果**。8 个参考应用均已完成固定区间对账。BasePaint 在 PostgreSQL 和 PGlite 上复现了 96,641 次事件回调和 8 张表的 74,704 行。ERC-20 已覆盖实时 RPC 故障、回调内 SQL 失败和重启，还验证了两次同高度分叉后的余额、授权和事件历史。[ERC-20 分叉验收](parity/runs/native-erc20-live-forks/RESULT.md) 三链 WETH 已覆盖节点落后、RPC 重试和跨链回调中断。更多随机故障与实时分叉组合仍待验证。[BasePaint 复现方法](docs/USAGE.md#复现-basepaint-历史对账) · [应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
+- **应用结果**。8 个参考应用均已完成固定区间对账。BasePaint 在 PostgreSQL 和 PGlite 上复现了 96,641 次事件回调和 8 张表的 74,704 行。ERC-20 已覆盖实时 RPC 故障、回调内 SQL 失败和重启，还验证了两次同高度分叉后的余额、授权和事件历史。[ERC-20 分叉验收](parity/runs/native-erc20-live-forks/RESULT.md) 三链 WETH 已覆盖节点落后、RPC 重试和跨链回调中断，也验证了 Base 分叉时 Ethereum 和 Optimism 同一时间戳的 7 笔存款按序重放，冷重启后最终 332 个地址的余额与上游一致。[三链分叉验收](parity/runs/native-weth-live-fork/RESULT.md) 更多随机故障与实时分叉组合仍待验证。[BasePaint 复现方法](docs/USAGE.md#复现-basepaint-历史对账) · [应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
 - **性能**。rETH 和 Uniswap 仍需在相同链数据、PostgreSQL 配置和已预热的同步缓存下，对比 Go 与上游从启动到 `/ready` 返回 200 的耗时。[性能基准范围](docs/RUNTIME_SUPPORT.md#application-verification)
 - **节点行为**。17 条在线 RPC 用例在自建节点上仍失败。其中 16 条检查特定服务商的请求范围或响应大小限制，另 1 条需要 Swell 指定区间的 58 条历史日志。[逐项实测](parity/runs/provider-policy-assertions/RESULT.md)
 
@@ -72,7 +72,7 @@ ERC-20 转账和工厂创建交易对这两个上游端到端场景均已移植�
 
 `the-compact` 在 Ethereum、Optimism、Unichain 和 Base 的固定区间共触发 951 次回调，Go 在 PostgreSQL 和 PGlite 上都复现了全部 12 张表的 1,215 行记录。[复现四链历史对账](docs/USAGE.md#复现-the-compact-历史对账)
 
-BasePaint 已在两种数据库上复现八张业务表及全部事件回调。[BasePaint 对账结果](parity/runs/native-basepaint-history/RESULT.md) ERC-20 已验证实时 RPC 和数据库故障恢复，也已验证在空分支上重启后重放主链事件，最终核对四张表的 6,925 行。三链 WETH 已在 16 个高度注入读块故障，并验证 Optimism 回调失败后重启时的 79 个账户余额、后续跨链回调顺序和全部最终余额。已对账的应用仍待验证更多随机故障及实时分叉。rETH 和 Uniswap 的同条件回填性能对比仍待完成。[三链余额对账](docs/USAGE.md#复现三链-weth-历史对账) · [三链实时恢复](parity/runs/native-weth-live-restart/RESULT.md) · [ERC-20 四表对账](docs/USAGE.md#复现-erc-20-历史对账) · [ERC-20 实时恢复](parity/runs/native-erc20-live-restart/RESULT.md) · [Uniswap V4 双表对账](docs/USAGE.md#复现-uniswap-v4-历史对账) · [应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
+BasePaint 已在两种数据库上复现八张业务表及全部事件回调。[BasePaint 对账结果](parity/runs/native-basepaint-history/RESULT.md) ERC-20 已验证实时 RPC 和数据库故障恢复，也已验证在空分支上重启后重放主链事件，最终核对四张表的 6,925 行。三链 WETH 已在 16 个高度注入读块故障，并验证 Optimism 回调失败后重启时的 79 个账户余额、后续跨链回调顺序和全部最终余额。Base 分叉用例还验证了空分支和恢复主链两个时点的全部余额。[WETH 分叉与恢复](parity/runs/native-weth-live-fork/RESULT.md) 更多种子和实时故障组合仍待验证。rETH 和 Uniswap 的同条件回填性能对比仍待完成。[三链余额对账](docs/USAGE.md#复现三链-weth-历史对账) · [三链实时恢复](parity/runs/native-weth-live-restart/RESULT.md) · [ERC-20 四表对账](docs/USAGE.md#复现-erc-20-历史对账) · [ERC-20 实时恢复](parity/runs/native-erc20-live-restart/RESULT.md) · [Uniswap V4 双表对账](docs/USAGE.md#复现-uniswap-v4-历史对账) · [应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
 
 固定上游共有 **905 条测试记录**。其中 **883 条已移植为 Go 用例并执行，866 条通过，17 条服务商 RPC 用例失败**。17 条失败中，16 条断言服务商对区块范围或响应大小的限制，1 条要求查到 Swell 指定区间的 58 条历史日志。另有 5 条保留的 SDK 用例通过。自建节点的实测结果已逐项记录。其余为上游跳过 10 条、TODO 2 条，以及已退出 Go 支持范围的旧缓存迁移 5 条。[逐例台账](parity/test-ledger.json) · [RPC 实测结果](parity/runs/provider-policy-assertions/RESULT.md)
 
