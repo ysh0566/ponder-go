@@ -1129,9 +1129,10 @@
         "parity/mappings.json",
         "parity/test-ledger.json",
         "parity/discovery-audit.json",
-        "parity/runs/native-go-indexer-reaudit/RESULT.md"
+        "parity/runs/native-go-indexer-reaudit/RESULT.md",
+        "parity/runs/native-uniswap-v3-flash-history/RESULT.md"
       ],
-      "remaining": "Both pinned E2E declarations passed. The WETH and ERC-20 simulations have historical reference-table comparisons. Their full seeded fault schedules and the remaining six applications are open."
+      "remaining": "Five fixed-history application comparisons are complete. Three applications, additional seeded fault schedules and live forks remain open."
     },
     {
       "id": "strict-ts-source-compatibility",
@@ -3732,6 +3733,29 @@
         "parity/runs/native-assessment-history/RESULT.md"
       ],
       "remaining": "The fixed historical comparison begins at normalized event input. Complete RPC acquisition, randomized failures, restart, live forks and cross-chain scheduling for this application remain open."
+    },
+    {
+      "id": "native-uniswap-v3-flash-history",
+      "status": "verified_subset",
+      "implementation_files": [
+        "cmd/ponder/scaffold/uniswap-v3-flash/handlers.go.tmpl",
+        "parity/simulation/project-uniswap-v3-flash/capture.py",
+        "parity/simulation/project-uniswap-v3-flash/oracle.test.mjs",
+        "parity/simulation/reference-database.mjs"
+      ],
+      "native_test_files": [
+        "cmd/ponder/simulation_uniswap_v3_flash_test.go",
+        "parity/simulation/project-uniswap-v3-flash/testdata/replay_test.go"
+      ],
+      "upstream_sources": [
+        "simulation-test/apps/project-uniswap-v3-flash/ponder.config.ts",
+        "simulation-test/apps/project-uniswap-v3-flash/ponder.schema.ts",
+        "simulation-test/apps/project-uniswap-v3-flash/src/index.ts"
+      ],
+      "evidence": [
+        "parity/runs/native-uniswap-v3-flash-history/RESULT.md"
+      ],
+      "remaining": "The two-table comparison covers canonical historical logs and immutable pool reads. Full historical scheduling, restart schedules and live forks for this application remain open."
     }
   ]
 }

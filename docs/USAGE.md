@@ -1592,3 +1592,13 @@ go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationAsse
 ```
 
 Go 测试离线读取随仓库提供的日志和调用记录，在两个数据库上分别核对三行状态的全部字段，以及每条链回调的数量和顺序。相同交易中的不同调用按调用路径区分。[区块范围与参考结果](../parity/runs/native-assessment-history/RESULT.md)
+
+## 复现 Uniswap V3 Flash 历史对账
+
+从仓库根目录运行下列命令。需要 Go 1.25 或以上版本、已安装的 PGlite 驱动，以及指向测试专用 PostgreSQL 数据库的 `PONDER_TEST_POSTGRES`。Go 测试从 CLI 生成 `uniswap-v3-flash` 项目，使用仓库内的历史记录，可以离线回放链上事件。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationUniswapV3Flash$' ./cmd/ponder
+```
+
+核对区间是 Ethereum 主网第 20,000,000 至 20,372,000 块，包含两端。测试根据官方工厂的 `PoolCreated` 记录筛出 40 个池，按链上顺序将 318 条 `Flash` 交给 Go 回调。两个数据库都要核对事件顺序，以及 `token_borrowed` 和 `token_paid` 中每个代币的金额。上游在代币首次入表时用 `paid0/paid1` 初始化 `token_paid`，后续事件按借出量 `amount0/amount1` 累加。[来源、金额规则和参考结果](../parity/runs/native-uniswap-v3-flash-history/RESULT.md)
