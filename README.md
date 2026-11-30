@@ -37,8 +37,6 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 PGlite 的查询、写入、开启事务和订阅通知在等待连接时支持 Go `context` 取消。同一事务内的排队语句也可取消。已经发给引擎的 SQL 仍需等待数据库返回。有限历史回填运行器和双库 Omnichain 已能按链上时间查看回填进度。单库索引器以及双库默认多链、Isolated 的写入路径仍待接入这 3 个指标。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [指标明细](docs/RUNTIME_SUPPORT.md#prometheus-coverage)
 
-**双库实时追块的通知和轮询间隔。** 双库默认多链和 Isolated 可以持续追块，目前按作业统一的间隔轮询，默认一秒。Go 来源配置中的逐链 `ws` 通知地址和 `pollingInterval` 尚未接入这个循环。单库三种排序都可以由新区块通知唤醒。[按运行模式配置追块](docs/USAGE.md#用-websocket-通知追块)
-
 还有四类验证工作。
 
 - **故障恢复**。复验主机掉电、双库在混合来源分叉期间中断，以及更多 PGlite 异常退出场景。[已覆盖的恢复场景](docs/RUNTIME_SUPPORT.md)
@@ -61,6 +59,7 @@ PGlite 的查询、写入、开启事务和订阅通知在等待连接时支持 
 
 双库索引器还支持以下回调和回填选项。
 
+- 双库默认多链和 Isolated 按每条链配置的 `ws` 接收新区块通知，订阅断线时按该链的 `pollingInterval` 补块。可用 `RuntimeLiveOptions.PollingInterval` 统一覆盖各链的轮询间隔。[实时调度配置](docs/USAGE.md#用-websocket-通知追块)
 - 双库 Go 索引器可通过 `RuntimeOptions.OnCommitted` 接收已提交事件组的进度，包括实时区块和分叉后的重放。通知带有事务编号、链、区块哈希和当前安全状态。默认多链和实时部署重启时可能再次处理尚未安全确认的组。[订阅提交通知](docs/USAGE.md#订阅双库索引器的事件组提交) · [回填、分叉与重启验证](parity/runs/native-runtime-commit-notifications/RESULT.md)
 - 双库三种排序都可以用 `QuerySize` 调整历史事件 SQL 查询的初始行数，用 `MaxQueryParameters` 调整同步库批量写入大小。有限区间 Omnichain 还支持调度时钟 `Clock`。PostgreSQL 的初始化和回填事务遇到冲突时，可以用 `RetryWait` 调整等待。[回填选项](docs/USAGE.md#独立存储的有限区间索引) · [事务重试](docs/USAGE.md#双库-postgresql-回填的事务重试)
 

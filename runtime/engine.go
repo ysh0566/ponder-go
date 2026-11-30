@@ -867,7 +867,7 @@ func (e *Engine) pollingInterval() time.Duration {
 func pollIndexer(ctx context.Context, pollInterval time.Duration, ready func(bool), window *metrics.BackfillWindow, sync func(context.Context, polledHeads, *metrics.BackfillWindow) (bool, error), endpoints ...string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	heads := headNotifications(ctx, endpoints...)
+	heads := HeadNotifications(ctx, endpoints...)
 	retry := min(pollInterval, time.Second)
 	// Remember catch-up tips so a fork on the first live poll cannot
 	// turn a replay of an unchanged peer into a fresh head sample.

@@ -86,6 +86,7 @@ type RuntimeResult struct {
 }
 type RuntimeRunner struct {
 	indexingTime  metrics.IndexingTimeline
+	headSchedules []runtimeHeadSchedule
 	domains       *store.ManagedLiveDomains
 	setup         bool
 	sparseChains  map[uint64]bool
@@ -206,6 +207,13 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 			return nil, e
 		}
 		chainNames[id] = fmt.Sprint(c["name"])
+		if o.Live != nil {
+			schedule, err := newRuntimeHeadSchedule(c, o.Live.PollingInterval)
+			if err != nil {
+				return nil, err
+			}
+			r.headSchedules = append(r.headSchedules, schedule)
+		}
 		if _, duplicate := r.starts[id]; duplicate {
 			return nil, fmt.Errorf("duplicate runtime chain")
 		}

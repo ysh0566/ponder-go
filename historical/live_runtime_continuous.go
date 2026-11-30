@@ -4,7 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"math"
+	"time"
+
 	"github.com/ysh0566/ponder-go/checkpoint"
+	"github.com/ysh0566/ponder-go/config"
 	"github.com/ysh0566/ponder-go/filter"
 	"github.com/ysh0566/ponder-go/indexing"
 	"github.com/ysh0566/ponder-go/metrics"
@@ -12,8 +17,6 @@ import (
 	source "github.com/ysh0566/ponder-go/runtime"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
-	"iter"
-	"time"
 )
 
 // RuntimeLiveOptions enables live polling for default multichain and Isolated deployments.
@@ -23,11 +26,12 @@ type RuntimeLiveOptions struct {
 	// HeaderCacheCapacity is an optimization only: 0 defaults to4096; 1..4096
 	// can reduce memory without changing any proof or persistence requirement.
 	HeaderCacheCapacity int
-	PollingInterval     time.Duration
-	RetryInterval       time.Duration
-	Wait                func(context.Context, time.Duration) error
-	OnProgress          func(context.Context, RuntimeLiveProgress) error
-	OnDurableReorg      func(context.Context, store.ManagedLiveDomainStage) error
+	// PollingInterval overrides each source chain's polling interval when positive.
+	PollingInterval time.Duration
+	RetryInterval   time.Duration
+	Wait            func(context.Context, time.Duration) error
+	OnProgress      func(context.Context, RuntimeLiveProgress) error
+	OnDurableReorg  func(context.Context, store.ManagedLiveDomainStage) error
 }
 
 func runtimeDomainObserver(r *RuntimeRunner) func(context.Context, store.ManagedLiveDomainStage) error {
@@ -88,24 +92,67 @@ func (q *runtimeLiveQueue) close() {
 func runtimeLight(b indexing.Object) indexing.Object {
 	return indexing.Object{"number": runtimeHeaderScalar(b["number"]), "hash": b["hash"], "parentHash": b["parentHash"], "timestamp": runtimeHeaderScalar(b["timestamp"])}
 }
-func (r *RuntimeRunner) liveWait(ctx context.Context, retry bool) error {
-	d := r.options.Live.PollingInterval
-	if d <= 0 {
+
+type runtimeHeadSchedule struct {
+	ws       string
+	interval time.Duration
+}
+
+func newRuntimeHeadSchedule(chain indexing.Object, override time.Duration) (runtimeHeadSchedule, error) {
+	name := fmt.Sprint(chain["name"])
+	ws, _ := chain["ws"].(string)
+	if err := config.ValidateWebSocketEndpoint(name, ws); err != nil {
+		return runtimeHeadSchedule{}, err
+	}
+	interval := time.Second
+	if v := chain["pollingInterval"]; v != nil && !filter.IsUndefined(v) {
+		// Compiled numeric declarations use float64. Node timers use whole milliseconds.
+		if n, ok := v.(float64); ok {
+			v = math.Trunc(n)
+		}
+		ms, err := uintQuantity(v)
+		if err != nil || ms < 100 || ms > uint64(math.MaxInt64/int64(time.Millisecond)) {
+			return runtimeHeadSchedule{}, fmt.Errorf("invalid polling interval for chain %s: %v", name, chain["pollingInterval"])
+		}
+		interval = time.Duration(ms) * time.Millisecond
+	}
+	if override > 0 {
+		interval = override
+	}
+	return runtimeHeadSchedule{ws: ws, interval: interval}, nil
+}
+
+func (r *RuntimeRunner) liveWait(ctx context.Context, d time.Duration, heads <-chan struct{}) error {
+	if d == 0 {
 		d = time.Second
 	}
-	if retry {
-		d = r.options.Live.RetryInterval
-		if d <= 0 {
-			d = time.Second
+	if wait := r.options.Live.Wait; wait != nil {
+		ctx = context.WithValue(ctx, runtimeRunnerCallbackKey{}, r)
+		if heads == nil {
+			return wait(ctx, d)
 		}
-	}
-	if r.options.Live.Wait != nil {
-		return r.options.Live.Wait(context.WithValue(ctx, runtimeRunnerCallbackKey{}, r), d)
+		// A head interrupts the clock hook. Join it before starting the next read.
+		clock, cancel := context.WithCancel(ctx)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { result <- wait(clock, d) }()
+		select {
+		case err := <-result:
+			return err
+		case <-heads:
+			cancel()
+			if err := <-result; err != nil && !errors.Is(err, context.Canceled) {
+				return err
+			}
+			return ctx.Err()
+		}
 	}
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		return ctx.Err()
+	case <-heads:
 		return ctx.Err()
 	case <-timer.C:
 		return nil
@@ -191,7 +238,7 @@ func (r *RuntimeRunner) waitForIsolatedRPC(ctx context.Context, i int, requester
 	return func(yield func(*source.SourceEventBatch, error) bool) {
 		actions := rpc.NewActions(requester)
 		for {
-			if err := r.liveWait(ctx, true); err != nil {
+			if err := r.liveWait(ctx, r.options.Live.RetryInterval, nil); err != nil {
 				yield(nil, err)
 				return
 			}
@@ -335,9 +382,11 @@ func (r *RuntimeRunner) newLiveQueue(ctx context.Context, epoch *indexing.Runtim
 		if e != nil {
 			return nil, e
 		}
-		syncer, e := source.NewManagedSourceRealtimeSync(epoch.Requester(i), child, final, retained, filters, source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(chain["name"]), ReorgWindow: window, PollingInterval: 1000})
+		schedule := r.headSchedules[i]
+		realtimeChain := source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(chain["name"]), ReorgWindow: window, PollingInterval: uint64(max(1, schedule.interval.Milliseconds()))}
+		syncer, e := source.NewManagedSourceRealtimeSync(epoch.Requester(i), child, final, retained, filters, realtimeChain)
 		if e == nil && r.options.FactorySources {
-			syncer, e = source.RestoreManagedFactoryBranch(run, epoch.Requester(i), child, final, retained, filters, source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(chain["name"]), ReorgWindow: window, PollingInterval: 1000})
+			syncer, e = source.RestoreManagedFactoryBranch(run, epoch.Requester(i), child, final, retained, filters, realtimeChain)
 			if errors.Is(e, source.ErrManagedFactoryAcquisition) {
 				e = &runtimeLiveFetchError{id, e}
 			}
@@ -352,6 +401,12 @@ func (r *RuntimeRunner) newLiveQueue(ctx context.Context, epoch *indexing.Runtim
 				return yield(&source.SourceEventBatch{Events: []indexing.Object{{"runtimeLive": &runtimeLiveItem{index: i, event: event, head: head}}}}, nil)
 			}
 			n := cursor.BlockNumber
+			var heads <-chan struct{}
+			if schedule.ws != "" && n < r.ends[id] {
+				watch, stop := context.WithCancel(work)
+				defer stop()
+				heads = source.HeadNotifications(watch, schedule.ws)
+			}
 			first := true
 			if r.options.SourceCheckpoints && !store.ManagedLiveReachedBlock(c, id, n) {
 				raw, e := rpc.NewActions(epoch.Requester(i)).GetSourceBlockByNumber(work, source.Hex(n), true)
@@ -394,7 +449,7 @@ func (r *RuntimeRunner) newLiveQueue(ctx context.Context, epoch *indexing.Runtim
 					return
 				}
 				if !first {
-					if e := r.liveWait(work, false); e != nil {
+					if e := r.liveWait(work, schedule.interval, heads); e != nil {
 						yield(nil, e)
 						return
 					}
@@ -549,7 +604,7 @@ func (r *RuntimeRunner) runContinuous(ctx context.Context, epoch *indexing.Runti
 		if err := r.liveNotify(ctx, "fetch-retry", 0, store.ManagedLiveHead{}); err != nil {
 			return err
 		}
-		return r.liveWait(ctx, true)
+		return r.liveWait(ctx, r.options.Live.RetryInterval, nil)
 	}
 	sealQueue := func() error {
 		q.close()

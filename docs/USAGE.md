@@ -873,7 +873,9 @@ chain := config.Chain{
 
 `PollingIntervalMS` 控制定时检查的间隔。订阅断线或网关拒绝订阅时，定时检查仍会追块。使用普通 HTTP 轮询的项目可以省略 `WS`。同一项目只更换通知地址时会沿用已有索引区间。[通知、断线与重连实测](../parity/runs/native-head-notifications/RESULT.md)
 
-使用独立业务库和同步库时，默认多链和 Isolated 由 `historical.RuntimeLiveOptions.PollingInterval` 控制常规追块，零值为一秒，所有参与链共用这个设置。例如下面的配置让运行器每 250 毫秒检查链头。双库的内置循环尚未读取来源链的 `ws` 和 `pollingInterval`。临时 RPC 错误的重试间隔由 `RetryInterval` 单独控制。[双库追块循环](../historical/live_runtime_continuous.go)
+使用独立业务库和同步库时，默认多链和 Isolated 都按 Go 来源配置中每条链的 `ws` 订阅新区块，并按该链的 `pollingInterval` 定时查询 RPC。省略 `ws` 后只轮询，省略 `pollingInterval` 时默认一秒。收到通知后，运行器从该链配置的 RPC 读取规范区块。订阅丢失期间，定时检查会从已提交位置补齐新区块。临时 RPC 错误的重试间隔仍由 `RetryInterval` 单独控制。[双库追块与断线验证](../parity/runs/native-managed-head-notifications/RESULT.md)
+
+将 `options.Live` 设为 `&historical.RuntimeLiveOptions{}` 即可使用逐链配置。要让所有参与链每 250 毫秒检查一次链头，可以显式设置作业级间隔。各链的 WebSocket 通知仍然生效。
 
 ```go
 options.Live = &historical.RuntimeLiveOptions{PollingInterval: 250 * time.Millisecond}

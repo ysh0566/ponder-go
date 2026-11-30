@@ -77,6 +77,18 @@ type Config struct {
 
 var address = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
 
+// ValidateWebSocketEndpoint checks the optional newHeads endpoint for a chain.
+func ValidateWebSocketEndpoint(name, endpoint string) error {
+	if endpoint == "" {
+		return nil
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || (u.Scheme != "ws" && u.Scheme != "wss") {
+		return fmt.Errorf("invalid WebSocket subscription endpoint for chain %s", name)
+	}
+	return nil
+}
+
 func (c Config) Validate() error {
 	if c.Ordering != "" && c.Ordering != schema.Multichain && c.Ordering != schema.Omnichain && c.Ordering != schema.Isolated {
 		return fmt.Errorf("invalid ordering %q", c.Ordering)
@@ -95,11 +107,8 @@ func (c Config) Validate() error {
 		if chain.Window() < 0 || chain.Window() > 600 {
 			return fmt.Errorf("Invalid 'reorgWindow' for chain '%s'. Expected an integer between 0 and 600 seconds, got %d.", chain.Name, chain.Window())
 		}
-		if chain.WS != "" {
-			u, err := url.Parse(chain.WS)
-			if err != nil || u.Host == "" || (u.Scheme != "ws" && u.Scheme != "wss") {
-				return fmt.Errorf("invalid WebSocket subscription endpoint for chain %s", chain.Name)
-			}
+		if err := ValidateWebSocketEndpoint(chain.Name, chain.WS); err != nil {
+			return err
 		}
 		if len(chain.RPC) == 0 {
 			plan := c.SourcePlan

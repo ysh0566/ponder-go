@@ -1780,10 +1780,12 @@
         "config/source_native.go",
         "runtime/engine.go",
         "runtime/head_notifications.go",
-        "runtime/ordered_indexer.go"
+        "runtime/ordered_indexer.go",
+        "historical/live_runtime_continuous.go"
       ],
       "native_test_files": [
         "runtime/head_notifications_test.go",
+        "historical/live_heads_test.go",
         "runtime/source_configuration_test.go"
       ],
       "upstream_sources": [
@@ -1792,9 +1794,10 @@
         "packages/core/src/runtime/realtime.ts"
       ],
       "evidence": [
-        "parity/runs/native-head-notifications/RESULT.md"
+        "parity/runs/native-head-notifications/RESULT.md",
+        "parity/runs/native-managed-head-notifications/RESULT.md"
       ],
-      "remaining": "Default multichain and Omnichain single-store workers use the shortest participating polling interval and accept notifications from all configured chains. Continuous dual-store default multichain and Isolated workers use the runner-wide polling interval. The source chain's ws and pollingInterval settings still need to govern their built-in acquisition."
+      "remaining": "The default multichain and Omnichain single-store schedulers share the shortest participating interval. Continuous dual-store default multichain and Isolated workers independently consume head notifications and poll each chain. Dual-store live Omnichain remains open."
     },
     {
       "id": "native-ordered-indexer",
