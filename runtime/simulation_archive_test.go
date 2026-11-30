@@ -114,22 +114,43 @@ func readSimulationGzip(t *testing.T, filename string, target any) {
 
 func simulationStore(t *testing.T, dialect string, model schema.Schema, ordering schema.Ordering) *store.Store {
 	t.Helper()
+	return simulationStoreOpener(t, dialect, model, ordering, "memory://")()
+}
+
+// Each call opens a fresh backend using the same namespace and directory.
+func simulationStoreOpener(t *testing.T, dialect string, model schema.Schema, ordering schema.Ordering, directory string) func() *store.Store {
+	t.Helper()
 	if dialect == "postgres" && os.Getenv("PONDER_TEST_POSTGRES") == "" {
 		t.Fatal("set PONDER_TEST_POSTGRES to a disposable PostgreSQL database")
 	}
-	backend := stagedBackend(t, context.Background(), dialect, "memory://")
-	t.Cleanup(func() { _ = backend.Close() })
 	ns := fmt.Sprintf("ponder_go_sim_%x", time.Now().UnixNano())
-	db, err := store.New(t.Context(), backend, model, ns, ordering)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if dialect == "postgres" {
-		t.Cleanup(func() {
-			if err := backend.Exec(context.Background(), `DROP SCHEMA "`+ns+`" CASCADE`); err != nil {
+	var backend store.Backend
+	t.Cleanup(func() {
+		if backend == nil {
+			return
+		}
+		if dialect == "postgres" {
+			if err := backend.Exec(context.Background(), `DROP SCHEMA IF EXISTS "`+ns+`" CASCADE`); err != nil {
 				t.Error(err)
 			}
-		})
+		}
+		if err := backend.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return func() *store.Store {
+		t.Helper()
+		if backend != nil {
+			if err := backend.Close(); err != nil {
+				t.Fatal(err)
+			}
+			backend = nil
+		}
+		backend = stagedBackend(t, context.Background(), dialect, directory)
+		db, err := store.New(t.Context(), backend, model, ns, ordering)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
 	}
-	return db
 }

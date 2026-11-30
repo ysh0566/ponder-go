@@ -1394,7 +1394,7 @@ env -u PONDER_LOCAL_DATABASE_URL -u DATABASE_PRIVATE_URL -u DATABASE_URL -u POND
 
 PGlite 每个实例有一个 SQL 连接。一个事务占用连接时，排队的 `Query`、`Exec`、`Begin` 和 `store.Listen` 会在各自的 Go `context` 取消或超时时返回，调用方可用 `errors.Is` 判断 `context.Canceled` 或 `context.DeadlineExceeded`。排队请求的取消不影响占用连接的事务。同一事务内并发提交的语句逐条发送，等待中的语句也可取消。
 
-驱动会在参数编码完成后、写入引擎前再次检查取消状态。SQL 一旦发出，调用会等待真实的数据库结果。调用 `Commit` 时若上下文已经取消，驱动会回滚事务。如果取消发生在提交命令发出之后，则以数据库返回的提交结果为准。PGlite 0.2.13 仍缺少用于中断执行中 SQL 的查询接口。[驱动实现](../store/backend.go) · [取消、回滚与连接复用验证](../parity/runs/native-pglite-queued-cancel/RESULT.md)
+驱动会在参数编码完成后、写入引擎前再次检查取消状态。SQL 一旦发出，调用会等待真实的数据库结果。调用 `Commit` 时若上下文已经取消，驱动会回滚事务。如果取消发生在提交命令发出之后，则以数据库返回的提交结果为准。PGlite 0.2.13 仍缺少用于中断执行中 SQL 的查询接口。若写语句执行期间超时，随后用新的有效上下文提交事务，该写入仍可能生效。要放弃这笔事务，请显式调用 `Rollback`。[PGlite 的信号实现](https://github.com/electric-sql/pglite/blob/c747bcffca8e67cdc4baf1fd7fd6034c1473804a/patches/postgresql-wasm-16.4/src-backend-storage-ipc-signalfuncs.c.diff) · [驱动实现](../store/backend.go) · [取消、回滚与连接复用验证](../parity/runs/native-pglite-queued-cancel/RESULT.md)
 
 生成项目优先使用 `PONDER_LOCAL_DATABASE_URL` 指定的 PostgreSQL，其次使用 `PONDER_PGLITE_DIR` 指定的目录。两者均未设置时，依次检查 `DATABASE_PRIVATE_URL`、`DATABASE_URL`，最后使用默认 PGlite 目录。相对路径从 Go 项目目录解析。需要稳定的视图名称时，`start --views-schema` 会在首次追上链头后发布视图。独立的 `ponder serve` 使用 PostgreSQL。[上游独立查询范围](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/bin/commands/serve.ts#L102-L109)
 
@@ -1527,3 +1527,11 @@ go test -tags simulation -count=1 -timeout=1h -v -run '^TestSimulationReferenceE
 ```
 
 测试按种子在 39 个区块高度首次读取时返回错误。索引器完成重试和回填后，测试按主键比较每个账户余额、每个地址组合的授权额度，以及每条事件的 ID、金额、时间和参与地址。该模拟应用按上游回调规则将新账户的首笔余额写为零，后续转账再增减。参考数据的生成命令和四张表的行数见[验收记录](../parity/runs/native-seeded-erc20/RESULT.md)。
+
+要复现实时追块中断后的恢复，使用同一套数据库和归档，执行以下命令。
+
+```sh
+go test -tags simulation -p 1 -count=1 -v -timeout=1h -run '^TestSimulationReferenceERC20LiveRestart$' ./runtime
+```
+
+测试先让索引器追上高度 13,145,019，再发布新的链头。高度 13,145,021 的第一次 RPC 读取失败并重试。区块 13,145,159 包含三个事件，第二个回调写入业务数据后触发 SQL 错误。重启时已保存该区块的头，而业务检查点停在第一个事件。新的索引器从第二个事件继续，追到 13,147,000 后逐行核对全部四张表。[实时恢复验收](../parity/runs/native-erc20-live-restart/RESULT.md)

@@ -3646,6 +3646,7 @@
       ],
       "native_test_files": [
         "runtime/simulation_erc20_test.go",
+        "runtime/simulation_erc20_live_test.go",
         "runtime/simulation_archive_test.go"
       ],
       "upstream_sources": [
@@ -3658,9 +3659,10 @@
         "packages/core/src/utils/checkpoint.ts"
       ],
       "evidence": [
-        "parity/runs/native-seeded-erc20/RESULT.md"
+        "parity/runs/native-seeded-erc20/RESULT.md",
+        "parity/runs/native-erc20-live-restart/RESULT.md"
       ],
-      "remaining": "Initial numeric header read failures are covered. Other simulated RPC and DB faults, realtime and restart schedules, and six other applications remain open."
+      "remaining": "Initial header read failures and a live RPC retry followed by a SQL error and mid-block restart are covered. Other fault schedules, live forks and six other applications remain open."
     }
   ]
 }
