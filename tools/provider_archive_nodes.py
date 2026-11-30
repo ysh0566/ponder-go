@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tools/rpcnode-fixtures"
 ARCHIVE = ROOT / "testdata/rpc/provider-indexes.tar.gz"
 PUBLIC_ERRORS = ("1rpc", "arbitrum", "aurora", "cloudflare", "harmony", "somnia", "thirdweb", "zksync")
-CHAINS = ("ethereum", "base", "tac", "hyper", "avax", "moon", "celo", "blast", "zkevm", "tron", "optimism", *PUBLIC_ERRORS)
+CHAINS = ("ethereum", "base", "tac", "hyper", "avax", "moon", "celo", "blast", "zkevm", "tron", "optimism", "swell", *PUBLIC_ERRORS)
 
 
 def extract_bundle(path, expected, destination):
@@ -86,6 +86,8 @@ def archive_nodes(archive, output, gateways=None, range_policy_nodes=None):
                        "e6763e4f812e41c91d031a7c5c7a4c952345e1ca93a116ef239fea8741e4b70a", indexes)
         extract_bundle(FIXTURES / "public-provider-indexes.tar.gz",
                        "026f05727b8ffc09af0a80266a733d59eae6729931c8fa7cad76c07f62d43ca9", indexes)
+        extract_bundle(ROOT / "testdata/rpc/swell-index.tar.gz",
+                       "1ab4b5b113b0971b87d1931bb99b20f8952c3e80c596caf140c455f2b47cf3e6", indexes)
         celo = FIXTURES / "celo-10000000-10001000.json.gz"
         if hashlib.sha256(celo.read_bytes()).hexdigest() != "13017272c4960fb1da5e08b7bdb2fa0d5d528a59d87af3245dd275200d6df06c":
             raise ValueError("Celo capture differs from the reviewed fixture")
@@ -94,7 +96,7 @@ def archive_nodes(archive, output, gateways=None, range_policy_nodes=None):
         if gateways:
             from provider_gateway_nodes import start_gateways
             backend = start_server("base-full", indexes, output, stack, bytes_per_second=256*1024)
-            nodes.update(start_gateways(*gateways, backend, output, stack))
+            nodes.update(start_gateways(gateways[0], backend, nodes["swell"], output, stack))
         yield nodes
 
 

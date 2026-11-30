@@ -29,18 +29,14 @@ func TestUpstreamProviderRangeErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	var endpoints map[string]string
-	if path := os.Getenv("PONDER_TEST_RANGE_ERROR_URLS"); path != "" {
-		data, err := os.ReadFile(path)
+	liveFile := os.Getenv("PONDER_TEST_RANGE_ERROR_URLS")
+	if liveFile != "" {
+		data, err := os.ReadFile(liveFile)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := json.Unmarshal(data, &endpoints); err != nil {
 			t.Fatal(err)
-		}
-		for name := range captures {
-			if endpoints[name] == "" {
-				t.Fatalf("missing live endpoint for %s", name)
-			}
 		}
 	}
 	cases := []struct {
@@ -63,6 +59,9 @@ func TestUpstreamProviderRangeErrors(t *testing.T) {
 				t.Fatal("missing provider capture")
 			}
 			endpoint := endpoints[tc.provider]
+			if liveFile != "" && endpoint == "" {
+				t.Fatalf("missing live endpoint for %s", tc.provider)
+			}
 			if endpoint == "" {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var req struct {

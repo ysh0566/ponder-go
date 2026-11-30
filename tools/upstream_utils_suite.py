@@ -107,9 +107,11 @@ if __name__ == "__main__":
     parser.add_argument("--upstream", required=True, type=Path)
     parser.add_argument("--archive", default=ARCHIVE, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--gateway-binaries", nargs=2, type=Path, metavar=("PROXYD", "ANVIL"),
-                        help="run Base and Swell files through actual local proxyd instances")
+    parser.add_argument("--gateway-binaries", nargs="+", type=Path, metavar="BINARY",
+                        help="path to proxyd for the Base and Swell archive gateways (also accepts the earlier PROXYD ANVIL pair)")
     parser.add_argument("--range-policy-nodes", nargs=2, metavar=("CORETH", "TAC"), help="loopback JSON-RPC URLs of local development nodes")
     parser.add_argument("--local-only", action="store_true", help="run the complete local partition in an isolated network")
     args = parser.parse_args()
+    if args.gateway_binaries and len(args.gateway_binaries) > 2:
+        parser.error("--gateway-binaries expects PROXYD or PROXYD ANVIL")
     sys.exit(run(args.upstream.resolve(), args.archive.resolve(), args.output.resolve(), args.gateway_binaries, args.range_policy_nodes, args.local_only))
