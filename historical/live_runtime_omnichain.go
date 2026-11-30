@@ -76,6 +76,14 @@ func (r *RuntimeRunner) setupLineageCheck(i int, id uint64) func(uint64, store.M
 // ordering begins and remain bounded by the common finalized checkpoint.
 func (r *RuntimeRunner) validateOmnichainFinalizedRange(ctx context.Context, requesters []rpc.Requester) error {
 	watermark := r.omnichainWatermark()
+	// A future height can wait. Still authenticate every height already
+	// available in this snapshot before deciding to poll again.
+	var pending error
+	waitFor := func(field, limit string) {
+		if pending == nil {
+			pending = pendingOmnichainRange("omnichain " + field + " exceeds " + limit)
+		}
+	}
 	for i, chain := range r.build.Chains {
 		id := runtimeChainID(chain)
 		final, err := checkpoint.Decode(r.finalized[id].Checkpoint)
@@ -84,7 +92,8 @@ func (r *RuntimeRunner) validateOmnichainFinalizedRange(ctx context.Context, req
 		}
 		checkHeight := func(height uint64, field string, requireCommon bool) error {
 			if height > final.BlockNumber {
-				return pendingOmnichainRange("omnichain " + field + " exceeds chain finality")
+				waitFor(field, "chain finality")
+				return nil
 			}
 			raw, err := rpc.NewActions(requesters[i]).GetSourceBlockByNumber(ctx, source.Hex(height), false)
 			if err != nil {
@@ -102,7 +111,7 @@ func (r *RuntimeRunner) validateOmnichainFinalizedRange(ctx context.Context, req
 				return fmt.Errorf("omnichain %s conflicts with opening chain finality", field)
 			}
 			if requireCommon && head.Checkpoint > watermark {
-				return pendingOmnichainRange("omnichain " + field + " exceeds global finalized watermark")
+				waitFor(field, "global finalized watermark")
 			}
 			return nil
 		}
@@ -110,14 +119,14 @@ func (r *RuntimeRunner) validateOmnichainFinalizedRange(ctx context.Context, req
 		hasSetup := len(r.build.SetupCallbacks[i]) != 0
 		setupHeight := max(r.starts[id], r.lastSetupBlock(i))
 		if err := checkHeight(end, "end", hasSetup && setupHeight == end); err != nil {
-			return err
+			return fmt.Errorf("chain %d end block %d: %w", id, end, err)
 		}
 		// A setup-only contract can set its default RPC height past the last event.
 		if hasSetup && setupHeight != end {
 			if err := checkHeight(setupHeight, "setup block", true); err != nil {
-				return err
+				return fmt.Errorf("chain %d setup block %d: %w", id, setupHeight, err)
 			}
 		}
 	}
-	return nil
+	return pending
 }

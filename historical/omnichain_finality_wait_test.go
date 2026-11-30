@@ -71,7 +71,7 @@ func TestRuntimeOmnichainFinalityWait(t *testing.T) {
 }
 
 func TestRuntimeOmnichainFinalityWaitAdmission(t *testing.T) {
-	for _, name := range []string{"cancel", "setup-wait", "wrong-end-height", "wrong-finality-height", "rpc-error", "negative-interval", "other-ordering"} {
+	for _, name := range []string{"cancel", "setup-wait", "wrong-end-height", "wrong-finality-height", "rpc-error", "pending-peer-rpc-error", "pending-peer-wrong-height", "pending-end-wrong-setup", "negative-interval", "other-ordering"} {
 		t.Run(name, func(t *testing.T) {
 			var polling atomic.Bool
 			var reads atomic.Int32
@@ -82,7 +82,21 @@ func TestRuntimeOmnichainFinalityWaitAdmission(t *testing.T) {
 				}
 				if selector == "latest" {
 					reads.Add(1)
+					if id == 1 && strings.HasPrefix(name, "pending-") {
+						return "0x2" // Chain one's event end is still in the future.
+					}
 					if name == "cancel" || (name == "setup-wait" && reads.Load() <= 2 && id == 1) {
+						return "0x2"
+					}
+				}
+				if name == "pending-end-wrong-setup" && id == 1 && selector == "0x1" {
+					return "0x2"
+				}
+				if id == 2 && selector == "0x3" {
+					switch name {
+					case "pending-peer-rpc-error":
+						return "0xff"
+					case "pending-peer-wrong-height":
 						return "0x2"
 					}
 				}
@@ -103,8 +117,11 @@ func TestRuntimeOmnichainFinalityWaitAdmission(t *testing.T) {
 			o := RuntimeOptions{Historical: Options{Build: b}, BuildID: "wait-admission", OpenID: "one", Requesters: runtimeFactory(p, &epochs), OmnichainFinalityPollInterval: time.Hour}
 			expect := ""
 			switch name {
-			case "wrong-end-height":
+			case "wrong-end-height", "pending-peer-wrong-height":
 				expect = "invalid omnichain end header"
+			case "pending-end-wrong-setup":
+				o.Historical.Build = omniLogsBuildWithSetup(t, g, p, h, 1, 3, true, map[string]any{"one": map[string]any{"startBlock": 1}})
+				expect = "invalid omnichain setup block header"
 			case "wrong-finality-height":
 				for _, c := range b.Executable().Chains {
 					c["reorgWindow"] = uint64(1)
@@ -134,6 +151,12 @@ func TestRuntimeOmnichainFinalityWaitAdmission(t *testing.T) {
 			if opened != (name == "setup-wait") || err == nil {
 				t.Fatalf("opened %t, err %v", opened, err)
 			}
+			if strings.HasPrefix(name, "pending-peer-") && !strings.Contains(err.Error(), "chain 2 end block 3") {
+				t.Fatalf("missing affected chain and height: %v", err)
+			}
+			if name == "pending-end-wrong-setup" && !strings.Contains(err.Error(), "chain 1 setup block 1") {
+				t.Fatalf("missing affected setup height: %v", err)
+			}
 			switch name {
 			case "cancel":
 				if !errors.Is(err, context.DeadlineExceeded) || reads.Load() != 2 {
@@ -143,7 +166,7 @@ func TestRuntimeOmnichainFinalityWaitAdmission(t *testing.T) {
 				if !errors.Is(err, storageReached) || reads.Load() != 4 {
 					t.Fatalf("setup end was not observed on two snapshots: %v, %d reads", err, reads.Load())
 				}
-			case "rpc-error":
+			case "rpc-error", "pending-peer-rpc-error":
 				if errors.Is(err, context.DeadlineExceeded) || reads.Load() != 2 || !strings.Contains(err.Error(), "400") {
 					t.Fatalf("unexpected RPC result %v, reads %d", err, reads.Load())
 				}
