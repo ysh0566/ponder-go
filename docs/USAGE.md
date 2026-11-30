@@ -1123,7 +1123,7 @@ _, err = runner.Run(jobCtx)
 return err
 ```
 
-等待期间，运行器只读取链数据。达到条件后才打开业务库和同步库，随后由 `Run` 执行回调。取消等待或达到超时会结束这次打开。节点请求返回的错误和无效区块头也会返回给调用方。使用 PGlite 时将构造函数换成 `historical.OpenRuntimePGlite`。[双后端回填与取消测试](../parity/runs/native-omnichain-finality-wait/RESULT.md)
+等待期间，运行器只读取链数据。即使链 A 的结束区块尚未最终确认，本轮仍会核验链 B 已确认的结束区块，以及已经可以读取的 `setup` 区块。如果节点返回错误或区块高度不符，构造函数会在本轮返回错误。所有链满足条件后才打开业务库和同步库，随后由 `Run` 执行回调。取消等待或达到超时会结束这次打开。使用 PGlite 时将构造函数换成 `historical.OpenRuntimePGlite`。[双后端回填与取消测试](../parity/runs/native-omnichain-finality-wait/RESULT.md) · [双链错误用例](../parity/runs/native-omnichain-peer-finality-check/RESULT.md)
 
 #### 配置双库 Omnichain 的区块回调
 
