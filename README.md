@@ -40,7 +40,7 @@ PGlite 的排队请求可随 Go `context` 取消。在显式事务中，如果�
 还有四类验证工作。
 
 - **故障恢复**。复验主机掉电、双库在混合来源分叉期间中断，以及更多 PGlite 异常退出场景。[已覆盖的恢复场景](docs/RUNTIME_SUPPORT.md)
-- **应用结果**。8 个参考应用中，三链 WETH、主网 ERC-20、三链 Uniswap V4、`assessment`、Uniswap V3 Flash 和 `super-assessment` 已完成固定区间对账，其余 2 个仍需比较 Go 处理函数写出的各张业务表。ERC-20 已验证一次实时 RPC 故障、回调内 SQL 失败及重启后的四表结果。三链 WETH 已验证一条链落后、RPC 重试以及跨链回调中断后的恢复。这些应用仍需覆盖更多随机故障和分叉组合。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
+- **应用结果**。8 个参考应用中，三链 WETH、主网 ERC-20、三链 Uniswap V4、`assessment`、Uniswap V3 Flash、`super-assessment` 和 `the-compact` 已完成固定区间对账。`basepaint` 的 8 张业务表仍待逐表比较。ERC-20 已验证一次实时 RPC 故障、回调内 SQL 失败及重启后的四表结果。三链 WETH 已验证一条链落后、RPC 重试以及跨链回调中断后的恢复。这些应用仍需覆盖更多随机故障和分叉组合。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
 - **性能**。rETH 和 Uniswap 的回填仍需在相同链数据、数据库和 RPC 条件下测量。[性能基准范围](docs/RUNTIME_SUPPORT.md#application-verification)
 - **节点行为**。17 条在线 RPC 用例在自建节点上仍失败。其中 16 条检查特定服务商的请求范围或响应大小限制，另 1 条需要 Swell 指定区间的 58 条历史日志。[逐项实测](parity/runs/provider-policy-assertions/RESULT.md)
 
@@ -69,11 +69,13 @@ Go 来源配置支持带符号的区块采样间隔，例如从第 2 块开始�
 
 ERC-20 转账和工厂创建交易对这两个上游端到端场景均已移植。Go 回调处理自建 Anvil 上的真实合约事件，测试通过 HTTP 核对 PostgreSQL 和 PGlite 上的结果。[端到端测试](runtime/application_source_test.go)
 
-8 个上游模拟应用中，已有 6 个完成固定历史区间对账。`feature-multichain` 回放三条链的 11,756 条 WETH 存款，核对 332 个地址的合并余额。`reference-erc20` 回放 Ethereum 上的 4,970 条 Adventure Gold 事件，校验余额、授权额度和两张事件历史表，共 6,925 行。该用例还按上游种子在 39 个高度首次读取区块时注入故障，验证重试后的数据。在 Ethereum、Optimism 和 Base 上，Uniswap V4 的 Go 回调也已逐行核对 3 个新建资金池和 1,016 笔兑换。`assessment` 已对照三条链上的 31,078 条 WETH 转账日志和 25,108 次 `transfer()` 调用，核对每条链的回调顺序及 `state` 表的全部字段。[复现 assessment 对账](docs/USAGE.md#复现-assessment-历史对账) Uniswap V3 Flash 的 Go 模板处理了主网上 40 个官方池的 318 条事件，两张累计金额表各 37 行，与上游逐行一致。[复现 Uniswap V3 Flash 对账](docs/USAGE.md#复现-uniswap-v3-flash-历史对账)
+8 个上游模拟应用中，已有 7 个完成固定历史区间对账。`feature-multichain` 回放三条链的 11,756 条 WETH 存款，核对 332 个地址的合并余额。`reference-erc20` 回放 Ethereum 上的 4,970 条 Adventure Gold 事件，校验余额、授权额度和两张事件历史表，共 6,925 行。该用例还按上游种子在 39 个高度首次读取区块时注入故障，验证重试后的数据。在 Ethereum、Optimism 和 Base 上，Uniswap V4 的 Go 回调也已逐行核对 3 个新建资金池和 1,016 笔兑换。`assessment` 已对照三条链上的 31,078 条 WETH 转账日志和 25,108 次 `transfer()` 调用，核对每条链的回调顺序及 `state` 表的全部字段。[复现 assessment 对账](docs/USAGE.md#复现-assessment-历史对账) Uniswap V3 Flash 的 Go 模板处理了主网上 40 个官方池的 318 条事件，两张累计金额表各 37 行，与上游逐行一致。[复现 Uniswap V3 Flash 对账](docs/USAGE.md#复现-uniswap-v3-flash-历史对账)
 
 `super-assessment` 按一个上游公开种子选择三条链上的回调，在 PostgreSQL 和 PGlite 上核对六张表的全部 32,536 行。Optimism 的指定区间没有匹配事件，两端都只写入 Ethereum 和 Base 的检查点。[复现六表对账](docs/USAGE.md#复现-super-assessment-历史对账)
 
-仍待逐表对账的两个应用是 `basepaint` 和 `the-compact`。ERC-20 在实时追块时遇到 RPC 和数据库错误后，已从同一区块中断的事件恢复并完成全量对账。三链 WETH 已在 16 个高度注入读块故障，并验证 Optimism 回调失败后重启时的 79 个账户余额、后续跨链回调顺序和全部最终余额。已对账的应用仍待验证更多随机故障及实时分叉。rETH 和 Uniswap 的同条件回填性能对比仍待完成。[三链余额对账](docs/USAGE.md#复现三链-weth-历史对账) · [三链实时恢复](parity/runs/native-weth-live-restart/RESULT.md) · [ERC-20 四表对账](docs/USAGE.md#复现-erc-20-历史对账) · [ERC-20 实时恢复](parity/runs/native-erc20-live-restart/RESULT.md) · [Uniswap V4 双表对账](docs/USAGE.md#复现-uniswap-v4-历史对账) · [应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
+`the-compact` 在 Ethereum、Optimism、Unichain 和 Base 的固定区间共触发 951 次回调，Go 在 PostgreSQL 和 PGlite 上都复现了全部 12 张表的 1,215 行记录。[复现四链历史对账](docs/USAGE.md#复现-the-compact-历史对账)
+
+剩余的参考应用是 `basepaint`。ERC-20 在实时追块时遇到 RPC 和数据库错误后，已从同一区块中断的事件恢复并完成全量对账。三链 WETH 已在 16 个高度注入读块故障，并验证 Optimism 回调失败后重启时的 79 个账户余额、后续跨链回调顺序和全部最终余额。已对账的应用仍待验证更多随机故障及实时分叉。rETH 和 Uniswap 的同条件回填性能对比仍待完成。[三链余额对账](docs/USAGE.md#复现三链-weth-历史对账) · [三链实时恢复](parity/runs/native-weth-live-restart/RESULT.md) · [ERC-20 四表对账](docs/USAGE.md#复现-erc-20-历史对账) · [ERC-20 实时恢复](parity/runs/native-erc20-live-restart/RESULT.md) · [Uniswap V4 双表对账](docs/USAGE.md#复现-uniswap-v4-历史对账) · [应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
 
 固定上游共有 **905 条测试记录**。其中 **883 条已移植为 Go 用例并执行，866 条通过，17 条服务商 RPC 用例失败**。17 条失败中，16 条断言服务商对区块范围或响应大小的限制，1 条要求查到 Swell 指定区间的 58 条历史日志。另有 5 条保留的 SDK 用例通过。自建节点的实测结果已逐项记录。其余为上游跳过 10 条、TODO 2 条，以及已退出 Go 支持范围的旧缓存迁移 5 条。[逐例台账](parity/test-ledger.json) · [RPC 实测结果](parity/runs/provider-policy-assertions/RESULT.md)
 

@@ -1131,9 +1131,10 @@
         "parity/discovery-audit.json",
         "parity/runs/native-go-indexer-reaudit/RESULT.md",
         "parity/runs/native-uniswap-v3-flash-history/RESULT.md",
-        "parity/runs/native-super-assessment-history/RESULT.md"
+        "parity/runs/native-super-assessment-history/RESULT.md",
+        "parity/runs/native-the-compact-history/RESULT.md"
       ],
-      "remaining": "Six fixed-history application comparisons are complete. Basepaint, The Compact, additional fault schedules and live forks remain open."
+      "remaining": "Seven fixed-history application comparisons are complete. Basepaint, additional fault schedules and live forks remain open."
     },
     {
       "id": "strict-ts-source-compatibility",
@@ -3781,6 +3782,32 @@
         "parity/runs/native-super-assessment-history/RESULT.md"
       ],
       "remaining": "The historical comparison covers one published seed from normalized data. Other seeds, end-to-end RPC scheduling, recovery and live forks for this application remain open."
+    },
+    {
+      "id": "native-the-compact-history",
+      "status": "verified_subset",
+      "implementation_files": [
+        "parity/simulation/the-compact/config.json",
+        "parity/simulation/the-compact/capture.py",
+        "parity/simulation/the-compact/metadata.mjs",
+        "parity/simulation/the-compact/oracle.test.mjs",
+        "schema/schema.go",
+        "store/column_values.go"
+      ],
+      "native_test_files": [
+        "runtime/simulation_compact_handlers_test.go",
+        "runtime/simulation_the_compact_test.go",
+        "store/orm_defaults_test.go"
+      ],
+      "upstream_sources": [
+        "simulation-test/apps/the-compact/ponder.config.ts",
+        "simulation-test/apps/the-compact/ponder.schema.ts",
+        "simulation-test/apps/the-compact/src/TheCompact.ts"
+      ],
+      "evidence": [
+        "parity/runs/native-the-compact-history/RESULT.md"
+      ],
+      "remaining": "The four-chain comparison covers finalized logs and first-use metadata calls. Live forks and application restart schedules remain open."
     }
   ]
 }
