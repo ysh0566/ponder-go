@@ -2192,7 +2192,7 @@
         "parity/runs/native-default-multichain/RESULT.md",
         "parity/runs/native-mixed-source-reorg/RESULT.md"
       ],
-      "remaining": "Mixed-source engine recovery during replacement CALL and dependent peer log transactions is covered by native-mixed-source-reorg. Further overlapping callbacks and separate-domain engine failures need coverage."
+      "remaining": "Mixed-source engine recovery during replacement CALL and dependent peer log transactions is covered by native-mixed-source-reorg. The default separate-domain runner covers engine loss during a replacement CALL with factory log callbacks. Other overlapping callbacks and interruption points need coverage."
     },
     {
       "id": "native-dev-metrics",
@@ -3278,9 +3278,10 @@
       ],
       "evidence": [
         "parity/runs/native-mixed-source-reorg/RESULT.md",
-        "parity/runs/native-mixed-engine-recovery/RESULT.md"
+        "parity/runs/native-mixed-engine-recovery/RESULT.md",
+        "parity/runs/native-dual-mixed-engine/RESULT.md"
       ],
-      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. Independent-store mixed-source engine failures and continuous dual-store Omnichain remain open."
+      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default independent-store runner also covers engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules and continuous dual-store Omnichain remain open."
     },
     {
       "id": "native-isolated-finalized",
@@ -3808,6 +3809,28 @@
         "parity/runs/native-the-compact-history/RESULT.md"
       ],
       "remaining": "The four-chain comparison covers finalized logs and first-use metadata calls. Live forks and application restart schedules remain open."
+    },
+    {
+      "id": "native-dual-mixed-engine",
+      "status": "verified_subset",
+      "implementation_files": [
+        "historical/live_runtime.go",
+        "store/managed_live_domains_actions.go"
+      ],
+      "native_test_files": [
+        "historical/mixed_engine_recovery_test.go",
+        "historical/live_runtime_factory_trace_test.go",
+        "historical/testdata/factory-traces-17c6d5ba.json"
+      ],
+      "upstream_sources": [
+        "packages/core/src/runtime/events.ts",
+        "packages/core/src/database/index.test.ts",
+        "packages/core/src/database/actions.test.ts"
+      ],
+      "evidence": [
+        "parity/runs/native-dual-mixed-engine/RESULT.md"
+      ],
+      "remaining": "The default dual-store runner covers one deterministic two-chain fork during a replacement CALL with factory log callbacks. Isolated mixed-source crashes, continuous dual-store Omnichain, host power loss and other interruption points remain open."
     }
   ]
 }

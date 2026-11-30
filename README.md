@@ -39,7 +39,7 @@ PGlite 的排队请求可随 Go `context` 取消。在显式事务中，如果�
 
 还有四类验证工作。
 
-- **故障恢复**。复验主机掉电、双库在混合来源分叉期间中断，以及更多 PGlite 异常退出场景。[已覆盖的恢复场景](docs/RUNTIME_SUPPORT.md)
+- **故障恢复**。默认多链双库已验证在分叉重放工厂日志和子合约 CALL 时，PostgreSQL、PGlite 业务库或 PGlite 同步库进程异常退出后的恢复。主机掉电、其他混合来源与排序模式、更多 PGlite 异常退出场景仍待验证。[双库分叉恢复实测](parity/runs/native-dual-mixed-engine/RESULT.md) · [已覆盖的恢复场景](docs/RUNTIME_SUPPORT.md)
 - **应用结果**。8 个参考应用中，三链 WETH、主网 ERC-20、三链 Uniswap V4、`assessment`、Uniswap V3 Flash、`super-assessment` 和 `the-compact` 已完成固定区间对账。`basepaint` 的 8 张业务表仍待逐表比较。ERC-20 已验证一次实时 RPC 故障、回调内 SQL 失败及重启后的四表结果。三链 WETH 已验证一条链落后、RPC 重试以及跨链回调中断后的恢复。这些应用仍需覆盖更多随机故障和分叉组合。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
 - **性能**。rETH 和 Uniswap 的回填仍需在相同链数据、数据库和 RPC 条件下测量。[性能基准范围](docs/RUNTIME_SUPPORT.md#application-verification)
 - **节点行为**。17 条在线 RPC 用例在自建节点上仍失败。其中 16 条检查特定服务商的请求范围或响应大小限制，另 1 条需要 Swell 指定区间的 58 条历史日志。[逐项实测](parity/runs/provider-policy-assertions/RESULT.md)
