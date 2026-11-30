@@ -1779,7 +1779,8 @@
         "config/config.go",
         "config/source_native.go",
         "runtime/engine.go",
-        "runtime/head_notifications.go"
+        "runtime/head_notifications.go",
+        "runtime/ordered_indexer.go"
       ],
       "native_test_files": [
         "runtime/head_notifications_test.go",
@@ -1793,7 +1794,7 @@
       "evidence": [
         "parity/runs/native-head-notifications/RESULT.md"
       ],
-      "remaining": "Managed coordinated runners use their own realtime acquisition paths."
+      "remaining": "Default multichain and Omnichain single-store workers use the shortest participating polling interval and accept notifications from all configured chains. Continuous dual-store default multichain and Isolated workers use the runner-wide polling interval. The source chain's ws and pollingInterval settings still need to govern their built-in acquisition."
     },
     {
       "id": "native-ordered-indexer",

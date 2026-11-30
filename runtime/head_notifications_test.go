@@ -219,3 +219,86 @@ func TestHeadNotifications(t *testing.T) {
 		})
 	}
 }
+
+func TestOrderedHeadNotifications(t *testing.T) {
+	for _, order := range []schema.Ordering{schema.Multichain, schema.Omnichain} {
+		for _, dialect := range []string{"postgres", "pglite"} {
+			t.Run(string(order)+"/"+dialect, func(t *testing.T) {
+				ctx := t.Context()
+				cfg := config.Config{Ordering: order}
+				for i, name := range []string{"A", "B"} {
+					id := uint64(101 + i)
+					url := testanvil.StartChain(t, id, "--no-mining", "--timestamp", "1700000000")
+					cfg.Chains = append(cfg.Chains, config.Chain{
+						Name: name, ID: id, RPC: []string{url},
+						WS: "ws" + strings.TrimPrefix(url, "http"), PollingIntervalMS: 60000,
+					})
+					cfg.Blocks = append(cfg.Blocks, config.BlockSource{Name: "Head", Chain: name, StartBlock: 1, Interval: 1})
+				}
+				node := reorgNodeRPC{t}
+				node.mine(cfg.Chains[0].RPC[0], 10)
+				node.mine(cfg.Chains[1].RPC[0], 20)
+				backend := stagedBackend(t, ctx, dialect, filepath.Join(t.TempDir(), "db"))
+				t.Cleanup(func() { _ = backend.Close() })
+				model := schema.Schema{Tables: []schema.Table{{Name: "blocks", Columns: []schema.Column{{Name: "id", Type: "text", Primary: true}}}}}
+				db, err := store.New(ctx, backend, model, fmt.Sprintf("ponder_go_ordered_heads_%x", time.Now().UnixNano()), order)
+				if err != nil {
+					t.Fatal(err)
+				}
+				worker, err := NewIndexer(cfg, db, map[string]Handler{"Head:block": func(ctx context.Context, c *Context) error {
+					return c.DB.Write(ctx, "blocks", store.Row{"id": c.Chain.Name + c.Event.Block.Number}, store.Insert)
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				run, cancel := context.WithCancel(ctx)
+				done := make(chan struct{})
+				var runErr error
+				go func() {
+					defer close(done)
+					runErr = worker.RunIndexing(run, func(bool) {})
+				}()
+				t.Cleanup(func() {
+					cancel()
+					<-done
+					if !errors.Is(runErr, context.Canceled) {
+						t.Errorf("indexer stopped: %v", runErr)
+					}
+				})
+				waitRow := func(id string) {
+					t.Helper()
+					deadline := time.Now().Add(12 * time.Second)
+					for time.Now().Before(deadline) {
+						select {
+						case <-done:
+							t.Fatalf("indexer stopped before %s: %v", id, runErr)
+						default:
+						}
+						rows, err := db.Read(ctx, "blocks")
+						if err != nil {
+							t.Fatal(err)
+						}
+						for _, row := range rows.Rows {
+							if row["id"] == id {
+								return
+							}
+						}
+						time.Sleep(20 * time.Millisecond)
+					}
+					t.Fatalf("missing committed block %s before the next scheduled poll", id)
+				}
+				waitRow("A0x1")
+				// With Omnichain each new head releases the earlier block on its peer.
+				// Two rounds exercise both subscriptions beyond the opening scan.
+				want := []string{"A0x2", "B0x2", "A0x3", "B0x3"}
+				if order == schema.Omnichain {
+					want = []string{"B0x1", "A0x2", "B0x2", "A0x3"}
+				}
+				for i, id := range want {
+					node.mine(cfg.Chains[i%2].RPC[0], 30+10*i)
+					waitRow(id)
+				}
+			})
+		}
+	}
+}

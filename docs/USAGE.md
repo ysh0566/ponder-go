@@ -21,7 +21,7 @@
 
 ### 读取 Omnichain 历史和实时事件
 
-需要自己消费事件流时，可调用 `runtime.StreamSourceOmnichain(ctx, history, nil)`。传入与 `HistoricalSourceOmnichain` 相同的 `runtime.SourceHistoricalCoordinatorOptions`，其中包含各链的来源、RPC、已确认区块、同步进度及所使用的缓存。Go 事件流会先做历史提取，再使用每条链的 RPC 和轮询间隔追块。也可传入 `runtime.SourceRealtimeFeed` 接入已有的 Go 实时同步器。[双节点可运行用例](../runtime/source_omnichain_stream_test.go)
+需要自己消费事件流时，可调用 `runtime.StreamSourceOmnichain(ctx, history, nil)`。传入与 `HistoricalSourceOmnichain` 相同的 `runtime.SourceHistoricalCoordinatorOptions`，其中包含各链的来源、RPC、已确认区块、同步进度及所使用的缓存。传入 `nil` 时，事件流先提取历史，再按各链配置的 `pollingInterval` 轮询链头。也可传入 `runtime.SourceRealtimeFeed` 接入已有的 Go 实时同步器。[双节点可运行用例](../runtime/source_omnichain_stream_test.go)
 
 例如，下面的函数可以观察交接期间各条链的事件和发生回滚的检查点。
 
@@ -859,7 +859,7 @@ var DurationCodec = orm.ColumnCodec[Duration]{
 
 ## 用 WebSocket 通知追块
 
-在 `config.Chain` 中设置 `WS`，单链和独立多链运行器会在收到 `newHeads` 通知时立即查询 RPC，然后从持久化进度补齐所有新区块。
+在单库 Go 索引器的 `config.Chain` 中设置 `WS`，收到 `newHeads` 通知后，运行器会查询 RPC，从持久化进度补齐新区块。Isolated 各链独立轮询。默认多链和 Omnichain 共享一个轮询器，任一参与链的通知均可唤醒它，定时检查采用参与链中最短的轮询间隔。[多链调度实现](../runtime/ordered_indexer.go)
 
 ```go
 chain := config.Chain{
@@ -872,6 +872,12 @@ chain := config.Chain{
 ```
 
 `PollingIntervalMS` 控制定时检查的间隔。订阅断线或网关拒绝订阅时，定时检查仍会追块。使用普通 HTTP 轮询的项目可以省略 `WS`。同一项目只更换通知地址时会沿用已有索引区间。[通知、断线与重连实测](../parity/runs/native-head-notifications/RESULT.md)
+
+使用独立业务库和同步库时，默认多链和 Isolated 由 `historical.RuntimeLiveOptions.PollingInterval` 控制常规追块，零值为一秒，所有参与链共用这个设置。例如下面的配置让运行器每 250 毫秒检查链头。双库的内置循环尚未读取来源链的 `ws` 和 `pollingInterval`。临时 RPC 错误的重试间隔由 `RetryInterval` 单独控制。[双库追块循环](../historical/live_runtime_continuous.go)
+
+```go
+options.Live = &historical.RuntimeLiveOptions{PollingInterval: 250 * time.Millisecond}
+```
 
 ## 从同一个 Go 项目索引多条链
 
