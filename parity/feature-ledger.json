@@ -462,9 +462,10 @@
         "parity/runs/native-isolated-mixed-sources/RESULT.md",
         "parity/runs/native-mixed-source-reorg/RESULT.md",
         "parity/runs/native-isolated-finalized/RESULT.md",
-        "parity/runs/native-isolated-setup/RESULT.md"
+        "parity/runs/native-isolated-setup/RESULT.md",
+        "parity/runs/native-isolated-mixed-engine/RESULT.md"
       ],
-      "remaining": "Mixed-source engine recovery for the native atomic Store is covered by native-mixed-source-reorg. The separate business and sync stores follow native-isolated-live, which still needs mixed-source engine-interruption and prolonged outage coverage.",
+      "remaining": "The separate-store Isolated runner preserves the healthy chain through an engine exit during a replacement factory-child CALL. Prolonged host outages and other source combinations remain open.",
       "native_test_files": [
         "runtime/isolated_indexer_test.go",
         "runtime/ordered_indexer_test.go"
@@ -3281,9 +3282,10 @@
         "parity/runs/native-mixed-source-reorg/RESULT.md",
         "parity/runs/native-mixed-engine-recovery/RESULT.md",
         "parity/runs/native-dual-mixed-engine/RESULT.md",
-        "parity/runs/native-isolated-mixed-engine/RESULT.md"
+        "parity/runs/native-isolated-mixed-engine/RESULT.md",
+        "parity/runs/native-omnichain-mixed-engine/RESULT.md"
       ],
-      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default and Isolated independent-store runners also cover engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules including the dual-store live Omnichain path remain open."
+      "remaining": "The native atomic-store cases cover a replacement contract CALL in all three modes and a dependent peer log in the two global modes. All three independent-store orderings cover engine loss in a replacement factory-child CALL. Live dual-store Omnichain also covers an interrupted peer CALL. Account callbacks and other mixed-source interruption points remain open."
     },
     {
       "id": "native-isolated-finalized",
@@ -3647,9 +3649,10 @@
         "parity/runs/native-omnichain-handoff/RESULT.md",
         "parity/runs/native-omnichain-single-live/RESULT.md",
         "parity/runs/native-omnichain-live-journal/RESULT.md",
-        "parity/runs/native-omnichain-live-scheduler/RESULT.md"
+        "parity/runs/native-omnichain-live-scheduler/RESULT.md",
+        "parity/runs/native-omnichain-mixed-engine/RESULT.md"
       ],
-      "remaining": "The source stream runs in memory. The dual-store live runner automatically orders and persists multi-chain blocks. Coverage includes shared-row rollback and replay, a peer-only rewind interrupted after business commit, and per-chain log caching. More mixed factory, account and contract CALL source faults and host outages remain to be verified."
+      "remaining": "The source stream runs in memory. The dual-store live runner persists multi-chain blocks in global order. Tests cover a peer-only rewind interrupted after business commit and engine loss during a replacement or peer CALL after factory discovery. Account callbacks mixed with these sources, other interruption points and host outages remain to be verified."
     },
     {
       "id": "native-seeded-multichain",
@@ -3838,7 +3841,8 @@
       "native_test_files": [
         "historical/mixed_engine_recovery_test.go",
         "historical/live_runtime_factory_trace_test.go",
-        "historical/testdata/factory-traces-17c6d5ba.json"
+        "historical/testdata/factory-traces-17c6d5ba.json",
+        "historical/omnichain_mixed_engine_test.go"
       ],
       "upstream_sources": [
         "packages/core/src/runtime/events.ts",
@@ -3847,9 +3851,10 @@
       ],
       "evidence": [
         "parity/runs/native-dual-mixed-engine/RESULT.md",
-        "parity/runs/native-isolated-mixed-engine/RESULT.md"
+        "parity/runs/native-isolated-mixed-engine/RESULT.md",
+        "parity/runs/native-omnichain-mixed-engine/RESULT.md"
       ],
-      "remaining": "Default and Isolated dual-store runtimes cover a two-chain fork during a replacement CALL with factory log callbacks. The Isolated case checks the healthy chain before and after rollback and before resumed callbacks. Other interruption points, engine loss during mixed-source live Omnichain replay and host power loss remain open."
+      "remaining": "All three dual-store orderings cover a two-chain factory fork with engine loss during a replacement CALL. Isolated checks the healthy chain on rollback. Omnichain also stops an engine during a peer CALL and compares the shared callback order, factory births and receipts after two reopens. Host power loss, account callbacks mixed with these sources and other interruption points remain open."
     }
   ]
 }

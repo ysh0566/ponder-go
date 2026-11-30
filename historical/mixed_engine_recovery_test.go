@@ -123,21 +123,21 @@ func checkMixedChainRows(ctx context.Context, reader store.QueryReader, head sto
 }
 
 func TestDualStoreMixedSourceEngineRecovery(t *testing.T) {
-	runMixedEngineTargets(t, schema.Multichain)
+	runMixedEngineTargets(t, schema.Multichain, 1)
 }
 
 func TestDualStoreIsolatedMixedSourceEngineRecovery(t *testing.T) {
-	runMixedEngineTargets(t, schema.Isolated)
+	runMixedEngineTargets(t, schema.Isolated, 1)
 }
 
-func runMixedEngineTargets(t *testing.T, ordering schema.Ordering) {
+func runMixedEngineTargets(t *testing.T, ordering schema.Ordering, faultChain uint64) {
 	t.Helper()
 	for _, engine := range []string{"pglite/business", "pglite/sync", "postgres"} {
-		t.Run(engine, func(t *testing.T) { testDualStoreMixedSourceEngineRecovery(t, engine, ordering) })
+		t.Run(engine, func(t *testing.T) { testDualStoreMixedSourceEngineRecovery(t, engine, ordering, faultChain) })
 	}
 }
 
-func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, ordering schema.Ordering) {
+func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, ordering schema.Ordering, faultChain uint64) {
 	continuousRoot(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
@@ -149,9 +149,16 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 	}
 	g := factoryTraceGoldens(t)
 	node, fork := factoryTraceRPC(t, 3, g)
+	if ordering == schema.Omnichain {
+		// The time of chain 1's fourth block lets both third blocks commit.
+		node.mu.Lock()
+		node.latest[1] = 4
+		node.mu.Unlock()
+	}
 	original, _ := mixedEngineExpected(t, g, map[uint64]string{1: "old", 2: "old"})
 	expected, rows := mixedEngineExpected(t, g, map[uint64]string{1: "fresh", 2: "old"})
 	var kill func() error
+	forked, reorgs := false, 0
 	var killed bool
 	var interrupted error
 	var failedAt mixedEngineCall
@@ -174,6 +181,11 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 			if err != nil {
 				return err
 			}
+			if ordering == schema.Omnichain {
+				if err := recordMixedOrder(ctx, a, call); err != nil {
+					return err
+				}
+			}
 			if name == "Factory:Created" {
 				child := a.Event.Get("args").(map[string]any)["child"]
 				_, err = a.Context.DB.InsertOne(ctx, "account", factoryTraceAccount(ordering, chain, fmt.Sprintf("%d:Factory:Created:%v", chain, child), cp.BlockNumber), store.Conflict{})
@@ -182,14 +194,14 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 			if err = onTrace(name)(ctx, a); err != nil {
 				return err
 			}
-			if chain != 1 || cp.BlockNumber != 3 || name != "Worker.mix()" || !slices.Contains(expected[1], call) {
+			if reorgs == 0 || chain != faultChain || cp.BlockNumber != 3 || name != "Worker.mix()" || !slices.Contains(expected[chain], call) {
 				return nil
 			}
 			// The transaction must have reached the SQL engine before the process exits.
 			key := fmt.Sprintf("%d:%s:%s", chain, name, id)
 			result, err := a.Context.DB.SQL(ctx, "SELECT balance::text AS balance FROM account WHERE id = $1", key)
 			if err != nil || len(result.Rows) != 1 || result.Rows[0]["balance"] != "3" {
-				return fmt.Errorf("pending replacement CALL write %v: %v", result.Rows, err)
+				return fmt.Errorf("pending replayed CALL write %v: %v", result.Rows, err)
 			}
 			injecting := !killed
 			if injecting {
@@ -220,6 +232,11 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 			{Name: "balance", Type: "bigint", NotNull: true},
 		}}
 	}
+	if ordering == schema.Omnichain {
+		storage.Schema.Tables = append(storage.Schema.Tables, schema.Table{Name: "transcript", Columns: []schema.Column{
+			{Name: "id", Type: "text", Primary: true}, {Name: "value", Type: "text", NotNull: true},
+		}})
+	}
 	if pg != nil {
 		kill = func() error { pg.Kill(t); return nil }
 	} else {
@@ -236,7 +253,6 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 		open = OpenRuntimePostgres
 	}
 	var r *RuntimeRunner
-	forked, reorgs := false, 0
 	var peerAtPause, peerSafe store.ManagedLiveHead
 	var peerCalls []mixedEngineCall
 	opts.Live.OnProgress = func(ctx context.Context, e RuntimeLiveProgress) error {
@@ -257,6 +273,22 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 				}
 			} else if c.Cursors[2] != peerAtPause || c.SafeHeads[2] != peerSafe || !slices.Equal(calls[2], peerCalls) {
 				return fmt.Errorf("chain 1 rollback changed chain 2 cursor, safe head or callbacks")
+			}
+		}
+		if ordering == schema.Omnichain && (e.Type == "paused" || e.Type == "reorg") {
+			c, err := r.Control(ctx)
+			if err != nil {
+				return err
+			}
+			if e.Type == "paused" {
+				peerAtPause = c.Cursors[2]
+				return checkMixedOrder(ctx, r, c.OrderedCheckpoint, original)
+			}
+			if c.Cursors[2].Checkpoint >= peerAtPause.Checkpoint || c.ReplayTargets[2] != peerAtPause.Checkpoint || c.Serving {
+				return fmt.Errorf("peer was not rewound to replay its committed suffix: %v", c)
+			}
+			if err := checkMixedOrder(ctx, r, c.OrderedCheckpoint, expected); err != nil {
+				return err
 			}
 		}
 		if e.Type == "reorg" {
@@ -339,6 +371,14 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 				t.Fatalf("healthy chain before resumed callbacks: %v", err)
 			}
 		}
+		if ordering == schema.Omnichain {
+			if err := checkMixedOrder(ctx, resumed, c.OrderedCheckpoint, expected); err != nil {
+				t.Fatalf("reopen %d before replay: %v", attempt, err)
+			}
+			if attempt == 1 {
+				finalizeMixedEnds(node)
+			}
+		}
 		calls = map[uint64][]mixedEngineCall{}
 		out, err := resumed.Run(ctx)
 		if err != nil || !out.Completed || !out.Recovered || !out.Ready {
@@ -355,12 +395,20 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 				t.Fatalf("reopen %d chain %d callback transcript got %v, want %v", attempt, chain, calls[chain], want)
 			}
 		}
-		if attempt == 1 && !slices.Contains(calls[1], failedAt) {
-			t.Fatal("interrupted replacement CALL was never replayed")
+		if attempt == 1 && !slices.Contains(calls[faultChain], failedAt) {
+			t.Fatal("interrupted CALL was never replayed")
 		}
 		final, err := resumed.Control(ctx)
 		if err != nil || !final.Serving || len(final.ReplayTargets) != 0 || len(final.Cursors) != 2 {
 			t.Fatalf("reopen %d control %+v err=%v", attempt, final, err)
+		}
+		if ordering == schema.Omnichain {
+			if final.OrderedCheckpoint == "" || final.OrderedCheckpoint != final.OrderedSafeCheckpoint {
+				t.Fatalf("incomplete global finality: %v", final)
+			}
+			if err := checkMixedOrder(ctx, resumed, final.OrderedCheckpoint, expected); err != nil {
+				t.Fatal(err)
+			}
 		}
 		for chain, head := range final.Cursors {
 			if ordering == schema.Isolated {
@@ -381,5 +429,8 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, orderin
 			t.Fatal(err)
 		}
 		factoryBusinessRows(t, f, rows)
+		if ordering == schema.Omnichain {
+			checkMixedFactoryCache(t, f, g)
+		}
 	}
 }
