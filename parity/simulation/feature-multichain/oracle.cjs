@@ -1,5 +1,6 @@
 // Execute the pinned application's handler and compare all of its account rows.
 const fs = require("node:fs");
+const { createHash } = require("node:crypto");
 const path = require("node:path");
 const zlib = require("node:zlib");
 const vm = require("node:vm");
@@ -96,16 +97,46 @@ async function main() {
       Number(a.log.blockNumber) - Number(b.log.blockNumber) ||
       Number(a.log.transactionIndex) - Number(b.log.transactionIndex) ||
       Number(a.log.logIndex) - Number(b.log.logIndex));
-    for (const { log } of events) {
+    // The live scenario holds Optimism at this timestamp while the peers advance.
+    const lagTime = 1748025467;
+    const live = { laggedDeposits: events.filter(({ time, chain }) =>
+      time < lagTime || (time === lagTime && chain <= config.chains.optimism.id)).length };
+    const rate = pick([0, 0.02, 0.05], "rpc-error-rate");
+    assert.equal(rate, 0.02);
+    live.initialHeaderFailures = {};
+    for (const [name, { blocks }] of Object.entries(archive)) {
+      const failures = live.initialHeaderFailures[name] = {};
+      for (const header of blocks) {
+        const id = JSON.stringify({ method: "eth_getBlockByNumber", params: [header.number, true] });
+        let nonce = 0;
+        while (seedrandom(seed + id + nonce)() < rate) nonce++;
+        if (nonce > 0) failures[header.number] = nonce;
+      }
+    }
+    const ordered = createHash("sha256");
+    for (const [index, { chain, log }] of events.entries()) {
       const event = decodeEventLog({ abi: weth9Abi, topics: log.topics, data: log.data, strict: true });
       assert.equal(event.eventName, "Deposit");
+      if (chain === config.chains.optimism.id && Number(log.blockNumber) === 136213357 && Number(log.logIndex) === 116) {
+        const { rows } = await pg.query('SELECT address,balance FROM pg_temp.account ORDER BY address COLLATE "C"');
+        const balances = createHash("sha256");
+        for (const { address, balance } of rows) balances.update(address + ":" + balance + "\n");
+        const recipient = event.args.dst.toLowerCase();
+        const balance = rows.find((row) => row.address === recipient).balance;
+        live.beforeFailure = { deposits: index, rows: rows.length, balancesSha256: balances.digest("hex"), recipient, balance };
+      }
+      ordered.update(chain + ":" + log.blockHash + ":" + log.logIndex + "\n");
       await handler({ event, context: { db } });
     }
     const { rows } = await pg.query("SELECT address,balance FROM pg_temp.account ORDER BY address COLLATE \"C\"");
+    assert.ok(live.beforeFailure, "expected the interrupted Optimism deposit in the archive");
+    live.orderSha256 = ordered.digest("hex");
     if (process.argv.includes("--write")) {
+      fs.writeFileSync(path.join(__dirname, "live-restart.json"), JSON.stringify(live, null, 2) + "\n");
       fs.writeFileSync(path.join(__dirname, "accounts.json"), JSON.stringify(rows, null, 2) + "\n");
     } else {
       assert.deepEqual(rows, read("accounts.json"));
+      assert.deepEqual(live, read("live-restart.json"));
     }
     console.log(ordering, "account rows", rows.length);
   } finally {

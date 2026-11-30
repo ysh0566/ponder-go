@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,6 +88,27 @@ func (a simulationArchive) transport(chainID uint64, address string, selectors .
 			}
 		}
 		return nil, fmt.Errorf("request outside captured range and filter: chain %d %s %v", chainID, method, params)
+	}
+}
+
+func withSimulationHeaderFailures(transport rpc.TransportFunc, remaining map[string]int) rpc.TransportFunc {
+	var mu sync.Mutex
+	return func(ctx context.Context, method string, params any) (json.RawMessage, error) {
+		if args, ok := params.([]any); method == "eth_getBlockByNumber" && ok && len(args) == 2 && args[1] == true {
+			height, _ := args[0].(string)
+			mu.Lock()
+			count := remaining[height]
+			if count == 1 {
+				delete(remaining, height)
+			} else if count > 1 {
+				remaining[height] = count - 1
+			}
+			mu.Unlock()
+			if count > 0 {
+				return nil, fmt.Errorf("simulated archive read failure at %s", height)
+			}
+		}
+		return transport(ctx, method, params)
 	}
 }
 

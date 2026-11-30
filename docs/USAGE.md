@@ -1518,6 +1518,14 @@ go test -tags simulation -count=1 -timeout=1h -v -run '^TestSimulationFeatureMul
 
 测试在 PostgreSQL 和 PGlite 上分别创建业务表，检查三条链交付的事件数、全局顺序和全部地址的余额。参考表由固定上游版本的 WETH 回调生成。种子、归档来源、复算参考表和更新历史数据的命令见[验收记录](../parity/runs/native-seeded-multichain/RESULT.md)。
 
+要检查三链实时追块期间中断后的结果，执行以下命令。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=1h -v -run '^TestSimulationFeatureMultichainLiveRestart$' ./runtime
+```
+
+测试先让 Ethereum 和 Base 的链头前进，核对 Optimism 落后时可提交的 1,913 笔存款。随后三条链都追上来，在 Optimism 的一个回调内触发 SQL 错误。重启后，测试先核对当时已提交的 79 个账户余额，再验证索引器从失败的存款恢复、接着处理相同时间戳的 Base 存款。最终检查覆盖全部 11,756 笔存款的跨链顺序和 332 个地址的余额。[故障设置与上游对照](../parity/runs/native-weth-live-restart/RESULT.md)
+
 ## 复现 ERC-20 历史对账
 
 `reference-erc20` 模拟应用索引 Adventure Gold 在 Ethereum 主网第 13,145,000 至 13,147,000 块的转账和授权事件。运行前配置测试专用的 `PONDER_TEST_POSTGRES` 和 PGlite。Go 回放读取随仓库提供的区块和日志。
