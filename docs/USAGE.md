@@ -992,6 +992,8 @@ base, err := config.BuildSourceConfig(sourceConfig, options)
 
 双库实时索引器可以把账户来源的地址设为工厂发现的子地址，再注册 `Wallet:transaction:to`，同时监听工厂日志和子合约 CALL。数据库在重放这笔账户交易的写入期间退出后，使用原业务库、同步库和相同的来源配置重新打开运行器。第一次重新打开时，未提交的交易行应当不存在。运行器会重新交付该回调。Isolated 保留健康链已确认的进度，Omnichain 会按全局顺序重放受分叉影响的另一条链。这里的账户回调监听转入该地址的交易，包括金额为零的交易。[来源声明与回调](../historical/mixed_engine_recovery_test.go) · [三种排序的故障恢复实测](../parity/runs/native-mixed-account-engine/RESULT.md)
 
+要按原生币的流入和流出记账，可在这个账户来源上注册 `Wallet:transfer:to` 和 `Wallet:transfer:from`，将回调的 `transfer.value` 按 wei 加到或减去该子地址的累计净额。内部调用也可能产生转账。同一地址转给自己时会触发两个方向的回调。以逐笔记录记账时，键中需要包含回调方向和事件检查点。业务写入应在回调事务内完成。分叉重放期间数据库退出后，沿用原业务库、同步库和 `BuildID`，使用新的 `OpenID` 重新打开运行器，再调用 `Run`。[双链转账、余额和重启验证](../parity/runs/native-factory-transfer-engine/RESULT.md)
+
 ### 用 CLI 启动独立存储的多链索引器
 
 仓库中的 Go 示例监听两条链。每条链从区块 1 开始，每个区块向业务表 `indexed_block` 插入一行。同步缓存使用单独的存储。回调和 HTTP 服务在同一个 Go 进程中运行。[示例代码](../examples/managed-multichain/main.go) · [链配置](../examples/managed-multichain/ponder.json)

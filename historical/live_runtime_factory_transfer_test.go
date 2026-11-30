@@ -335,8 +335,12 @@ func factoryTransferOracleHandler(g factoryTransferGolden) func(string) indexing
 	return factoryTransferOracleHandlerReceipt(g, true)
 }
 func factoryTransferOracleHandlerReceipt(g factoryTransferGolden, receipts bool) func(string) indexing.Handler {
+	return factoryTransferOracleWithWriter(g, func(name string) indexing.Handler { return factoryTransferHandler(name, receipts) })
+}
+
+func factoryTransferOracleWithWriter(g factoryTransferGolden, writer func(string) indexing.Handler) func(string) indexing.Handler {
 	return func(name string) indexing.Handler {
-		write := factoryTransferHandler(name, receipts)
+		write := writer(name)
 		return func(ctx context.Context, a *indexing.HandlerArgs) error {
 			hash, err := factoryTransferProperty(a, "transaction", "hash")
 			if err != nil {

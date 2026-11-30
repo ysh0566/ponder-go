@@ -39,7 +39,7 @@ func recordMixedOrder(ctx context.Context, a *indexing.HandlerArgs, call mixedEn
 // global cursor. Per-chain transcripts alone cannot detect a misordered replay.
 func checkMixedOrder(ctx context.Context, r *RuntimeRunner, through string, branches map[uint64][]mixedEngineCall) error {
 	all := slices.Concat(branches[1], branches[2])
-	slices.SortFunc(all, func(a, b mixedEngineCall) int { return cmp.Compare(a.checkpoint, b.checkpoint) })
+	slices.SortStableFunc(all, func(a, b mixedEngineCall) int { return cmp.Compare(a.checkpoint, b.checkpoint) })
 	var want []string
 	for _, c := range all {
 		if c.checkpoint <= through {
@@ -91,7 +91,7 @@ func checkMixedFactoryCache(t *testing.T, f finiteFixture, g factoryTraceGolden,
 			}
 		}
 		// A receipt may be fetched for other events in the same block. Every
-		// stored receipt must be canonical, and every matched CALL or account transaction needs its receipt.
+		// stored receipt must be canonical, and every matched CALL, transaction or transfer needs its receipt.
 		needed := map[string]bool{}
 		for id, events := range expected {
 			for _, event := range events {
