@@ -1561,6 +1561,8 @@ psql "$MANAGER_URL" -X -v ON_ERROR_STOP=1 -f docs/examples/postgres-managed-writ
 
 使用 `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGlite` 的默认多链持续索引器发生中断时，保留原业务库、同步库和 `BuildID`。PostgreSQL 恢复原数据库实例后使用原命名空间，PGlite 重新打开原来的两个目录。为新运行实例设置新的 `OpenID`，调用 `Run`，并用 `Ready` 检查是否已完成重放。业务库已经提交重组回滚、而同步库尚未确认时，运行器会核对并完成这次操作。[恢复测试](../parity/runs/native-coordinated-engine-recovery/RESULT.md)
 
+双库 Omnichain 实时追块时，如果数据库在分叉重放期间退出，先关闭出错的运行器。恢复 PostgreSQL 实例或两个 PGlite 目录后，保留原来的业务库、同步库、命名空间和 `BuildID`，用新的 `OpenID` 打开运行器并调用 `Run`。运行器会从已保存的检查点按全局顺序重放受影响的回调，包括另一条链上已执行过的 CALL。工厂在新分支发现的子合约及其交易回执也会随同步缓存恢复。在 `ready, err := runner.Ready(ctx)` 返回 `true, nil` 后对外提供查询。[两条链的中断与重启实测](../parity/runs/native-omnichain-mixed-engine/RESULT.md)
+
 双库 Omnichain 完成已确认区块的回填后，运行器会在业务库的同一笔事务里建立查询索引并记录就绪状态。如果业务库在提交前停止，两条链已提交的数据和检查点仍然保留。若仅 PGlite 同步库停止，业务库可能已经提交就绪记录，但运行器的 `Ready()` 会返回 `false`。恢复两个存储后，保留原部署配置并使用新的 `OpenID` 重开。等新运行器的 `Ready()` 返回 `true` 后再对外报告就绪。[就绪事务中断实测](../parity/runs/native-omnichain-activation-engine/RESULT.md)
 
 仅监听日志时，最后一条日志和扫描终点可能相隔很多块。就绪事务会把扫描过的区块头分页、扫描终点和就绪记录一起写入业务库。业务库在写入第一页后或在提交前停止时，重启会从已提交的事件检查点复核剩余区间，再发布就绪状态。应用应使用运行器的 `Ready()` 判断能否提供服务。若仅 PGlite 同步库停止，即使业务库已经保存完整分页，也需恢复两个库才能就绪。[两条链的分页恢复实测](../parity/runs/native-omnichain-scan-activation/RESULT.md)
