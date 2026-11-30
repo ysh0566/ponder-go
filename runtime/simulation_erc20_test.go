@@ -182,6 +182,8 @@ func compareSimulationRows(t *testing.T, table string, got, want []map[string]an
 			return fmt.Sprint(row["address"])
 		case "allowance":
 			return fmt.Sprint(row["owner"], "/", row["spender"])
+		case "state":
+			return fmt.Sprint(row["chain_id"])
 		case "pool":
 			return fmt.Sprint(row["pool_id"], "/", row["chain_id"])
 		default:

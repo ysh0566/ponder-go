@@ -1578,3 +1578,13 @@ go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationUnis
 ```
 
 测试在两个数据库上分别核对 `pool` 的 3 行和 `swap` 的 1,016 行，覆盖池子与链的复合主键、兑换事件 ID、带符号的代币数量、价格和流动性。参考表由固定版上游应用写入独立 PostgreSQL 数据库生成。[区块范围、数据来源和复算命令](../parity/runs/native-uniswap-v4-history/RESULT.md)
+
+## 复现 assessment 历史对账
+
+`assessment` 在 Ethereum、Optimism 和 Base 各回放 251 个连续区块。日志回调记下本链最后一条 WETH 转账的位置，`transfer()` 调用回调再读取这一行，核对它所属的区块和交易。设置测试专用的 `PONDER_TEST_POSTGRES` 并安装 PGlite 驱动后，在仓库根目录运行以下命令。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationAssessment$' ./runtime
+```
+
+Go 测试离线读取随仓库提供的日志和调用记录，在两个数据库上分别核对三行状态的全部字段，以及每条链回调的数量和顺序。相同交易中的不同调用按调用路径区分。[区块范围与参考结果](../parity/runs/native-assessment-history/RESULT.md)
