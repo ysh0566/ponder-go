@@ -240,8 +240,14 @@ func managedStableValue(v reflect.Value, active map[uintptr]bool) (any, error) {
 		}
 		return managedStableValue(v.Elem(), active)
 	}
-	if v.CanInterface() && filter.IsUndefined(v.Interface()) {
-		return []any{"undefined"}, nil
+	if v.CanInterface() {
+		value := v.Interface()
+		if filter.IsUndefined(value) {
+			return []any{"undefined"}, nil
+		}
+		if id, ok := config.SourceFunctionReferenceID(value); ok {
+			return []any{"source-function", strconv.FormatInt(id, 10)}, nil
+		}
 	}
 	switch v.Kind() {
 	case reflect.Bool:

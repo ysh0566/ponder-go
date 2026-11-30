@@ -3761,11 +3761,16 @@
       "status": "verified_subset",
       "implementation_files": [
         "parity/simulation/assessment/config.json",
+        "parity/simulation/assessment/app.go",
+        "config/source_values.go",
+        "historical/managed.go",
         "parity/simulation/assessment/capture.py",
         "parity/simulation/assessment/oracle.test.mjs",
         "parity/simulation/reference-database.mjs"
       ],
       "native_test_files": [
+        "historical/managed_plan_test.go",
+        "historical/simulation_assessment_rpc_test.go",
         "runtime/simulation_assessment_test.go",
         "runtime/simulation_erc20_test.go"
       ],
@@ -3777,9 +3782,10 @@
         "packages/core/src/rpc/actions.ts"
       ],
       "evidence": [
-        "parity/runs/native-assessment-history/RESULT.md"
+        "parity/runs/native-assessment-history/RESULT.md",
+        "parity/runs/native-assessment-rpc/RESULT.md"
       ],
-      "remaining": "The fixed historical comparison begins at normalized event input. Complete RPC acquisition, randomized failures, restart, live forks and cross-chain scheduling for this application remain open."
+      "remaining": "Each chain’s first block has an HTTP RPC-to-table comparison. Complete RPC acquisition over the three 251-block ranges, live forks, randomized failures and restart schedules for this application remain open."
     },
     {
       "id": "native-uniswap-v3-flash-history",

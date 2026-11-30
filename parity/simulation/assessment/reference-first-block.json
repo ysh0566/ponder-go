@@ -1,0 +1,132 @@
+{
+  "streams": {
+    "base": {
+      "logs": 114,
+      "calls": 90,
+      "sha256": "54fcaa805ae7394a01486af5a2e3958087f56a904c132ec701523ba92c9c9a58"
+    },
+    "mainnet": {
+      "logs": 29,
+      "calls": 27,
+      "sha256": "00c2724024cda9e2d50ad8cd93e7e286edd1a5a006ab309d98f2995574129ec7"
+    },
+    "optimism": {
+      "logs": 3,
+      "calls": 3,
+      "sha256": "8b0afcf9da1ec5780aa69c4a49200c3d59ae40382e4c03d6879a1f6bdeefe151"
+    }
+  },
+  "rows": [
+    {
+      "chain_id": 1,
+      "block_number": "22547400",
+      "block_hash": "0xf54d1fdaed2e893ff828cdb9af6c40fbfa372b244a610bc6c9d8af668fdffab3",
+      "log_index": 254,
+      "transaction_hash": "0x7680d9145c9750feba9f939b816b6176832c953d80c83b7dc4761c2bb0ab6d09",
+      "transaction_index": 154
+    },
+    {
+      "chain_id": 10,
+      "block_number": "136213300",
+      "block_hash": "0xaaee8d329683995962e6054318ccae4c7d0444044db839b0650ea1d5eff3e64f",
+      "log_index": 41,
+      "transaction_hash": "0x5d713f09e077b6c1a33ad7f312a01998fc7bdb3ad19b8c91df5722e820e2ba60",
+      "transaction_index": 10
+    },
+    {
+      "chain_id": 8453,
+      "block_number": "30618000",
+      "block_hash": "0x567df646f67f27c38567e93a7fb231b3873a507d9e26bdc4a74e3aa47b2569c7",
+      "log_index": 826,
+      "transaction_hash": "0xb53f771df222a8e648879a178d71937a11423dbec930ae6d1ac7b621948a87a3",
+      "transaction_index": 232
+    }
+  ],
+  "project": {
+    "ordering": "multichain",
+    "chains": {
+      "mainnet": {
+        "id": 1,
+        "rpc": "http://assessment.invalid/mainnet",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      },
+      "optimism": {
+        "id": 10,
+        "rpc": "http://assessment.invalid/optimism",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      },
+      "base": {
+        "id": 8453,
+        "rpc": "http://assessment.invalid/base",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      }
+    },
+    "contracts": {
+      "weth9": {
+        "chain": {
+          "mainnet": {
+            "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+            "startBlock": 22547400,
+            "endBlock": 22547400
+          },
+          "optimism": {
+            "address": "0x4200000000000000000000000000000000000006",
+            "startBlock": 136213300,
+            "endBlock": 136213300
+          },
+          "base": {
+            "address": "0x4200000000000000000000000000000000000006",
+            "startBlock": 30618000,
+            "endBlock": 30618000
+          }
+        },
+        "abi": [
+          {
+            "type": "event",
+            "name": "Transfer",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "from",
+                "indexed": true
+              },
+              {
+                "type": "address",
+                "name": "to",
+                "indexed": true
+              },
+              {
+                "type": "uint256",
+                "name": "value"
+              }
+            ]
+          },
+          {
+            "type": "function",
+            "name": "transfer",
+            "stateMutability": "nonpayable",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "to"
+              },
+              {
+                "type": "uint256",
+                "name": "amount"
+              }
+            ],
+            "outputs": [
+              {
+                "type": "bool"
+              }
+            ]
+          }
+        ],
+        "includeCallTraces": true
+      }
+    }
+  }
+}

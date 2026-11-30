@@ -37,7 +37,7 @@ function blockEvents(row, chain, callbacks) {
   return events;
 }
 
-test("assessment compares each chain's callback stream and final state", async () => {
+test.each(["reference.json", "reference-first-block.json"])("assessment callback streams and state %s", async fileName => {
   const options = ["multichain", "omnichain", "experimental_isolated"];
   process.env.ORDERING = options[Math.floor(options.length * seedrandom(seed + "ordering")())];
   const { default: app } = await import("@app/ponder.config.ts");
@@ -69,7 +69,8 @@ test("assessment compares each chain's callback stream and final state", async (
       await handlers.get("weth9:setup")({ context });
       const digest = createHash("sha256");
       let logs = 0, calls = 0, previous = "";
-      for (const [i, row] of blocks.entries()) {
+      const selected = fileName === "reference-first-block.json" ? blocks.slice(0, 1) : blocks;
+      for (const [i, row] of selected.entries()) {
         assert.equal(row.header.number, spec.startBlock + i);
         if (i > 0) assert.equal(row.header.parentHash, blocks[i - 1].header.hash);
         for (const { event, eventCallback } of blockEvents(row, chain, callbacks)) {
@@ -86,7 +87,17 @@ test("assessment compares each chain's callback stream and final state", async (
     }
   }, async client => (await client.query("SELECT * FROM public.state ORDER BY chain_id")).rows);
   const result = { streams, rows };
-  const file = path.join(here, "reference.json");
+  if (fileName === "reference-first-block.json") {
+    // Keep the seed's chain, contract and ABI declaration order in the RPC replay.
+    const project = structuredClone(cfg);
+    for (const [name, chain] of Object.entries(project.chains)) {
+      Object.assign(chain, { rpc: "http://assessment.invalid/" + name, reorgWindow: 0, cacheRpcRequests: false });
+      const range = project.contracts.weth9.chain[name];
+      range.endBlock = range.startBlock;
+    }
+    result.project = project;
+  }
+  const file = path.join(here, fileName);
   if (process.env.PONDER_WRITE_REFERENCE === "1") fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
   else assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));
 });
