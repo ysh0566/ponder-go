@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
 )
@@ -52,7 +53,8 @@ func TestRuntimeOmnichainFinalizedTailRecovery(t *testing.T) {
 				calls, receipts = nil, nil
 				o.OpenID = fmt.Sprintf("open-%d", pass)
 				r := runtimeOpen(t, backend, o)
-				out, err := r.Run(t.Context())
+				registry := metrics.New()
+				out, err := r.Run(metrics.WithHistorical(t.Context(), registry))
 				if pass == 0 {
 					if err == nil || !strings.Contains(err.Error(), interrupted.Error()) || out.Ready || out.Completed || len(calls) <= firstTail {
 						t.Fatalf("failed tail: result=%+v calls=%v err=%v", out, calls, err)
@@ -65,6 +67,20 @@ func TestRuntimeOmnichainFinalizedTailRecovery(t *testing.T) {
 				}
 				if pass == 2 && len(receipts) != 0 {
 					t.Fatal("completed tail committed twice", receipts)
+				}
+				// Global history starts at 100 and opening finality ends at 130.
+				// Recovery uses each chain's own committed prefix (115 and 130).
+				switch pass {
+				case 0:
+					assertHistoricalCoverage(t, registry, "one", "indexing_seconds", 30, 0, 30)
+					assertHistoricalCoverage(t, registry, "two", "indexing_seconds", 30, 0, 30)
+				case 1:
+					assertHistoricalCoverage(t, registry, "one", "indexing_seconds", 30, 15, 15)
+					assertHistoricalCoverage(t, registry, "two", "indexing_seconds", 30, 30, 0)
+				case 2:
+					for _, name := range []string{"one", "two"} {
+						assertHistoricalCoverage(t, registry, name, "indexing_seconds", 30, 30, 0)
+					}
 				}
 				control, err := r.Control(t.Context())
 				if err != nil {

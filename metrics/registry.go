@@ -38,6 +38,8 @@ type Registry struct {
 	historyTotal, historyCached         *prometheus.GaugeVec
 	historyDone                         *prometheus.GaugeVec
 	historyStart, historyEnd            *prometheus.GaugeVec
+	chainSecondsTotal, chainSecondsDone *prometheus.GaugeVec
+	chainSecondsCached                  *prometheus.GaugeVec
 	extract, transform, groupDuration   *prometheus.GaugeVec
 	completed                           *prometheus.GaugeVec
 	cache, queries                      *prometheus.CounterVec
@@ -94,13 +96,16 @@ func New() *Registry {
 	r.requestSize = histogram("ponder_http_server_request_size_bytes", "Size of HTTP requests received by the server", sizes)
 	r.responseSize = histogram("ponder_http_server_response_size_bytes", "Size of HTTP responses served by the server", sizes)
 	r.duration = histogram("ponder_http_server_request_duration_ms", "Duration of HTTP responses served by the server", networkDurationBuckets)
+	r.chainSecondsTotal = chainGauge("ponder_historical_total_indexing_seconds", "Total number of seconds that are required")
+	r.chainSecondsCached = chainGauge("ponder_historical_cached_indexing_seconds", "Number of seconds that have been cached")
+	r.chainSecondsDone = chainGauge("ponder_historical_completed_indexing_seconds", "Number of seconds that have been completed")
 	r.rpcActionDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "ponder_indexing_rpc_action_duration", Help: "Duration of RPC actions", Buckets: indexingDurationBuckets}, []string{"action"})
 	r.indexingRequests = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "ponder_indexing_rpc_requests_total", Help: "Number of RPC requests"}, []string{"chain", "method", "type"})
 	r.handlerDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "ponder_indexing_function_duration", Help: "Duration of indexing function execution",
 		Buckets: indexingDurationBuckets,
 	}, []string{"chain", "event"})
-	r.reg.MustRegister(r.cacheDuration, r.rawSQLDuration, r.dbDuration, r.dbErrors, r.postgresQueries, r.syncBlock, r.syncTimestamp, r.indexTime, r.syncRealtime, r.syncComplete, &r.info, r.handlerDuration, r.blockArrival, r.realtimeLatency, r.reorgs, r.rpcDuration, r.rpcErrors, r.rpcPrefetch, r.rpcActionDuration, r.indexingRequests, r.historyStart, r.historyEnd, r.historyTotal, r.historyCached, r.historyDone, r.groupDuration, r.extract, r.transform, r.completed, r.cache, r.queries, r.active, r.duration, r.requestSize, r.responseSize)
+	r.reg.MustRegister(r.cacheDuration, r.rawSQLDuration, r.dbDuration, r.dbErrors, r.postgresQueries, r.syncBlock, r.syncTimestamp, r.indexTime, r.syncRealtime, r.syncComplete, &r.info, r.handlerDuration, r.blockArrival, r.realtimeLatency, r.reorgs, r.rpcDuration, r.rpcErrors, r.rpcPrefetch, r.rpcActionDuration, r.indexingRequests, r.historyStart, r.historyEnd, r.chainSecondsTotal, r.chainSecondsCached, r.chainSecondsDone, r.historyTotal, r.historyCached, r.historyDone, r.groupDuration, r.extract, r.transform, r.completed, r.cache, r.queries, r.active, r.duration, r.requestSize, r.responseSize)
 	return r
 }
 
@@ -162,6 +167,9 @@ func (r *Registry) ResetIndexing() {
 	r.historyTotal.Reset()
 	r.historyCached.Reset()
 	r.historyDone.Reset()
+	r.chainSecondsTotal.Reset()
+	r.chainSecondsCached.Reset()
+	r.chainSecondsDone.Reset()
 	r.completed.Reset()
 	r.handlerDuration.Reset()
 	r.reorgs.Reset()

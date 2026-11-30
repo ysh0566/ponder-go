@@ -337,6 +337,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 		}
 	}
 	window, isolatedWindows := r.startBackfillWindows(run)
+	hadCursors := len(control.Cursors) > 0
 	control, err = r.bootstrapRuntime(run, epoch, control)
 	if err != nil {
 		return result, err
@@ -412,7 +413,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 	if r.build.Ordering == "omnichain" {
 		owned := epoch
 		epoch = nil
-		return r.runOmnichainFinalized(run, owned, control, proofs, result, window)
+		return r.runOmnichainFinalized(run, owned, control, proofs, result, window, hadCursors)
 	}
 	activated := false
 	boundedDefault := r.options.Live == nil && r.build.Ordering == "multichain"

@@ -152,3 +152,43 @@ func (r *Registry) AddHistoricalBlocks(chain string, count float64) {
 	defer r.mu.Unlock()
 	r.historyDone.WithLabelValues(chain).Add(count)
 }
+
+// HistoricalChainTime measures a backfill in chain timestamp seconds. Its
+// recovery baseline stays fixed for the run, including after a failed group.
+type HistoricalChainTime struct {
+	done                 prometheus.Gauge
+	baseline, end, total uint64
+}
+
+// BeginHistoricalChainTime publishes a chain's required and recovered spans.
+// A range entirely beyond finality has zero duration.
+func (r *Registry) BeginHistoricalChainTime(chain string, start, end, recovered uint64) *HistoricalChainTime {
+	if r == nil {
+		return nil
+	}
+	total := max(start, end) - start
+	baseline := max(start, min(recovered, end))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.chainSecondsTotal.WithLabelValues(chain).Set(float64(total))
+	r.chainSecondsCached.WithLabelValues(chain).Set(float64(baseline - start))
+	done := r.chainSecondsDone.WithLabelValues(chain)
+	done.Set(0)
+	return &HistoricalChainTime{done: done, baseline: baseline, end: end, total: total}
+}
+
+// Commit records the latest historical group. The ordered stream may process
+// a finalized tail beyond the common checkpoint before finishing the backfill.
+func (h *HistoricalChainTime) Commit(timestamp uint64) {
+	if h != nil {
+		elapsed := max(timestamp, h.baseline) - h.baseline
+		h.done.Set(float64(min(elapsed, h.total)))
+	}
+}
+
+// Finish accounts for an empty tail up to the planned historical end.
+func (h *HistoricalChainTime) Finish() {
+	if h != nil {
+		h.Commit(h.end)
+	}
+}
