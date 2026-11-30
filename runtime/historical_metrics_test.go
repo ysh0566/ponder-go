@@ -176,6 +176,9 @@ func TestApplicationHistoricalTimings(t *testing.T) {
 						height = 2 // The equal-timestamp tip sorts after the global watermark.
 					}
 					for _, sample := range []string{
+						fmt.Sprintf("ponder_historical_total_indexing_seconds{chain=%q} 0", chain.Name),
+						fmt.Sprintf("ponder_historical_cached_indexing_seconds{chain=%q} 0", chain.Name),
+						fmt.Sprintf("ponder_historical_completed_indexing_seconds{chain=%q} 0", chain.Name),
 						fmt.Sprintf("ponder_historical_total_blocks{chain=%q} 1", chain.Name),
 						fmt.Sprintf("ponder_historical_cached_blocks{chain=%q} 0", chain.Name),
 						fmt.Sprintf("ponder_historical_completed_blocks{chain=%q} 1", chain.Name),
@@ -266,7 +269,7 @@ func TestApplicationHistoricalTimings(t *testing.T) {
 func TestAtomicHistoricalRetryCoverage(t *testing.T) {
 	registry := metrics.New()
 	ctx := metrics.WithHistorical(t.Context(), registry)
-	attempts := context.WithValue(ctx, atomicBackfillKey{}, map[uint64][]interval.Interval{})
+	attempts := context.WithValue(ctx, atomicBackfillKey{}, atomicBackfill{})
 	engine := &Engine{chain: config.Chain{Name: "chain", ID: 1}}
 	// During the first attempt, heights 3 and 4 commit before the RPC fails.
 	engine.historicalScan(attempts, 1, []interval.Interval{{3, 5}})

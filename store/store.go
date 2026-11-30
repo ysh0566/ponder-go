@@ -677,6 +677,15 @@ func (s *Store) Progress(ctx context.Context) (map[string]string, error) {
 	return s.readProgress(ctx, s.Backend, false)
 }
 
+// ChainProgress returns the latest committed event or block checkpoint for a chain.
+func (s *Store) ChainProgress(ctx context.Context, chain uint64) (string, error) {
+	rows, err := databaseQuery(ctx, s.Backend, "select_checkpoints", "SELECT checkpoint FROM "+s.internal("_ponder_go_progress")+" WHERE chain_id=$1", chain)
+	if err != nil || len(rows.Rows) == 0 {
+		return "", err
+	}
+	return fmt.Sprint(rows.Rows[0]["checkpoint"]), nil
+}
+
 func (s *Store) readProgress(ctx context.Context, q Querier, named bool) (map[string]string, error) {
 	table := s.internal("_ponder_go_progress")
 	sql := "SELECT chain_id::text AS chain,checkpoint FROM " + table

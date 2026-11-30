@@ -26,12 +26,12 @@ func (e *Engine) eventClient(w *store.Writer) *rpc.Client {
 }
 
 type stagedState struct {
-	db                    *store.Lifecycle
-	buildID               string
-	migrated, initialized bool
-	recovery              []store.RecoveryCheckpoint
-	historyEnd            uint64
-	realtime              atomic.Bool
+	db                         *store.Lifecycle
+	buildID                    string
+	migrated, initialized      bool
+	recovery                   []store.RecoveryCheckpoint
+	historyEnd, historyEndTime uint64
+	realtime                   atomic.Bool
 }
 
 // NewStaged uses the source-shaped Lifecycle/Actions path. Sync performs lease
@@ -90,11 +90,11 @@ func (e *Engine) initializeStaged(ctx context.Context, head Block) error {
 		if err != nil {
 			return err
 		}
-		s.historyEnd = n
 		ts, err := Number(final.Timestamp)
 		if err != nil {
 			return err
 		}
+		s.historyEnd, s.historyEndTime = n, ts
 		s.recovery, err = s.db.Migrate(ctx, store.Migration{BuildID: s.buildID, Chains: []store.MigrationChain{{ID: e.chain.ID, Name: e.chain.Name}}, FinalizedBlocks: []store.FinalizedBlock{{Number: n, Timestamp: ts, Hash: final.Hash, ParentHash: final.ParentHash}}})
 		if err != nil {
 			return err

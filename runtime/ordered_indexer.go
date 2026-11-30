@@ -28,6 +28,7 @@ type orderedChain struct {
 	start          uint64
 	endFinalized   bool
 	finalHeight    uint64
+	finalTimestamp uint64
 	scan           *atomicHistoricalScan
 	gaps           []interval.Interval
 	next           Block
@@ -134,7 +135,7 @@ func (r *orderedIndexer) sync(ctx context.Context, samples polledHeads, window *
 		if err != nil {
 			return false, err
 		}
-		chains[i] = orderedChain{engine: e, latest: latest, head: head.BlockNumber, finalHeight: safe.BlockNumber, endFinalized: e.endBlock != nil && safe.BlockNumber >= *e.endBlock}
+		chains[i] = orderedChain{engine: e, latest: latest, head: head.BlockNumber, finalHeight: safe.BlockNumber, finalTimestamp: safe.BlockTimestamp, endFinalized: e.endBlock != nil && safe.BlockNumber >= *e.endBlock}
 		if !chains[i].endFinalized {
 			allFinished = false
 			watermark = min(watermark, checkpoint.MustEncode(head))
@@ -255,6 +256,7 @@ func (r *orderedIndexer) syncMultichain(ctx context.Context, samples polledHeads
 }
 
 func processAvailable(ctx context.Context, samples polledHeads, chains []orderedChain, watermark, finalWatermark string) error {
+	omnichain := len(chains) > 0 && chains[0].engine.Store.Ordering == schema.Omnichain
 	for i := range chains {
 		c := &chains[i]
 		start, err := c.engine.firstSourceBlock()
@@ -271,7 +273,17 @@ func processAvailable(ctx context.Context, samples polledHeads, chains []ordered
 			return err
 		}
 		c.scan = c.engine.historicalScan(ctx, start, c.gaps)
+		if !omnichain {
+			if err := c.scan.planChainTime(ctx, c.engine, c.latest, through); err != nil {
+				return err
+			}
+		}
 		if err = c.advance(ctx); err != nil {
+			return err
+		}
+	}
+	if omnichain {
+		if err := planOmnichainTime(ctx, chains); err != nil {
 			return err
 		}
 	}
@@ -292,6 +304,16 @@ func processAvailable(ctx context.Context, samples polledHeads, chains []ordered
 		}
 		if err := picked.engine.process(blockCtx, picked.next, picked.latest, picked.headerDuration); err != nil {
 			return err
+		}
+		if picked.scan != nil {
+			if !omnichain {
+				picked.scan.commitChainTime(picked.next)
+			} else if picked.key <= finalWatermark {
+				ts, _ := Number(picked.next.Timestamp)
+				for _, c := range chains {
+					c.scan.time.Commit(ts)
+				}
+			}
 		}
 		samples.committed(picked.engine.chain.ID, picked.next)
 		if err := picked.advance(ctx); err != nil {
