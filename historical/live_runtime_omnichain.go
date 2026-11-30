@@ -18,6 +18,10 @@ type pendingOmnichainRange string
 
 func (p pendingOmnichainRange) Error() string { return string(p) }
 
+func (r *RuntimeRunner) finalizedOmnichain() bool {
+	return r.build.Ordering == "omnichain" && r.options.Live == nil
+}
+
 func (r *RuntimeRunner) checkOpeningRange(ctx context.Context, reqs []rpc.Requester) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -118,12 +122,13 @@ func (r *RuntimeRunner) validateOmnichainFinalizedRange(ctx context.Context, req
 		end := r.ends[id]
 		hasSetup := len(r.build.SetupCallbacks[i]) != 0
 		setupHeight := max(r.starts[id], r.lastSetupBlock(i))
-		if r.options.OmnichainFinalizedPrefix && end > final.BlockNumber {
-			if r.starts[id] > final.BlockNumber {
-				return fmt.Errorf("chain %d start block %d exceeds chain finality", id, r.starts[id])
+		if r.options.OmnichainFinalizedPrefix && r.starts[id] > final.BlockNumber {
+			return fmt.Errorf("chain %d start block %d exceeds chain finality", id, r.starts[id])
+		}
+		if end <= final.BlockNumber || (r.options.Live == nil && !r.options.OmnichainFinalizedPrefix) {
+			if err := checkHeight(end, "end", hasSetup && setupHeight == end); err != nil {
+				return fmt.Errorf("chain %d end block %d: %w", id, end, err)
 			}
-		} else if err := checkHeight(end, "end", hasSetup && setupHeight == end); err != nil {
-			return fmt.Errorf("chain %d end block %d: %w", id, end, err)
 		}
 		// A setup-only contract can set its default RPC height past the last event.
 		if hasSetup && (setupHeight != end || end > final.BlockNumber) {

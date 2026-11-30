@@ -249,7 +249,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 	var recoveredStarts map[uint64]string
 	var err error
 	measurements := metrics.Historical(run)
-	if measurements != nil && r.build.Ordering != "omnichain" {
+	if measurements != nil && !r.finalizedOmnichain() {
 		control, recoveredStarts, err = r.domains.RuntimeBackfillControl(run)
 	} else {
 		control, err = r.domains.Control(run)
@@ -347,7 +347,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 	// The finalized Omnichain coordinator owns its historical child map. Its
 	// uncached generator scans the factory interval from the configured start,
 	// even when the business events resume at a later crash checkpoint.
-	if r.build.Ordering != "omnichain" {
+	if !r.finalizedOmnichain() {
 		if err = makeSources(); err != nil {
 			return result, err
 		}
@@ -407,7 +407,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 		if e = lineage.finish(); e != nil {
 			return result, e
 		}
-		if r.build.Ordering != "omnichain" && measurements != nil {
+		if !r.finalizedOmnichain() && measurements != nil {
 			start, end := r.starts[id], min(control.HistoryCuts[id], r.ends[id])
 			total, reused := float64(0), float64(0)
 			if start <= end {
@@ -436,7 +436,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 		}
 	}
 	r.restoreIndexingTime(run, control)
-	if r.build.Ordering == "omnichain" {
+	if r.finalizedOmnichain() {
 		owned := epoch
 		epoch = nil
 		return r.runOmnichainFinalized(run, owned, control, proofs, result, window, len(openingControl.Cursors) > 0)
@@ -793,7 +793,7 @@ func (r *RuntimeRunner) observeSyncHead(ctx context.Context, index int, head sto
 	if registry := metrics.ChainSync(ctx); registry != nil {
 		if cp, err := checkpoint.Decode(head.Checkpoint); err == nil {
 			registry.SetSyncBlock(fmt.Sprint(r.build.Chains[index]["name"]), cp.BlockNumber, cp.BlockTimestamp)
-			if r.build.Ordering != "omnichain" && cp != checkpoint.Block(cp.BlockTimestamp, cp.ChainID, cp.BlockNumber, false) {
+			if !r.finalizedOmnichain() && cp != checkpoint.Block(cp.BlockTimestamp, cp.ChainID, cp.BlockNumber, false) {
 				r.indexingTime.Commit(registry, cp.ChainID, cp.BlockTimestamp)
 			}
 		}

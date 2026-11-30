@@ -1803,7 +1803,7 @@
         "parity/runs/native-head-notifications/RESULT.md",
         "parity/runs/native-managed-head-notifications/RESULT.md"
       ],
-      "remaining": "The default multichain and Omnichain single-store schedulers share the shortest participating interval. Continuous dual-store default multichain and Isolated workers independently consume head notifications and poll each chain. Dual-store live Omnichain remains open."
+      "remaining": "The default multichain and Omnichain single-store schedulers share the shortest participating interval. Continuous dual-store default multichain and Isolated workers independently consume head notifications and poll each chain. Dual-store Omnichain live polling across multiple chains remains open."
     },
     {
       "id": "native-ordered-indexer",
@@ -3282,7 +3282,7 @@
         "parity/runs/native-mixed-engine-recovery/RESULT.md",
         "parity/runs/native-dual-mixed-engine/RESULT.md"
       ],
-      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default independent-store runner also covers engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules and continuous dual-store Omnichain remain open."
+      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default independent-store runner also covers engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules and multi-chain live Omnichain with separate stores remain open."
     },
     {
       "id": "native-isolated-finalized",
@@ -3457,7 +3457,7 @@
         "parity/runs/native-omnichain-finalized-tail/RESULT.md",
         "parity/runs/native-omnichain-peer-finality-check/RESULT.md"
       ],
-      "remaining": "Open-ended Go sources can advance through finalized snapshots across openings. Finite jobs commit the locally finalized tail after the common historical checkpoint. Continuous dual-store Omnichain requires unfinalized event handoff, global live ordering and cross-chain reorg recovery."
+      "remaining": "Open-ended Go sources can advance through finalized snapshots across openings. Finite jobs commit the locally finalized tail after the common historical checkpoint. Multi-chain live Omnichain with separate stores requires unfinalized event handoff, global live ordering and cross-chain reorg recovery."
     },
     {
       "id": "native-historical-commit-observers",
@@ -3561,7 +3561,7 @@
       "evidence": [
         "parity/runs/native-runtime-commit-notifications/RESULT.md"
       ],
-      "remaining": "Notifications are in-process observations. Continuous dual-store Omnichain still requires unfinalized handoff and coordinated cross-chain fork recovery."
+      "remaining": "Notifications are in-process observations. Multi-chain live Omnichain with separate stores still requires unfinalized handoff and coordinated cross-chain fork recovery."
     },
     {
       "id": "native-bounded-reorg",
@@ -3586,7 +3586,7 @@
       "evidence": [
         "parity/runs/native-bounded-reorg/RESULT.md"
       ],
-      "remaining": "Bounded default ranges require available end heights. Source coverage for faults and continuous dual-store Omnichain remain open."
+      "remaining": "Bounded default ranges require available end heights. Source coverage for faults and multi-chain live Omnichain with separate stores remain open."
     },
     {
       "id": "native-column-codecs",
@@ -3616,12 +3616,15 @@
       "id": "native-omnichain-handoff",
       "status": "verified_subset",
       "implementation_files": [
+        "historical/live_runtime_completion.go",
+        "store/managed_live_runtime.go",
         "runtime/source_omnichain_stream.go",
         "runtime/source_omnichain_poll.go",
         "runtime/source_history_coordinator.go"
       ],
       "native_test_files": [
         "runtime/source_omnichain_stream_test.go",
+        "historical/omnichain_live_single_test.go",
         "runtime/source_runtime_multichain_test.go"
       ],
       "upstream_sources": [
@@ -3630,9 +3633,10 @@
         "packages/core/src/runtime/omnichain.ts"
       ],
       "evidence": [
-        "parity/runs/native-omnichain-handoff/RESULT.md"
+        "parity/runs/native-omnichain-handoff/RESULT.md",
+        "parity/runs/native-omnichain-single-live/RESULT.md"
       ],
-      "remaining": "The source stream runs in memory. Dual-store live Omnichain business writes, recovery checkpoints and coordinated rollback remain open."
+      "remaining": "The source stream runs in memory. The dual-store runner handles live indexing and durable fork recovery on one participating chain. Global live ordering and coordinated replay across multiple chains remain open."
     },
     {
       "id": "native-seeded-multichain",
@@ -3831,7 +3835,7 @@
       "evidence": [
         "parity/runs/native-dual-mixed-engine/RESULT.md"
       ],
-      "remaining": "The default dual-store runner covers one deterministic two-chain fork during a replacement CALL with factory log callbacks. Isolated mixed-source crashes, continuous dual-store Omnichain, host power loss and other interruption points remain open."
+      "remaining": "The default dual-store runner covers one deterministic two-chain fork during a replacement CALL with factory log callbacks. Isolated mixed-source crashes, multi-chain live Omnichain with separate stores, host power loss and other interruption points remain open."
     }
   ]
 }

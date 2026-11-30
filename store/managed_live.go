@@ -54,6 +54,9 @@ type ManagedLiveOptions struct {
 	runtimeBlockScan    bool
 	runtimeLogFilters   map[uint64][]filter.Object
 	runtimeLogCallbacks map[uint64][]filter.Object
+	// Single-chain Omnichain live writes use the source-position and global undo
+	// protocol while retaining Omnichain schema and deployment identity.
+	runtimeSingleOmnichain bool
 	// Populated on a local copy for planning after the page contents have been verified.
 	verifiedRangeParents map[ManagedLiveHead]ManagedLiveHead
 }
@@ -117,7 +120,15 @@ func normalizeManagedLiveOptions(o IndependentStorageOptions, in ManagedLiveOpti
 	if !in.resumeUnavailable && len(in.FinalizedHeads) != len(base.Chains) {
 		return ManagedLiveOptions{}, fmt.Errorf("managed live requires exactly the configured fresh finalized heads")
 	}
-	out := ManagedLiveOptions{resumeUnavailable: in.resumeUnavailable, runtimeOmnichain: in.runtimeOmnichain, runtimeIsolated: in.runtimeIsolated, ManagedFiniteOptions: base, OpenID: in.OpenID, FinalizedHeads: map[uint64]ManagedLiveHead{}}
+	out := ManagedLiveOptions{
+		ManagedFiniteOptions:   base,
+		OpenID:                 in.OpenID,
+		FinalizedHeads:         map[uint64]ManagedLiveHead{},
+		resumeUnavailable:      in.resumeUnavailable,
+		runtimeOmnichain:       in.runtimeOmnichain,
+		runtimeSingleOmnichain: in.runtimeSingleOmnichain,
+		runtimeIsolated:        in.runtimeIsolated,
+	}
 	for _, chain := range base.Chains {
 		head, ok := in.FinalizedHeads[chain.ID]
 		if !ok && in.resumeUnavailable {
