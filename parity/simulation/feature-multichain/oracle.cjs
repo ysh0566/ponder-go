@@ -16,6 +16,7 @@ const ts = req("typescript");
 const { decodeEventLog } = req("viem");
 const { Client } = createRequire(path.join(upstream, "packages/core/package.json"))("pg");
 const seedrandom = req("seedrandom");
+const { liveFork, accountSnapshot } = require("./live-fork.cjs");
 const seed = "75ae0bbb7a3614c3a5a6e2b889f6a03d805a68637cb18244394f8460ce297f5e";
 const pick = (list, tag) => list[Math.floor(list.length * seedrandom(seed + tag)())];
 const read = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, name)));
@@ -113,6 +114,7 @@ async function main() {
         if (nonce > 0) failures[header.number] = nonce;
       }
     }
+    const fork = liveFork(archive, events, seedrandom);
     const ordered = createHash("sha256");
     for (const [index, { chain, log }] of events.entries()) {
       const event = decodeEventLog({ abi: weth9Abi, topics: log.topics, data: log.data, strict: true });
@@ -127,6 +129,8 @@ async function main() {
       }
       ordered.update(chain + ":" + log.blockHash + ":" + log.logIndex + "\n");
       await handler({ event, context: { db } });
+      if (index + 1 === fork.emptyPrefixLength) fork.emptyBalances = await accountSnapshot(pg);
+      if (index + 1 === fork.canonicalPrefixLength) fork.canonicalBalances = await accountSnapshot(pg);
     }
     const { rows } = await pg.query("SELECT address,balance FROM pg_temp.account ORDER BY address COLLATE \"C\"");
     assert.ok(live.beforeFailure, "expected the interrupted Optimism deposit in the archive");
@@ -138,7 +142,13 @@ async function main() {
       assert.deepEqual(rows, read("accounts.json"));
       assert.deepEqual(live, read("live-restart.json"));
     }
-    console.log(ordering, "account rows", rows.length);
+    assert.ok(fork.emptyBalances && fork.canonicalBalances);
+    if (process.argv.includes("--write-fork")) {
+      fs.writeFileSync(path.join(__dirname, "live-fork.json"), JSON.stringify(fork, null, 2) + "\n");
+    } else {
+      assert.deepEqual(fork, read("live-fork.json"));
+    }
+    console.log(ordering, "account rows", rows.length, "Base fork", fork.height, "peer replay", fork.emptyReplay.counts);
   } finally {
     await pg.end();
   }

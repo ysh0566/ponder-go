@@ -1595,6 +1595,14 @@ go test -tags simulation -p 1 -count=1 -timeout=1h -v -run '^TestSimulationFeatu
 
 测试先让 Ethereum 和 Base 的链头前进，核对 Optimism 落后时可提交的 1,913 笔存款。随后三条链都追上来，在 Optimism 的一个回调内触发 SQL 错误。重启后，测试先核对当时已提交的 79 个账户余额，再验证索引器从失败的存款恢复、接着处理相同时间戳的 Base 存款。最终检查覆盖全部 11,756 笔存款的跨链顺序和 332 个地址的余额。[故障设置与上游对照](../parity/runs/native-weth-live-restart/RESULT.md)
 
+要复现 Base 分叉，使用相同的 PostgreSQL 和 PGlite 测试环境，运行以下命令。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=1h -v -run '^TestSimulationFeatureMultichainLiveFork$' ./runtime
+```
+
+测试先公布三条链的主链头，再让 Base 回退到 30,618,078 号区块的空分支。Ethereum 和 Optimism 保持原链头。索引器撤销共同祖先之后的写入，并按顺序重放同一时间戳的 7 笔其他链存款。在空分支上关闭并重新打开数据库后，测试核对三条链的区块哈希、进度和当时的 86 个余额，再恢复 Base 主链，最终逐地址核对 332 个余额。[上游参考值与回放步骤](../parity/runs/native-weth-live-fork/RESULT.md)
+
 ## 复现 ERC-20 历史对账
 
 `reference-erc20` 模拟应用索引 Adventure Gold 在 Ethereum 主网第 13,145,000 至 13,147,000 块的转账和授权事件。运行前配置测试专用的 `PONDER_TEST_POSTGRES` 和 PGlite。Go 回放读取随仓库提供的区块和日志。

@@ -3661,24 +3661,30 @@
         "parity/simulation/feature-multichain/config.json",
         "parity/simulation/feature-multichain/capture.py",
         "parity/simulation/feature-multichain/oracle.cjs",
-        "parity/simulation/archive_capture.py"
+        "parity/simulation/archive_capture.py",
+        "parity/simulation/feature-multichain/live-fork.cjs",
+        "parity/simulation/feature-multichain/live-fork.json",
+        "parity/simulation/feature-multichain/confirmation-headers.json"
       ],
       "native_test_files": [
         "runtime/simulation_multichain_test.go",
         "runtime/simulation_weth_live_test.go",
-        "runtime/simulation_archive_test.go"
+        "runtime/simulation_archive_test.go",
+        "runtime/simulation_weth_fork_test.go"
       ],
       "upstream_sources": [
         "simulation-test/apps/feature-multichain/ponder.config.ts",
         "simulation-test/apps/feature-multichain/ponder.schema.ts",
         "simulation-test/apps/feature-multichain/src/index.ts",
-        "simulation-test/src/index.ts"
+        "simulation-test/src/index.ts",
+        "simulation-test/src/rpc-sim.ts"
       ],
       "evidence": [
         "parity/runs/native-seeded-multichain/RESULT.md",
-        "parity/runs/native-weth-live-restart/RESULT.md"
+        "parity/runs/native-weth-live-restart/RESULT.md",
+        "parity/runs/native-weth-live-fork/RESULT.md"
       ],
-      "remaining": "Additional randomized database and restart schedules, provider faults and realtime reorgs. The live canonical replay covers a lagging peer, initial seeded header errors and a SQL failure at a tied timestamp."
+      "remaining": "One published shallow Base fork now covers Ethereum and Optimism peer replay and a cold reopen on the empty branch. Other seeds, deeper forks, engine interruptions and provider faults during application replay remain open."
     },
     {
       "id": "native-seeded-erc20",
