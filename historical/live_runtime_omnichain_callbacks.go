@@ -2,6 +2,7 @@ package historical
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/ysh0566/ponder-go/checkpoint"
 	"github.com/ysh0566/ponder-go/filter"
@@ -11,21 +12,23 @@ import (
 
 // A single covering, every-block callback can use dense block receipts. Other
 // layouts prove their empty heights and commit only actual callback positions.
-func omnichainDenseCallbacks(callbacks []indexing.Object) (bool, error) {
+func omnichainDenseCallbacks(callbacks []indexing.Object, prefix bool) (bool, error) {
 	if len(callbacks) == 0 {
 		return false, fmt.Errorf("omnichain requires event callbacks")
 	}
 	blockSources := map[string]bool{}
 	var closing filter.Object
-	var first, last uint64
+	var first uint64
+	var last float64
 	for i, cb := range callbacks {
 		f, ok := cb["filter"].(map[string]any)
 		if !ok {
 			return false, fmt.Errorf("omnichain callback filter missing")
 		}
 		from, fe := uintQuantity(filter.FilterFromBlock(f))
-		to, te := uintQuantity(filter.FilterToBlock(f))
-		if fe != nil || te != nil || to < from {
+		to := filter.FilterToBlock(f)
+		_, te := uintQuantity(to)
+		if fe != nil || (te != nil && !(prefix && math.IsInf(to, 1))) || to < float64(from) {
 			return false, fmt.Errorf("omnichain requires finite event ranges with startBlock <= endBlock")
 		}
 		if i == 0 || from < first {
@@ -63,7 +66,7 @@ func omnichainDenseCallbacks(callbacks []indexing.Object) (bool, error) {
 			return false, fmt.Errorf("unsupported finalized omnichain callback type %v", f["type"])
 		}
 	}
-	return len(blockSources) == 1 && closing != nil && filter.FilterFromBlock(closing) == float64(first) && filter.FilterToBlock(closing) == float64(last), nil
+	return len(blockSources) == 1 && closing != nil && filter.FilterFromBlock(closing) == float64(first) && filter.FilterToBlock(closing) == last, nil
 }
 
 // Each physical block remains complete. Its closing callback is the only

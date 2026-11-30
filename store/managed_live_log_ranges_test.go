@@ -95,3 +95,42 @@ func TestLogOnlyRangeScanPages(t *testing.T) {
 		t.Fatalf("accepted cursor crossing filter boundary: %v", err)
 	}
 }
+
+func TestOmnichainOpenEndedFilterBounds(t *testing.T) {
+	m, _, _ := logOnlyScanFixture(t)
+	m.opts.runtimeFactories = true
+	factory := filter.Object{"type": "log", "id": "children", "chainId": 1, "address": "0x1111111111111111111111111111111111111111", "eventSelector": "0x1234", "childAddressLocation": "topic1", "fromBlock": 1}
+	child := filter.Object{"type": "log", "address": factory, "chainId": 1, "fromBlock": 2}
+	input := map[uint64][]filter.Object{1: {child}}
+	for _, tc := range []struct {
+		name  string
+		end   any
+		plan  uint64
+		valid bool
+	}{
+		{"factory-open-child-finite", 3, 3, true},
+		{"factory-and-child-open", filter.Undefined, ManagedOpenEndBlock, true},
+		{"open-child-in-finite-plan", filter.Undefined, 3, false},
+		{"explicit-largest-block", ManagedOpenEndBlock - 1, ManagedOpenEndBlock - 1, true},
+		{"explicit-sentinel", ManagedOpenEndBlock, ManagedOpenEndBlock, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			child["toBlock"] = tc.end
+			m.opts.EndBlocks[1] = tc.plan
+			_, err := normalizeLogOnlyFilters(input, m.opts)
+			if (err == nil) != tc.valid {
+				t.Fatalf("end %v, plan %d: %v", tc.end, tc.plan, err)
+			}
+			if !tc.valid {
+				return
+			}
+			entries, err := logFragmentRanges(child, 2, 7)
+			if err != nil || len(entries) != 2 {
+				t.Fatalf("fragment ranges %+v: %v", entries, err)
+			}
+			if entries[0].from != 2 || entries[0].to != min(tc.plan, 7) || entries[1].from != 1 || entries[1].to != 7 {
+				t.Fatalf("fragment bounds %+v", entries)
+			}
+		})
+	}
+}

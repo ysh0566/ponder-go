@@ -25,6 +25,11 @@ const managedFiniteVersion = "managed-finite-v1"
 // rather than waiting beyond the caller deadline behind an active transaction.
 var ErrManagedFiniteBusy = errors.New("managed finite operation is busy")
 
+// ManagedOpenEndBlock represents an omitted Omnichain source end in the plan.
+// It is one past the largest supported RPC block number, so a real finalized
+// head can never activate a deployment with an open-ended source.
+const ManagedOpenEndBlock uint64 = 1 << 53
+
 // ManagedFiniteOptions identifies a new finite-only managed namespace. PlanID
 // must describe the immutable compiled ranges/filters; BuildID identifies the
 // application's handler implementation. Neither may be reused for a changed plan.
@@ -118,9 +123,13 @@ func normalizeManagedOrdering(o IndependentStorageOptions, m ManagedFiniteOption
 	ends := map[uint64]uint64{}
 	names := map[string]bool{}
 	ids := map[uint64]bool{}
+	maxEnd := ManagedOpenEndBlock - 1
+	if ordering == schema.Omnichain {
+		maxEnd = ManagedOpenEndBlock
+	}
 	for _, c := range m.Chains {
 		end, ok := m.EndBlocks[c.ID]
-		if !ok || c.Name == "" || names[c.Name] || ids[c.ID] || end > 9007199254740991 {
+		if !ok || c.Name == "" || names[c.Name] || ids[c.ID] || end > maxEnd {
 			return m, fmt.Errorf("invalid managed finite chain/end identity")
 		}
 		names[c.Name] = true

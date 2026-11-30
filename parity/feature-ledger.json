@@ -3429,6 +3429,8 @@
         "store/managed_live_recovery.go"
       ],
       "native_test_files": [
+        "historical/omnichain_open_ended_prefix_test.go",
+        "store/managed_live_log_ranges_test.go",
         "historical/omnichain_finality_wait_test.go",
         "historical/omnichain_finalized_prefix_test.go",
         "store/managed_live_omnichain_test.go",
@@ -3446,10 +3448,11 @@
       "evidence": [
         "parity/runs/native-omnichain-finality-wait/RESULT.md",
         "parity/runs/native-omnichain-finalized-prefix/RESULT.md",
+        "parity/runs/native-open-ended-finalized-prefix/RESULT.md",
         "parity/runs/native-omnichain-finalized-tail/RESULT.md",
         "parity/runs/native-omnichain-peer-finality-check/RESULT.md"
       ],
-      "remaining": "Finite jobs commit the locally finalized tail after the common historical checkpoint. Continuous dual-store Omnichain requires unfinalized event handoff, global live ordering and cross-chain reorg recovery."
+      "remaining": "Open-ended Go sources can advance through finalized snapshots across openings. Finite jobs commit the locally finalized tail after the common historical checkpoint. Continuous dual-store Omnichain requires unfinalized event handoff, global live ordering and cross-chain reorg recovery."
     },
     {
       "id": "native-historical-commit-observers",

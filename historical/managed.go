@@ -137,6 +137,11 @@ func managedPlanWithUnbounded(b *config.ExecutableSourceIndexingBuild, unbounded
 			end, err := uintQuantity(value)
 			if unbounded && (!present || value == nil || filter.IsUndefined(value)) {
 				end, err = 9007199254740991, nil
+				if b.Ordering == "omnichain" {
+					end = store.ManagedOpenEndBlock
+				}
+			} else if end >= store.ManagedOpenEndBlock {
+				return m, fmt.Errorf("endBlock exceeds the largest supported block number")
 			}
 			if err != nil {
 				return m, err

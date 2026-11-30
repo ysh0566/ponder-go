@@ -27,7 +27,7 @@ func isContinuousRuntimeVersion(v string) bool {
 
 type ManagedLiveRuntimeOptions struct {
 	ManagedLiveOptions
-	// OmnichainFinalizedPrefix admits a bounded job before all ends finalize.
+	// OmnichainFinalizedPrefix admits an Omnichain snapshot before all ends finalize.
 	// Batches stay below the common finalized checkpoint until the next opening.
 	OmnichainFinalizedPrefix bool
 	StartBlocks              map[uint64]uint64
@@ -73,7 +73,7 @@ func openManagedLiveRuntime(ctx context.Context, o IndependentStorageOptions, in
 	}
 	in.resumeUnavailable = in.ResumeUnavailable
 	if in.OmnichainFinalizedPrefix && (o.Ordering != schema.Omnichain || in.Continuous) {
-		return nil, fmt.Errorf("finalized prefix requires bounded Omnichain ordering")
+		return nil, fmt.Errorf("finalized prefix requires Omnichain ordering without live polling")
 	}
 	if o.Ordering == schema.Omnichain || o.Ordering == schema.Isolated {
 		if !in.SourceCheckpoints {

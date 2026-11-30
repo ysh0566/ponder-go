@@ -35,7 +35,7 @@ func TestRuntimeOmnichainLogOnlyPhysicalRange(t *testing.T) {
 				groups[1] = []indexing.Object{{"type": "block", "filter": map[string]any{"type": "block", "sourceId": "Blocks", "interval": 1, "offset": 0, "fromBlock": 1, "toBlock": ends[1]}}}
 			}
 			for _, callbacks := range groups {
-				if _, err := omnichainDenseCallbacks(callbacks); err != nil {
+				if _, err := omnichainDenseCallbacks(callbacks, false); err != nil {
 					t.Fatal(err)
 				}
 			}

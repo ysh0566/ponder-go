@@ -36,6 +36,11 @@ func (r *RuntimeRunner) omnichainHistoricalSources(ctx context.Context, epoch *i
 		if err != nil {
 			return nil, err
 		}
+		// An open-ended source has no declared end. This opening scans only
+		// the authenticated snapshot and keeps its original filter identities.
+		if r.options.OmnichainFinalizedPrefix && progress.End == nil {
+			progress.End = progress.Finalized
+		}
 		children, err := source.GetSourceChildAddresses(ctx, cache, filters, facade)
 		if err != nil {
 			return nil, err
