@@ -58,7 +58,16 @@ func simulationERC20Event(ctx context.Context, c *Context) error {
 	}
 }
 
-func TestSimulationReferenceERC20(t *testing.T) {
+type simulationERC20Fixture struct {
+	input     *config.SourceConfiguration
+	transport rpc.TransportFunc
+	model     schema.Schema
+	failures  map[string]int
+	tables    map[string][]map[string]any
+}
+
+func readSimulationERC20(t *testing.T) simulationERC20Fixture {
+	t.Helper()
 	root := filepath.Join("..", "parity", "simulation", "reference-erc20")
 	raw, err := os.ReadFile(filepath.Join(root, "config.json"))
 	if err != nil {
@@ -101,11 +110,46 @@ func TestSimulationReferenceERC20(t *testing.T) {
 	if len(tables) != 4 || len(tables["transfer_event"]) != 3757 || len(tables["approval_event"]) != 1213 {
 		t.Fatal("incomplete reference tables")
 	}
+	return simulationERC20Fixture{input: input, transport: transport, model: model, failures: failures, tables: tables}
+}
+
+func (f simulationERC20Fixture) indexer(t *testing.T, db *store.Store, transport rpc.TransportFunc, handler Handler) ApplicationIndexer {
+	t.Helper()
+	base, err := config.BuildSourceConfig(f.input, config.SourceBuildOptions{RPCTransports: map[string]rpc.TransportFunc{"mainnet": transport}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := config.BuildSourceIndexing(t.Context(), f.input, base, []config.SourceIndexingFunction{{Name: "ERC20:Transfer", Fn: handler}, {Name: "ERC20:Approval", Fn: handler}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexer, err := NewIndexerFromSource(index, db, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return indexer
+}
+
+func (f simulationERC20Fixture) compare(t *testing.T, db *store.Store) {
+	t.Helper()
+	for _, name := range []string{"account", "allowance", "transfer_event", "approval_event"} {
+		t.Run(name, func(t *testing.T) {
+			got, err := db.Read(t.Context(), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			compareSimulationRows(t, name, got.Rows, f.tables[name])
+		})
+	}
+}
+
+func TestSimulationReferenceERC20(t *testing.T) {
+	f := readSimulationERC20(t)
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
 			ctx := t.Context()
-			db := simulationStore(t, dialect, model, schema.Omnichain)
-			remaining := maps.Clone(failures)
+			db := simulationStore(t, dialect, f.model, schema.Omnichain)
+			remaining := maps.Clone(f.failures)
 			var mu sync.Mutex
 			withFailures := func(ctx context.Context, method string, params any) (json.RawMessage, error) {
 				if args, ok := params.([]any); method == "eth_getBlockByNumber" && ok && len(args) == 2 && args[1] == true {
@@ -122,11 +166,7 @@ func TestSimulationReferenceERC20(t *testing.T) {
 						return nil, fmt.Errorf("simulated archive read failure at %s", height)
 					}
 				}
-				return transport(ctx, method, params)
-			}
-			base, err := config.BuildSourceConfig(input, config.SourceBuildOptions{RPCTransports: map[string]rpc.TransportFunc{"mainnet": withFailures}})
-			if err != nil {
-				t.Fatal(err)
+				return f.transport(ctx, method, params)
 			}
 			last := ""
 			handler := Handler(func(ctx context.Context, c *Context) error {
@@ -136,14 +176,7 @@ func TestSimulationReferenceERC20(t *testing.T) {
 				last = c.Event.ID
 				return simulationERC20Event(ctx, c)
 			})
-			index, err := config.BuildSourceIndexing(ctx, input, base, []config.SourceIndexingFunction{{Name: "ERC20:Transfer", Fn: handler}, {Name: "ERC20:Approval", Fn: handler}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			indexer, err := NewIndexerFromSource(index, db, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			indexer := f.indexer(t, db, withFailures, handler)
 			var ready bool
 			if err := indexer.RunIndexing(ctx, func(value bool) { ready = value }); err != nil || !ready {
 				t.Fatal("bounded completion", ready, err)
@@ -151,15 +184,7 @@ func TestSimulationReferenceERC20(t *testing.T) {
 			if len(remaining) != 0 {
 				t.Fatalf("%d scheduled header failures did not execute", len(remaining))
 			}
-			for _, name := range []string{"account", "allowance", "transfer_event", "approval_event"} {
-				t.Run(name, func(t *testing.T) {
-					got, err := db.Read(ctx, name)
-					if err != nil {
-						t.Fatal(err)
-					}
-					compareSimulationRows(t, name, got.Rows, tables[name])
-				})
-			}
+			f.compare(t, db)
 		})
 	}
 }
