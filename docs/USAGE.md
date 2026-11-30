@@ -1373,7 +1373,7 @@ PGlite 可使用 `historical.OpenRuntimePGlite`。双库 Isolated 实时部署�
 
 运行中若 A 链分叉，回滚和重放只涉及 A 链的孤块。B 链可以独立推进安全检查点。整个进程重启时，各链从自己的安全检查点恢复，其后的未确认回调可能再次执行。业务库或同步库进程退出后，沿用两个存储位置和 `BuildID`，为新运行器分配新的 `OpenID`。将需要随区块回滚的状态写入回调的业务事务。[工厂子合约分叉、中断与两次重启](../parity/runs/native-isolated-mixed-engine/RESULT.md) · [分叉与重启测试](../historical/isolated_live_test.go)
 
-进入实时阶段后，如果 A 链的节点持续返回 HTTP 503，整个部署的 `Ready` 变为 false，B 链仍会执行回调并提交业务数据和检查点。运行器按 `Live.RetryInterval` 查询 A 链的最新区块，默认间隔为一秒。使用 `Live.OnProgress` 时，`fetch-retry` 通知的 `ChainID` 标识故障链。A 链恢复响应后，运行器从已提交的检查点重新校验分支。如果节点换了分支，会撤销 A 链的孤块，再执行替换分支的回调。各链达到可服务条件后，整个部署恢复就绪。[持续 503、健康链进度和恢复后的业务行](../parity/runs/native-isolated-rpc-outage/RESULT.md)
+进入实时阶段后，如果 A 链的节点持续返回 HTTP 503，或能返回最新高度却无法读取缺失的区块或区块日志，整个部署的 `Ready` 变为 false。B 链仍会执行回调并提交业务数据和检查点。运行器按 `Live.RetryInterval` 从 A 链的已提交位置重试下一步取数，默认间隔为一秒。使用 `Live.OnProgress` 时，`fetch-retry` 通知的 `ChainID` 标识故障链。取数成功后，A 链恢复索引。如果节点换了分支，运行器会撤销 A 链的孤块，再执行替换分支的回调。各链达到可服务条件后，整个部署恢复就绪。[持续 503 与恢复](../parity/runs/native-isolated-rpc-outage/RESULT.md) · [缺失区块和日志故障](../parity/runs/native-isolated-partial-rpc/RESULT.md)
 
 **首次启动时节点离线。** 使用固定或省略的区块边界。若链 A 返回 HTTP 503，链 B 可以完成自己的 `setup`、处理区块并提交。此时 A 没有业务检查点，部署保持未就绪。如果所有参与链都离线，运行器会等待节点恢复。A 首次取得最终确认区块后，会核验自己的起始区块、提交初始化，并按来源配置追块。起始区块包含第 0 块时也会执行对应回调。[双库首启、分叉与冷重启验收](../parity/runs/native-isolated-deferred-bootstrap/RESULT.md)
 

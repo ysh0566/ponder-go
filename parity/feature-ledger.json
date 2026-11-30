@@ -3364,6 +3364,7 @@
       "native_test_files": [
         "historical/isolated_live_test.go",
         "historical/isolated_live_outage_test.go",
+        "historical/isolated_partial_rpc_test.go",
         "historical/live_runtime_test.go",
         "store/managed_live_isolated_test.go",
         "store/managed_live_finalize_test.go",
@@ -3378,12 +3379,13 @@
       "evidence": [
         "parity/runs/native-isolated-live/RESULT.md",
         "parity/runs/native-isolated-rpc-outage/RESULT.md",
+        "parity/runs/native-isolated-partial-rpc/RESULT.md",
         "parity/runs/native-isolated-offline-reopen/RESULT.md",
         "parity/runs/native-isolated-partial-reopen/RESULT.md",
         "parity/runs/native-isolated-deferred-bootstrap/RESULT.md",
         "runtime/isolated_indexer_test.go"
       ],
-      "remaining": "During a sustained live RPC outage healthy peers commit independently. A continuous writer can start or reopen through a partial or total RPC outage. An unavailable chain with a committed cursor validates durable finality before replay. A returning chain without a cursor authenticates its baseline and commits setup independently of peer writes. Selective RPC method failures and engine interruption with mixed factory/account sources require further coverage."
+      "remaining": "During a sustained live RPC outage healthy peers commit independently. A continuous writer can start or reopen through a partial or total RPC outage. An unavailable chain with a committed cursor validates durable finality before replay. A returning chain without a cursor authenticates its baseline and commits setup independently of peer writes. Healthy peers also advance when a live endpoint answers latest but cannot return a missing block or block-hash logs. Engine interruption with additional source combinations and failure schedules requires further coverage."
     },
     {
       "id": "native-runtime-query-budget",
