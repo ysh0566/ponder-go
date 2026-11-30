@@ -465,9 +465,10 @@
         "parity/runs/native-isolated-finalized/RESULT.md",
         "parity/runs/native-isolated-setup/RESULT.md",
         "parity/runs/native-isolated-mixed-engine/RESULT.md",
-        "parity/runs/native-mixed-account-engine/RESULT.md"
+        "parity/runs/native-mixed-account-engine/RESULT.md",
+        "parity/runs/native-factory-transfer-engine/RESULT.md"
       ],
-      "remaining": "The separate-store Isolated runner preserves the healthy chain through engine loss during a replacement child CALL or incoming account transaction. Native-value transfers during recovery and host outages remain open.",
+      "remaining": "The separate-store Isolated runner preserves the healthy chain through engine loss during a replacement child CALL or incoming account transaction. Factory transfer recovery also preserves the peer's safe rows during a replacement credit. Host power loss remains open.",
       "native_test_files": [
         "runtime/isolated_indexer_test.go",
         "runtime/ordered_indexer_test.go"
@@ -3292,9 +3293,10 @@
         "parity/runs/native-dual-mixed-engine/RESULT.md",
         "parity/runs/native-isolated-mixed-engine/RESULT.md",
         "parity/runs/native-omnichain-mixed-engine/RESULT.md",
-        "parity/runs/native-mixed-account-engine/RESULT.md"
+        "parity/runs/native-mixed-account-engine/RESULT.md",
+        "parity/runs/native-factory-transfer-engine/RESULT.md"
       ],
-      "remaining": "Atomic-store cases cover a replacement CALL in all three modes and a peer log in both global modes. All three dual-store orderings cover engine loss during a replacement child CALL or incoming transaction to the child. Dual-store Omnichain also covers both peer callback types. Native-value transfers, host loss and other interruption points remain open."
+      "remaining": "Atomic-store cases cover a replacement CALL in all three modes and a peer log in both global modes. All three dual-store orderings cover engine loss during a replacement child CALL or incoming transaction to the child. Dual-store Omnichain also covers both peer callback types. In dual-store log and native transfer runs, the replacement credit recovers in all three orderings and Omnichain also recovers an internal debit on the peer. Host power loss and further interruption points remain open."
     },
     {
       "id": "native-isolated-finalized",
@@ -3660,9 +3662,10 @@
         "parity/runs/native-omnichain-live-journal/RESULT.md",
         "parity/runs/native-omnichain-live-scheduler/RESULT.md",
         "parity/runs/native-omnichain-mixed-engine/RESULT.md",
-        "parity/runs/native-mixed-account-engine/RESULT.md"
+        "parity/runs/native-mixed-account-engine/RESULT.md",
+        "parity/runs/native-factory-transfer-engine/RESULT.md"
       ],
-      "remaining": "The source stream runs in memory. The dual-store live runner persists multi-chain blocks in global order. Tests cover a peer-only rewind interrupted after business commit and engine loss during a replacement or peer CALL or incoming account transaction after factory discovery. Native-value transfers, other interruption points and host outages remain to be verified."
+      "remaining": "The source stream runs in memory. The dual-store live runner persists multi-chain blocks in global order. Tests cover a peer-only rewind interrupted after business commit and engine loss during a replacement or peer CALL or incoming account transaction after factory discovery. With factory logs and native transfers the shared journal recovers a replacement credit or a nested debit on the peer. Host outages and further interruption points remain open."
     },
     {
       "id": "native-seeded-multichain",
@@ -3865,7 +3868,10 @@
         "historical/omnichain_mixed_engine_test.go",
         "historical/mixed_account_engine_test.go",
         "historical/testdata/mixed-account-events.json",
-        "historical/testdata/mixed-account-oracle.cjs"
+        "historical/testdata/mixed-account-oracle.cjs",
+        "historical/mixed_transfer_engine_test.go",
+        "historical/testdata/factory-transfers-17c6d5ba.json",
+        "historical/testdata/mixed-transfer-oracle.cjs"
       ],
       "upstream_sources": [
         "packages/core/src/runtime/events.ts",
@@ -3876,9 +3882,10 @@
         "parity/runs/native-dual-mixed-engine/RESULT.md",
         "parity/runs/native-isolated-mixed-engine/RESULT.md",
         "parity/runs/native-omnichain-mixed-engine/RESULT.md",
-        "parity/runs/native-mixed-account-engine/RESULT.md"
+        "parity/runs/native-mixed-account-engine/RESULT.md",
+        "parity/runs/native-factory-transfer-engine/RESULT.md"
       ],
-      "remaining": "All three dual-store orderings cover engine loss during a replacement factory-child CALL and during a successful incoming account transaction mixed with factory logs and CALLs. Isolated checks the healthy chain on rollback. Omnichain additionally interrupts a peer CALL or account transaction and checks the shared callback order, cached child addresses and receipts after two reopens. Host power loss, native-value transfers and other interruption points remain open."
+      "remaining": "All three dual-store orderings cover engine loss during a replacement factory-child CALL and during a successful incoming account transaction mixed with factory logs and CALLs. Isolated checks the healthy chain on rollback. Omnichain additionally interrupts a peer CALL or account transaction and checks the shared callback order, cached child addresses and receipts after two reopens. Separate log and native transfer runs verify the uncommitted credit or debit, canonical net wei and both cold opens. Host power loss and further interruption points remain open."
     }
   ]
 }
