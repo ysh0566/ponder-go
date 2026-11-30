@@ -1657,6 +1657,15 @@ go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationAsse
 
 Go 测试离线读取随仓库提供的日志和调用记录，在两个数据库上分别核对三行状态的全部字段，以及每条链回调的数量和顺序。相同交易中的不同调用按调用路径区分。[区块范围与参考结果](../parity/runs/native-assessment-history/RESULT.md)
 
+要验证双库索引器从 HTTP RPC 到写表的完整路径，可以回放这三条链各自的首个区块。测试会在本机启动 RPC 服务，返回随仓库保存的原始区块、交易、WETH 转账日志和调用树。两个数据库都要核对 266 次回调、三条链的持久化检查点和最后写入的三行状态。[RPC 数据与预期结果](../parity/runs/native-assessment-rpc/RESULT.md)
+
+沿用上面的测试专用 PostgreSQL 和 PGlite 驱动配置。在仓库根目录创建临时目录，存放本次运行的 PGlite 数据。
+
+```sh
+export PONDER_M44_TEST_ROOT="$(mktemp -d)"
+go test -tags simulation -p 1 -count=1 -timeout=10m -v -run '^TestSimulationAssessmentRPC$' ./historical
+```
+
 ## 复现 Uniswap V3 Flash 历史对账
 
 从仓库根目录运行下列命令。需要 Go 1.25 或以上版本、已安装的 PGlite 驱动，以及指向测试专用 PostgreSQL 数据库的 `PONDER_TEST_POSTGRES`。Go 测试从 CLI 生成 `uniswap-v3-flash` 项目，使用仓库内的历史记录，可以离线回放链上事件。

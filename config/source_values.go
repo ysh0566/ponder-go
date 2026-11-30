@@ -49,6 +49,14 @@ func (o *sourceObject) overlay(other *sourceObject) *sourceObject {
 }
 
 type sourceFunctionRef struct{ ID int64 }
+
+// SourceFunctionReferenceID identifies an opaque function descriptor from the
+// pinned source configuration. Executable Go functions have no such identity.
+func SourceFunctionReferenceID(value any) (int64, bool) {
+	ref, ok := value.(sourceFunctionRef)
+	return ref.ID, ok
+}
+
 type sourceRPCRef struct {
 	ID        int64
 	Hostnames []string

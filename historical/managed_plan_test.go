@@ -2,6 +2,7 @@ package historical
 
 // Supplemental managed-plan identity tests, zero original-source credit.
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -30,6 +31,70 @@ func TestManagedPlanStableIdentity(t *testing.T) {
 	}
 	if got.EndBlocks[1] != 3 || len(got.Chains) != 1 || got.Chains[0].Name != "one" {
 		t.Fatal(got)
+	}
+}
+
+func TestManagedPlanChainCatalog(t *testing.T) {
+	exports, err := config.ChainExports()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int64]bool{}
+	for _, chain := range exports {
+		if seen[chain.ID] {
+			continue
+		}
+		seen[chain.ID] = true
+		build := managedCatalogBuild(t, chain.ID)
+		if _, err := managedPlan(build); err != nil {
+			t.Errorf("%s (%d): %v", chain.Name, chain.ID, err)
+		}
+	}
+	t.Logf("computed managed plans for %d chain IDs", len(seen))
+}
+
+func managedCatalogBuild(t *testing.T, id int64) *config.ExecutableSourceIndexingBuild {
+	t.Helper()
+	raw := fmt.Sprintf(`{"chains":{"chain":{"id":%d,"rpc":"http://127.0.0.1:1"}},"blocks":{"Blocks":{"chain":"chain","startBlock":1,"endBlock":2}}}`, id)
+	cfg, err := config.ParseSourceConfiguration([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	functions := []config.SourceIndexingFunction{{Name: "Blocks:block", Fn: func() {}}}
+	build, err := config.BuildRuntimeSourceIndexing(t.Context(), cfg, config.SourceBuildOptions{}, functions)
+	if err != nil {
+		t.Fatalf("chain %d: %v", id, err)
+	}
+	return build.Executable()
+}
+
+func TestManagedPlanChainFormatters(t *testing.T) {
+	planID := func(b *config.ExecutableSourceIndexingBuild) string {
+		t.Helper()
+		plan, err := managedPlan(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan.PlanID
+	}
+	initial := planID(managedCatalogBuild(t, 8453))
+	b := managedCatalogBuild(t, 8453)
+	if planID(b) != initial {
+		t.Fatal("identical Base declarations changed the plan identity")
+	}
+	formatters := b.Chains[0]["viemChain"].(map[string]any)["formatters"].(map[string]any)
+	block := formatters["block"].(map[string]any)
+	ref, ok := config.SourceFunctionReferenceID(block["format"])
+	if !ok {
+		t.Fatal("missing catalog block formatter")
+	}
+	block["format"] = formatters["transaction"].(map[string]any)["format"]
+	if planID(b) == initial {
+		t.Fatal("replacing the block formatter did not change the plan identity")
+	}
+	block["format"] = map[string]any{"$function": ref}
+	if planID(b) == initial {
+		t.Fatal("user-defined object collided with the catalog formatter")
 	}
 }
 func TestManagedPlanRejectsSemanticDrift(t *testing.T) {
