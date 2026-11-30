@@ -10,7 +10,6 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/ysh0566/ponder-go/config"
@@ -150,24 +149,7 @@ func TestSimulationReferenceERC20(t *testing.T) {
 			ctx := t.Context()
 			db := simulationStore(t, dialect, f.model, schema.Omnichain)
 			remaining := maps.Clone(f.failures)
-			var mu sync.Mutex
-			withFailures := func(ctx context.Context, method string, params any) (json.RawMessage, error) {
-				if args, ok := params.([]any); method == "eth_getBlockByNumber" && ok && len(args) == 2 && args[1] == true {
-					height, _ := args[0].(string)
-					mu.Lock()
-					count := remaining[height]
-					if count == 1 {
-						delete(remaining, height)
-					} else if count > 1 {
-						remaining[height] = count - 1
-					}
-					mu.Unlock()
-					if count > 0 {
-						return nil, fmt.Errorf("simulated archive read failure at %s", height)
-					}
-				}
-				return f.transport(ctx, method, params)
-			}
+			withFailures := withSimulationHeaderFailures(f.transport, remaining)
 			last := ""
 			handler := Handler(func(ctx context.Context, c *Context) error {
 				if c.Event.ID <= last {

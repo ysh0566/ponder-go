@@ -3622,6 +3622,7 @@
       ],
       "native_test_files": [
         "runtime/simulation_multichain_test.go",
+        "runtime/simulation_weth_live_test.go",
         "runtime/simulation_archive_test.go"
       ],
       "upstream_sources": [
@@ -3631,9 +3632,10 @@
         "simulation-test/src/index.ts"
       ],
       "evidence": [
-        "parity/runs/native-seeded-multichain/RESULT.md"
+        "parity/runs/native-seeded-multichain/RESULT.md",
+        "parity/runs/native-weth-live-restart/RESULT.md"
       ],
-      "remaining": "Full seeded WETH fault and restart scenarios, including database errors, RPC outages and realtime reorgs."
+      "remaining": "Additional randomized database and restart schedules, provider faults and realtime reorgs. The live canonical replay covers a lagging peer, initial seeded header errors and a SQL failure at a tied timestamp."
     },
     {
       "id": "native-seeded-erc20",
