@@ -235,9 +235,8 @@ func (r *RuntimeRunner) liveBranch(ctx context.Context, requester rpc.Requester,
 
 // Probe a disconnected Isolated chain without holding up other generators.
 // Readiness waits for the consumer to restore or enroll the returning chain.
-func (r *RuntimeRunner) waitForIsolatedRPC(ctx context.Context, i int, requester rpc.Requester, c store.ManagedLiveControl) iter.Seq2[*source.SourceEventBatch, error] {
+func (r *RuntimeRunner) waitForIsolatedRPC(ctx context.Context, i int, requester rpc.Requester, c store.ManagedLiveControl, known *runtimeLiveHeaders) iter.Seq2[*source.SourceEventBatch, error] {
 	return func(yield func(*source.SourceEventBatch, error) bool) {
-		actions := rpc.NewActions(requester)
 		for {
 			if err := r.liveWait(ctx, r.options.Live.RetryInterval, nil); err != nil {
 				yield(nil, err)
@@ -262,7 +261,22 @@ func (r *RuntimeRunner) waitForIsolatedRPC(ctx context.Context, i int, requester
 					return
 				}
 			} else {
-				_, err = actions.GetSourceBlockByNumber(ctx, "latest", false)
+				// Rebuild from the committed cursor and try the next actual source
+				// step. A node can serve its head while still failing gap, log or
+				// trace reads. Keep healthy workers running throughout those retries.
+				seq, _, probeErr := r.liveChainSource(ctx, i, requester, c, known, runtimeHeadSchedule{interval: r.headSchedules[i].interval})
+				if probeErr == nil {
+					for _, e := range seq {
+						probeErr = e
+						break
+					}
+				}
+				var fetch *runtimeLiveFetchError
+				if probeErr != nil && !errors.As(probeErr, &fetch) {
+					yield(nil, probeErr)
+					return
+				}
+				err = probeErr
 			}
 			if canceled := ctx.Err(); canceled != nil {
 				yield(nil, canceled)
@@ -341,7 +355,6 @@ func (r *RuntimeRunner) newLiveQueue(ctx context.Context, epoch *indexing.Runtim
 	}()
 	gens := []source.SourceEventGenerator{}
 	for i, chain := range r.build.Chains {
-		i, chain := i, chain
 		id := runtimeChainID(chain)
 		work, release, e := r.domains.BeginRuntimeIO(run)
 		if e != nil {
@@ -354,171 +367,182 @@ func (r *RuntimeRunner) newLiveQueue(ctx context.Context, epoch *indexing.Runtim
 			q.joins = append(q.joins, join)
 		}
 		if offline[id] {
-			add(r.waitForIsolatedRPC(work, i, epoch.Requester(i), c))
+			add(r.waitForIsolatedRPC(work, i, epoch.Requester(i), c, known))
 			continue
 		}
-		filters := []filter.Object{}
-		for _, cb := range r.session.Callbacks(r.build.EventCallbacks[i]) {
-			filters = append(filters, cb["filter"].(map[string]any))
-		}
-		var child *source.SourceHistoricalChildren
-		if runtimeRPCCacheEnabled(chain) && !r.options.FactorySources {
-			err = r.domains.WithRuntimeSync(epoch.Context(), func(io context.Context, s *store.SourceSyncStore) error {
-				var e error
-				child, e = source.GetSourceChildAddresses(io, true, filters, s)
-				return e
-			})
-		} else {
-			child, err = source.GetSourceChildAddresses(epoch.Context(), false, filters, nil)
-		}
-		if err != nil {
-			return nil, err
+		seq, child, e := r.liveChainSource(work, i, epoch.Requester(i), c, known, r.headSchedules[i])
+		if e != nil {
+			return nil, e
 		}
 		q.children[i] = child
-		final, retained, e := r.liveBranch(run, epoch.Requester(i), id, c, known)
-		if e != nil {
-			return nil, e
-		}
-		window, e := uintQuantity(chain["reorgWindow"])
-		if e != nil {
-			return nil, e
-		}
-		schedule := r.headSchedules[i]
-		realtimeChain := source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(chain["name"]), ReorgWindow: window, PollingInterval: uint64(max(1, schedule.interval.Milliseconds()))}
-		syncer, e := source.NewManagedSourceRealtimeSync(epoch.Requester(i), child, final, retained, filters, realtimeChain)
-		if e == nil && r.options.FactorySources {
-			syncer, e = source.RestoreManagedFactoryBranch(run, epoch.Requester(i), child, final, retained, filters, realtimeChain)
-			if errors.Is(e, source.ErrManagedFactoryAcquisition) {
-				e = &runtimeLiveFetchError{id, e}
-			}
-
-		}
-		if e != nil {
-			return nil, e
-		}
-		cursor, _ := checkpoint.Decode(c.Cursors[id].Checkpoint)
-		seq := func(yield func(*source.SourceEventBatch, error) bool) {
-			emit := func(event source.SourceRealtimeEvent, head bool) bool {
-				return yield(&source.SourceEventBatch{Events: []indexing.Object{{"runtimeLive": &runtimeLiveItem{index: i, event: event, head: head}}}}, nil)
-			}
-			n := cursor.BlockNumber
-			var heads <-chan struct{}
-			if schedule.ws != "" && n < r.ends[id] {
-				watch, stop := context.WithCancel(work)
-				defer stop()
-				heads = source.HeadNotifications(watch, schedule.ws)
-			}
-			first := true
-			if r.options.SourceCheckpoints && !store.ManagedLiveReachedBlock(c, id, n) {
-				raw, e := rpc.NewActions(epoch.Requester(i)).GetSourceBlockByNumber(work, source.Hex(n), true)
-				if e != nil {
-					yield(nil, &runtimeLiveFetchError{id, e})
-					return
-				}
-				actual, e := runtimeHead(id, raw)
-				if e != nil || actual != c.Cursors[id] {
-					yield(nil, errors.Join(store.ErrManagedLiveDeepReorg, e))
-					return
-				}
-				historical, e := source.NewSourceHistoricalSync(id, epoch.Requester(i), nil, child, r.options.Historical.Acquisition)
-				if e != nil {
-					yield(nil, e)
-					return
-				}
-				prepared, e := source.PrepareManagedSourceBlock(work, chain, r.build.EventCallbacks[i], r.session, child, historical, n, raw)
-				if e != nil {
-					yield(nil, &runtimeLiveFetchError{id, e})
-					return
-				}
-				input, e := prepared.DecodeInMemory()
-				if e != nil {
-					yield(nil, e)
-					return
-				}
-				replay := &runtimeAcquiredBlock{index: i, id: id, head: actual, raw: raw, events: input}
-				if !yield(&source.SourceEventBatch{Events: []indexing.Object{{"runtimeLive": &runtimeLiveItem{index: i, event: source.SourceRealtimeEvent{Type: "block", Block: raw}, replay: replay}}}}, nil) {
-					return
-				}
-			}
-			for {
-				if e := work.Err(); e != nil {
-					yield(nil, e)
-					return
-				}
-				if n >= r.ends[id] {
-					emit(source.SourceRealtimeEvent{Type: "head"}, true)
-					return
-				}
-				if !first {
-					if e := r.liveWait(work, schedule.interval, heads); e != nil {
-						yield(nil, e)
-						return
-					}
-				}
-				first = false
-				progress := source.NewSourceSyncProgressRPC(epoch.Requester(i).(rpc.AsyncRequester))
-				task := progress.BeginBlockByNumber(work, "latest", true, source.SourceSyncProgressRequestOptions{RetryNullBlockRequest: true})
-				// Drain the admitted source future before releasing its epoch permit.
-				result, open := <-task
-				if !open {
-					yield(nil, fmt.Errorf("live source future closed without a result"))
-					return
-				}
-				if err := work.Err(); err != nil {
-					yield(nil, err)
-					return
-				}
-				if result.Err != nil {
-					yield(nil, &runtimeLiveFetchError{id, result.Err})
-					return
-				}
-				raw := result.Block
-				number, e := uintQuantity(raw["number"])
-				if e != nil {
-					yield(nil, e)
-					return
-				}
-				if number > r.ends[id] {
-					raw, e = rpc.NewActions(epoch.Requester(i)).GetSourceBlockByNumber(work, source.Hex(r.ends[id]), true)
-					if e != nil {
-						yield(nil, &runtimeLiveFetchError{id, e})
-						return
-					}
-				}
-				failed := false
-				for event, e := range syncer.SyncManaged(work, raw) {
-					if e != nil {
-						if errors.Is(e, source.ErrManagedRealtimeFinality) {
-							yield(nil, errors.Join(store.ErrManagedLiveDeepReorg, e))
-						} else {
-							yield(nil, &runtimeLiveFetchError{id, e})
-						}
-						failed = true
-						break
-					}
-					if event.Type == "block" {
-						n, _ = uintQuantity(event.Block["number"])
-					}
-					if !emit(event, false) {
-						return
-					}
-					if event.Type == "reorg" {
-						return
-					}
-				}
-				if failed {
-					return
-				}
-				if !emit(source.SourceRealtimeEvent{Type: "head", Block: raw}, true) {
-					return
-				}
-			}
-		}
 		add(seq)
 	}
 	q.next, q.stop = iter.Pull2(source.MergeSourceEventsByCompletion(run, gens))
 	ok = true
 	return q, nil
+}
+
+// liveChainSource reads from one durable cursor. Each call owns its child
+// addresses and synchronizer, including any tentative branch reconstruction.
+func (r *RuntimeRunner) liveChainSource(work context.Context, i int, requester rpc.Requester, c store.ManagedLiveControl, known *runtimeLiveHeaders, schedule runtimeHeadSchedule) (iter.Seq2[*source.SourceEventBatch, error], *source.SourceHistoricalChildren, error) {
+	chain := r.build.Chains[i]
+	id := runtimeChainID(chain)
+	filters := []filter.Object{}
+	for _, cb := range r.session.Callbacks(r.build.EventCallbacks[i]) {
+		filters = append(filters, cb["filter"].(map[string]any))
+	}
+	var child *source.SourceHistoricalChildren
+	var err error
+	if runtimeRPCCacheEnabled(chain) && !r.options.FactorySources {
+		err = r.domains.WithRuntimeSync(work, func(io context.Context, s *store.SourceSyncStore) error {
+			var e error
+			child, e = source.GetSourceChildAddresses(io, true, filters, s)
+			return e
+		})
+	} else {
+		child, err = source.GetSourceChildAddresses(work, false, filters, nil)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	final, retained, e := r.liveBranch(work, requester, id, c, known)
+	if e != nil {
+		return nil, nil, e
+	}
+	window, e := uintQuantity(chain["reorgWindow"])
+	if e != nil {
+		return nil, nil, e
+	}
+	realtimeChain := source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(chain["name"]), ReorgWindow: window, PollingInterval: uint64(max(1, schedule.interval.Milliseconds()))}
+	syncer, e := source.NewManagedSourceRealtimeSync(requester, child, final, retained, filters, realtimeChain)
+	if e == nil && r.options.FactorySources {
+		syncer, e = source.RestoreManagedFactoryBranch(work, requester, child, final, retained, filters, realtimeChain)
+		if errors.Is(e, source.ErrManagedFactoryAcquisition) {
+			e = &runtimeLiveFetchError{id, e}
+		}
+	}
+	if e != nil {
+		return nil, nil, e
+	}
+	cursor, _ := checkpoint.Decode(c.Cursors[id].Checkpoint)
+	seq := func(yield func(*source.SourceEventBatch, error) bool) {
+		emit := func(event source.SourceRealtimeEvent, head bool) bool {
+			return yield(&source.SourceEventBatch{Events: []indexing.Object{{"runtimeLive": &runtimeLiveItem{index: i, event: event, head: head}}}}, nil)
+		}
+		n := cursor.BlockNumber
+		var heads <-chan struct{}
+		if schedule.ws != "" && n < r.ends[id] {
+			watch, stop := context.WithCancel(work)
+			defer stop()
+			heads = source.HeadNotifications(watch, schedule.ws)
+		}
+		first := true
+		if r.options.SourceCheckpoints && !store.ManagedLiveReachedBlock(c, id, n) {
+			raw, e := rpc.NewActions(requester).GetSourceBlockByNumber(work, source.Hex(n), true)
+			if e != nil {
+				yield(nil, &runtimeLiveFetchError{id, e})
+				return
+			}
+			actual, e := runtimeHead(id, raw)
+			if e != nil || actual != c.Cursors[id] {
+				yield(nil, errors.Join(store.ErrManagedLiveDeepReorg, e))
+				return
+			}
+			historical, e := source.NewSourceHistoricalSync(id, requester, nil, child, r.options.Historical.Acquisition)
+			if e != nil {
+				yield(nil, e)
+				return
+			}
+			prepared, e := source.PrepareManagedSourceBlock(work, chain, r.build.EventCallbacks[i], r.session, child, historical, n, raw)
+			if e != nil {
+				yield(nil, &runtimeLiveFetchError{id, e})
+				return
+			}
+			input, e := prepared.DecodeInMemory()
+			if e != nil {
+				yield(nil, e)
+				return
+			}
+			replay := &runtimeAcquiredBlock{index: i, id: id, head: actual, raw: raw, events: input}
+			if !yield(&source.SourceEventBatch{Events: []indexing.Object{{"runtimeLive": &runtimeLiveItem{index: i, event: source.SourceRealtimeEvent{Type: "block", Block: raw}, replay: replay}}}}, nil) {
+				return
+			}
+		}
+		for {
+			if e := work.Err(); e != nil {
+				yield(nil, e)
+				return
+			}
+			if n >= r.ends[id] {
+				emit(source.SourceRealtimeEvent{Type: "head"}, true)
+				return
+			}
+			if !first {
+				if e := r.liveWait(work, schedule.interval, heads); e != nil {
+					yield(nil, e)
+					return
+				}
+			}
+			first = false
+			progress := source.NewSourceSyncProgressRPC(requester.(rpc.AsyncRequester))
+			task := progress.BeginBlockByNumber(work, "latest", true, source.SourceSyncProgressRequestOptions{RetryNullBlockRequest: true})
+			// Drain the admitted source future before releasing its epoch permit.
+			result, open := <-task
+			if !open {
+				yield(nil, fmt.Errorf("live source future closed without a result"))
+				return
+			}
+			if err := work.Err(); err != nil {
+				yield(nil, err)
+				return
+			}
+			if result.Err != nil {
+				yield(nil, &runtimeLiveFetchError{id, result.Err})
+				return
+			}
+			raw := result.Block
+			number, e := uintQuantity(raw["number"])
+			if e != nil {
+				yield(nil, e)
+				return
+			}
+			if number > r.ends[id] {
+				raw, e = rpc.NewActions(requester).GetSourceBlockByNumber(work, source.Hex(r.ends[id]), true)
+				if e != nil {
+					yield(nil, &runtimeLiveFetchError{id, e})
+					return
+				}
+			}
+			failed := false
+			for event, e := range syncer.SyncManaged(work, raw) {
+				if e != nil {
+					if errors.Is(e, source.ErrManagedRealtimeFinality) {
+						yield(nil, errors.Join(store.ErrManagedLiveDeepReorg, e))
+					} else {
+						yield(nil, &runtimeLiveFetchError{id, e})
+					}
+					failed = true
+					break
+				}
+				if event.Type == "block" {
+					n, _ = uintQuantity(event.Block["number"])
+				}
+				if !emit(event, false) {
+					return
+				}
+				if event.Type == "reorg" {
+					return
+				}
+			}
+			if failed {
+				return
+			}
+			if !emit(source.SourceRealtimeEvent{Type: "head", Block: raw}, true) {
+				return
+			}
+		}
+	}
+	return seq, child, nil
 }
 
 func (r *RuntimeRunner) runContinuous(ctx context.Context, epoch *indexing.RuntimeEpoch, c store.ManagedLiveControl, headers map[uint64]indexing.Object, result RuntimeResult, ready func(bool)) (out RuntimeResult, runErr error) {

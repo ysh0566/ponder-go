@@ -7,11 +7,13 @@ import (
 	"github.com/ysh0566/ponder-go/indexing"
 	"github.com/ysh0566/ponder-go/store"
 	"math/big"
+	"sync"
 )
 
 // This is an optimization, never a proof store. Evicted identities are fetched
 // by their authenticated hash. Total history and orphan count cannot grow it.
 type runtimeLiveHeaders struct {
+	mu     sync.Mutex // Shared by the writer and Isolated recovery probes.
 	values map[string]indexing.Object
 	order  []string
 	limit  int
@@ -24,12 +26,16 @@ func newRuntimeLiveHeaders(limit int) *runtimeLiveHeaders {
 	return &runtimeLiveHeaders{values: map[string]indexing.Object{}, limit: limit}
 }
 func (h *runtimeLiveHeaders) get(hash string) indexing.Object {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	if raw := h.values[hash]; raw != nil {
 		return runtimeLight(raw)
 	}
 	return nil
 }
 func (h *runtimeLiveHeaders) put(raw indexing.Object) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	hash := fmt.Sprint(raw["hash"])
 	if _, present := h.values[hash]; !present {
 		h.order = append(h.order, hash)
