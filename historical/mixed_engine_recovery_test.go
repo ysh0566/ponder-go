@@ -15,6 +15,7 @@ import (
 	"github.com/ysh0566/ponder-go/indexing"
 	"github.com/ysh0566/ponder-go/internal/testpglite"
 	"github.com/ysh0566/ponder-go/internal/testpostgres"
+	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
 )
 
@@ -22,18 +23,23 @@ type mixedEngineCall struct {
 	name, checkpoint, tx string
 }
 
-func mixedEngineSource(t *testing.T, node *finiteRPC, g factoryTraceGolden, handler func(string) indexing.Handler) *config.SourceIndexingBuild {
+func mixedEngineSource(t *testing.T, node *finiteRPC, g factoryTraceGolden, ordering schema.Ordering, handler func(string) indexing.Handler) *config.SourceIndexingBuild {
 	t.Helper()
 	const parent = "0x1111111111111111111111111111111111111111"
 	const created = `{"type":"event","name":"Created","inputs":[{"name":"child","type":"address","indexed":true}]}`
+	// The isolated peer has both finalized and tentative callbacks when chain 1 forks.
+	peerWindow := 600
+	if ordering == schema.Isolated {
+		peerWindow = 1
+	}
 	raw := fmt.Sprintf(`{
-        "ordering":"multichain",
-        "chains":{"one":{"id":1,"rpc":%q,"reorgWindow":600},"two":{"id":2,"rpc":%q,"reorgWindow":600}},
+        "ordering":%q,
+        "chains":{"one":{"id":1,"rpc":%q,"reorgWindow":600},"two":{"id":2,"rpc":%q,"reorgWindow":%d}},
         "contracts":{
             "Factory":{"chain":{"one":{},"two":{}},"startBlock":1,"endBlock":4,"address":%q,"abi":[%s]},
             "Worker":{"chain":{"one":{},"two":{}},"startBlock":1,"endBlock":4,"includeCallTraces":true,
                 "includeTransactionReceipts":true,"abi":%s,"address":{"address":%q,"event":%s,"parameter":"child","startBlock":1,"endBlock":2}}
-        }}`, node.server.URL+"/1", node.server.URL+"/2", parent, created, g.ABI, parent, created)
+        }}`, ordering, node.server.URL+"/1", node.server.URL+"/2", peerWindow, parent, created, g.ABI, parent, created)
 	var callbacks []config.SourceIndexingFunction
 	for _, name := range append(slices.Clone(g.CallbackNames), "Factory:Created") {
 		callbacks = append(callbacks, config.SourceIndexingFunction{Name: name, Fn: handler(name)})
@@ -81,13 +87,57 @@ func mixedEngineExpected(t *testing.T, g factoryTraceGolden, branches map[uint64
 	return calls, rows
 }
 
+// Inspect committed rows through the business reader while the indexing owner
+// is open. Both engines must expose exactly the canonical rows for this chain.
+func checkMixedChainRows(ctx context.Context, reader store.QueryReader, head store.ManagedLiveHead, expected map[string]string) error {
+	cp, err := checkpoint.Decode(head.Checkpoint)
+	if err != nil {
+		return err
+	}
+	prefix := fmt.Sprintf("%d:", cp.ChainID)
+	want := make(map[string]string)
+	for key, value := range expected {
+		if strings.HasPrefix(key, prefix) {
+			height, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				return err
+			}
+			if height <= cp.BlockNumber {
+				want[key] = value
+			}
+		}
+	}
+	result, err := reader.QueryReadOnlyInNamespace(ctx, reader.Namespace(), "SELECT id, balance::text AS height FROM account WHERE chain_id = $1", cp.ChainID)
+	if err != nil {
+		return err
+	}
+	if len(result.Rows) != len(want) {
+		return fmt.Errorf("chain %d at block %d has %d rows, want %d", cp.ChainID, cp.BlockNumber, len(result.Rows), len(want))
+	}
+	for _, row := range result.Rows {
+		if want[fmt.Sprint(row["id"])] != fmt.Sprint(row["height"]) {
+			return fmt.Errorf("chain %d at block %d unexpected row %v", cp.ChainID, cp.BlockNumber, row)
+		}
+	}
+	return nil
+}
+
 func TestDualStoreMixedSourceEngineRecovery(t *testing.T) {
+	runMixedEngineTargets(t, schema.Multichain)
+}
+
+func TestDualStoreIsolatedMixedSourceEngineRecovery(t *testing.T) {
+	runMixedEngineTargets(t, schema.Isolated)
+}
+
+func runMixedEngineTargets(t *testing.T, ordering schema.Ordering) {
+	t.Helper()
 	for _, engine := range []string{"pglite/business", "pglite/sync", "postgres"} {
-		t.Run(engine, func(t *testing.T) { testDualStoreMixedSourceEngineRecovery(t, engine) })
+		t.Run(engine, func(t *testing.T) { testDualStoreMixedSourceEngineRecovery(t, engine, ordering) })
 	}
 }
 
-func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string) {
+func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string, ordering schema.Ordering) {
 	continuousRoot(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
@@ -106,8 +156,8 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string) {
 	var interrupted error
 	var failedAt mixedEngineCall
 	calls := map[uint64][]mixedEngineCall{}
-	onTrace := factoryTraceHandler(g, true)
-	source := mixedEngineSource(t, node.p, g, func(name string) indexing.Handler {
+	onTrace := factoryTraceHandlerForOrdering(g, true, ordering)
+	source := mixedEngineSource(t, node.p, g, ordering, func(name string) indexing.Handler {
 		return func(ctx context.Context, a *indexing.HandlerArgs) error {
 			chain := finiteChain(a)
 			tx, err := factoryTransferProperty(a, "transaction", "hash")
@@ -126,7 +176,7 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string) {
 			}
 			if name == "Factory:Created" {
 				child := a.Event.Get("args").(map[string]any)["child"]
-				_, err = a.Context.DB.InsertOne(ctx, "account", store.Row{"id": fmt.Sprintf("%d:Factory:Created:%v", chain, child), "balance": cp.BlockNumber}, store.Conflict{})
+				_, err = a.Context.DB.InsertOne(ctx, "account", factoryTraceAccount(ordering, chain, fmt.Sprintf("%d:Factory:Created:%v", chain, child), cp.BlockNumber), store.Conflict{})
 				return err
 			}
 			if err = onTrace(name)(ctx, a); err != nil {
@@ -162,6 +212,14 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string) {
 	})
 	f := newManagedFiniteFixture(t, backend, source)
 	storage := &f.options.Owned.Storage
+	if ordering == schema.Isolated {
+		storage.Ordering = ordering
+		storage.Schema.Tables[0] = schema.Table{Name: "account", PrimaryKey: []string{"chain_id", "id"}, Columns: []schema.Column{
+			{Name: "chain_id", Property: "chainId", Type: "integer", NotNull: true},
+			{Name: "id", Type: "text", NotNull: true},
+			{Name: "balance", Type: "bigint", NotNull: true},
+		}}
+	}
 	if pg != nil {
 		kill = func() error { pg.Kill(t); return nil }
 	} else {
@@ -179,7 +237,28 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string) {
 	}
 	var r *RuntimeRunner
 	forked, reorgs := false, 0
+	var peerAtPause, peerSafe store.ManagedLiveHead
+	var peerCalls []mixedEngineCall
 	opts.Live.OnProgress = func(ctx context.Context, e RuntimeLiveProgress) error {
+		if ordering == schema.Isolated && (e.Type == "paused" || e.Type == "reorg") {
+			c, err := r.Control(ctx)
+			if err != nil {
+				return err
+			}
+			if err := checkMixedChainRows(ctx, r.domains.BusinessReader(), c.Cursors[2], rows); err != nil {
+				return fmt.Errorf("healthy chain at %s: %w", e.Type, err)
+			}
+			if e.Type == "paused" {
+				peerAtPause, peerSafe = c.Cursors[2], c.SafeHeads[2]
+				peerCalls = slices.Clone(calls[2])
+				safe, err := checkpoint.Decode(peerSafe.Checkpoint)
+				if err != nil || safe.BlockNumber < 2 {
+					return fmt.Errorf("healthy chain factory and CALLs were not safe before the fork: %v", peerSafe)
+				}
+			} else if c.Cursors[2] != peerAtPause || c.SafeHeads[2] != peerSafe || !slices.Equal(calls[2], peerCalls) {
+				return fmt.Errorf("chain 1 rollback changed chain 2 cursor, safe head or callbacks")
+			}
+		}
 		if e.Type == "reorg" {
 			reorgs++
 		}
@@ -252,6 +331,14 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string) {
 		if attempt == 1 && (c.Serving || len(c.ReplayTargets) == 0) {
 			t.Fatalf("reopened before fork replay: serving=%t targets=%v", c.Serving, c.ReplayTargets)
 		}
+		if ordering == schema.Isolated {
+			if c.Cursors[2].Checkpoint < peerSafe.Checkpoint {
+				t.Fatalf("reopen %d lost the healthy chain's safe cursor %v: %v", attempt, peerSafe, c.Cursors[2])
+			}
+			if err := checkMixedChainRows(ctx, resumed.domains.BusinessReader(), c.Cursors[2], rows); err != nil {
+				t.Fatalf("healthy chain before resumed callbacks: %v", err)
+			}
+		}
 		calls = map[uint64][]mixedEngineCall{}
 		out, err := resumed.Run(ctx)
 		if err != nil || !out.Completed || !out.Recovered || !out.Ready {
@@ -276,6 +363,11 @@ func testDualStoreMixedSourceEngineRecovery(t *testing.T, engine string) {
 			t.Fatalf("reopen %d control %+v err=%v", attempt, final, err)
 		}
 		for chain, head := range final.Cursors {
+			if ordering == schema.Isolated {
+				if err := checkMixedChainRows(ctx, resumed.domains.BusinessReader(), head, rows); err != nil {
+					t.Fatal(err)
+				}
+			}
 			blocks := g.Old
 			if chain == 1 {
 				blocks = g.Fresh

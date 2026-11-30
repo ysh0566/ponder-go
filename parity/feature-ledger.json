@@ -3280,9 +3280,10 @@
       "evidence": [
         "parity/runs/native-mixed-source-reorg/RESULT.md",
         "parity/runs/native-mixed-engine-recovery/RESULT.md",
-        "parity/runs/native-dual-mixed-engine/RESULT.md"
+        "parity/runs/native-dual-mixed-engine/RESULT.md",
+        "parity/runs/native-isolated-mixed-engine/RESULT.md"
       ],
-      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default independent-store runner also covers engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules and multi-chain live Omnichain with separate stores remain open."
+      "remaining": "The native engine interruption cases cover a replacement contract CALL in all three modes and the dependent peer log in the two global modes. The default and Isolated independent-store runners also cover engine loss in a replacement factory-child CALL. Other mixed-source engine exit schedules and multi-chain live Omnichain with separate stores remain open."
     },
     {
       "id": "native-isolated-finalized",
@@ -3833,9 +3834,10 @@
         "packages/core/src/database/actions.test.ts"
       ],
       "evidence": [
-        "parity/runs/native-dual-mixed-engine/RESULT.md"
+        "parity/runs/native-dual-mixed-engine/RESULT.md",
+        "parity/runs/native-isolated-mixed-engine/RESULT.md"
       ],
-      "remaining": "The default dual-store runner covers one deterministic two-chain fork during a replacement CALL with factory log callbacks. Isolated mixed-source crashes, multi-chain live Omnichain with separate stores, host power loss and other interruption points remain open."
+      "remaining": "Default and Isolated dual-store runtimes cover a two-chain fork during a replacement CALL with factory log callbacks. The Isolated case checks the healthy chain before and after rollback and before resumed callbacks. Other interruption points, multi-chain live Omnichain with separate stores and host power loss remain open."
     }
   ]
 }
