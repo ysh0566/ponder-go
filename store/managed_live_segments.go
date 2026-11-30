@@ -255,6 +255,9 @@ func (m *ManagedLive) requireAcquisition(batch ManagedLiveBatch, acquired *Manag
 }
 
 func validateLiveControl(c ManagedLiveControl) error {
+	if err := validateOrderedCheckpoints(c); err != nil {
+		return err
+	}
 	if err := validateLogOnlyControl(c); err != nil {
 		return err
 	}
@@ -367,7 +370,7 @@ func planLiveBatch(opts ManagedLiveOptions, c ManagedLiveControl, batch ManagedL
 	before := cloneLiveHeads(cursors)
 	segments := make([]ManagedLiveSegment, 0, len(batch.Blocks))
 	predecessor := c.Tail
-	lastOmnichain := ""
+	lastOmnichain := c.OrderedCheckpoint
 	lastLog := c.LogOnlyLastEvent
 	var commonLimit string
 	if opts.runtimeOmnichain {
@@ -422,7 +425,7 @@ func planLiveBatch(opts ManagedLiveOptions, c ManagedLiveControl, batch ManagedL
 				return nil, nil, c, fmt.Errorf("%s block exceeds or differs from its chain finality", managedStorageOrdering(&opts))
 			}
 		}
-		if opts.runtimeOmnichain {
+		if opts.runtimeOmnichain || c.Version == managedLiveOmnichainContinuousVersion {
 			if commonLimit != "" && block.Head.Checkpoint > commonLimit {
 				return nil, nil, c, fmt.Errorf("omnichain block exceeds common finalized checkpoint")
 			}
@@ -458,6 +461,9 @@ func planLiveBatch(opts ManagedLiveOptions, c ManagedLiveControl, batch ManagedL
 		cursors[cp.ChainID] = block.Head
 	}
 	next := c
+	if c.Version == managedLiveOmnichainContinuousVersion {
+		next.OrderedCheckpoint = lastOmnichain
+	}
 	if logOnlyOptions(opts) {
 		next.LogOnlyLastEvent = lastLog
 	}

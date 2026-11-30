@@ -54,9 +54,8 @@ type ManagedLiveOptions struct {
 	runtimeBlockScan    bool
 	runtimeLogFilters   map[uint64][]filter.Object
 	runtimeLogCallbacks map[uint64][]filter.Object
-	// Single-chain Omnichain live writes use the source-position and global undo
-	// protocol while retaining Omnichain schema and deployment identity.
-	runtimeSingleOmnichain bool
+	// Continuous Omnichain retains the configured ordering in both store identities.
+	runtimeLiveOmnichain bool
 	// Populated on a local copy for planning after the page contents have been verified.
 	verifiedRangeParents map[ManagedLiveHead]ManagedLiveHead
 }
@@ -93,6 +92,10 @@ type ManagedLiveControl struct {
 	LogicalFinality     map[uint64]string          `json:"logicalFinality,omitempty"`
 	LogOnlyScanHeads    map[uint64]ManagedLiveHead `json:"logOnlyScanHeads,omitempty"`
 	LogOnlyLastEvent    string                     `json:"logOnlyLastEvent,omitempty"`
+
+	// Last executed and last irreversible block in a multi-chain Omnichain live journal.
+	OrderedCheckpoint     string `json:"orderedCheckpoint,omitempty"`
+	OrderedSafeCheckpoint string `json:"orderedSafeCheckpoint,omitempty"`
 }
 
 // ManagedLive reuses the finite owner's actual locks, lease lane and retained
@@ -121,13 +124,13 @@ func normalizeManagedLiveOptions(o IndependentStorageOptions, in ManagedLiveOpti
 		return ManagedLiveOptions{}, fmt.Errorf("managed live requires exactly the configured fresh finalized heads")
 	}
 	out := ManagedLiveOptions{
-		ManagedFiniteOptions:   base,
-		OpenID:                 in.OpenID,
-		FinalizedHeads:         map[uint64]ManagedLiveHead{},
-		resumeUnavailable:      in.resumeUnavailable,
-		runtimeOmnichain:       in.runtimeOmnichain,
-		runtimeSingleOmnichain: in.runtimeSingleOmnichain,
-		runtimeIsolated:        in.runtimeIsolated,
+		ManagedFiniteOptions: base,
+		OpenID:               in.OpenID,
+		FinalizedHeads:       map[uint64]ManagedLiveHead{},
+		resumeUnavailable:    in.resumeUnavailable,
+		runtimeOmnichain:     in.runtimeOmnichain,
+		runtimeLiveOmnichain: in.runtimeLiveOmnichain,
+		runtimeIsolated:      in.runtimeIsolated,
 	}
 	for _, chain := range base.Chains {
 		head, ok := in.FinalizedHeads[chain.ID]

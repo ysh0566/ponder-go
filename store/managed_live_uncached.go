@@ -19,10 +19,11 @@ func runtimeOptionsIdentityPayload(raw []byte, o ManagedLiveOptions) ([]byte, er
 	}
 	if o.runtimeInitial {
 		return json.Marshal(struct {
-			Runtime  json.RawMessage
-			RPCCache map[uint64]bool
-			Setup    bool
-		}{base, o.runtimeCachePolicy, o.runtimeSetup})
+			Runtime       json.RawMessage
+			RPCCache      map[uint64]bool
+			Setup         bool
+			LiveFactories bool `json:",omitempty"`
+		}{base, o.runtimeCachePolicy, o.runtimeSetup, o.multiChainOmnichainLive() && o.runtimeFactories})
 	}
 	if o.runtimeCachePolicy == nil {
 		return base, err

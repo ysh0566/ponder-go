@@ -11,6 +11,7 @@ import (
 const managedLiveRuntimeVersion = "managed-live-runtime-v5"
 const managedLiveIsolatedContinuousVersion = "managed-live-isolated-continuous-v1"
 const managedLiveIsolatedVersion = "managed-live-isolated-finalized-v1"
+const managedLiveOmnichainContinuousVersion = "managed-live-omnichain-continuous-v1"
 const managedLiveOmnichainVersion = "managed-live-omnichain-finalized-v11"
 const managedLiveContinuousVersion = "managed-live-continuous-v6"
 const managedLiveUncachedVersion = "managed-live-uncached-v7"
@@ -22,7 +23,7 @@ func isLiveRuntimeVersion(v string) bool {
 }
 
 func isContinuousRuntimeVersion(v string) bool {
-	return v == managedLiveIsolatedContinuousVersion || v == managedLiveContinuousVersion || v == managedLiveUncachedVersion || v == managedLiveSetupVersion || v == managedLiveSourceVersion || v == managedLiveFactoryVersion
+	return v == managedLiveOmnichainContinuousVersion || v == managedLiveIsolatedContinuousVersion || v == managedLiveContinuousVersion || v == managedLiveUncachedVersion || v == managedLiveSetupVersion || v == managedLiveSourceVersion || v == managedLiveFactoryVersion
 }
 
 type ManagedLiveRuntimeOptions struct {
@@ -38,6 +39,8 @@ type ManagedLiveRuntimeOptions struct {
 	// ResumeUnavailable allows continuous Isolated workers to open through a peer outage.
 	// A returning chain authenticates its stored position or enrolls from its first acquired baseline.
 	ResumeUnavailable bool
+	// In multi-chain Omnichain mode, supply complete blocks released by the
+	// global source watermark. The store verifies their order across commits.
 	Continuous        bool
 	Setup             bool
 	SourceCheckpoints bool
@@ -79,9 +82,6 @@ func openManagedLiveRuntime(ctx context.Context, o IndependentStorageOptions, in
 		if !in.SourceCheckpoints {
 			return nil, fmt.Errorf("%s requires source checkpoints", o.Ordering)
 		}
-		if in.Continuous && o.Ordering == schema.Omnichain && len(in.Chains) != 1 {
-			return nil, fmt.Errorf("multiple Omnichain chains currently require the bounded finalized runtime")
-		}
 		for _, chain := range in.Chains {
 			head, ok := in.FinalizedHeads[chain.ID]
 			if !ok && in.ResumeUnavailable {
@@ -96,7 +96,7 @@ func openManagedLiveRuntime(ctx context.Context, o IndependentStorageOptions, in
 			}
 		}
 		in.runtimeOmnichain = o.Ordering == schema.Omnichain && !in.Continuous
-		in.runtimeSingleOmnichain = o.Ordering == schema.Omnichain && in.Continuous
+		in.runtimeLiveOmnichain = o.Ordering == schema.Omnichain && in.Continuous
 		in.runtimeIsolated = o.Ordering == schema.Isolated
 	}
 	opts, err := normalizeManagedLiveOptions(o, in.ManagedLiveOptions)
