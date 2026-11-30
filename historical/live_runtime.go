@@ -49,13 +49,14 @@ type RuntimeOptions struct {
 	// OmnichainFinalityPollInterval lets Open wait for a bounded Omnichain range
 	// to reach its finalized ends and setup boundary. Zero checks once.
 	OmnichainFinalityPollInterval time.Duration
-	// OmnichainFinalizedPrefix commits the currently finalized common prefix of
-	// a bounded job. Run returns without activating if some ends are still ahead.
+	// OmnichainFinalizedPrefix commits the currently finalized common prefix. Sources
+	// may omit endBlock. Run returns without activating while any source
+	// is open-ended or has a future end.
 	// Reopen the same deployment with a fresh OpenID to continue.
 	OmnichainFinalizedPrefix bool
 	// Historical.QuerySize is the historical event query budget across chains (1..12000).
 	// Zero uses 12000. MaxQueryParameters controls batched sync writes in all orderings.
-	// Bounded Omnichain accepts Clock. Bounded Isolated and Omnichain accept
+	// Omnichain snapshots accept Clock. Bounded Isolated and Omnichain snapshots accept
 	// OnCommitted after persisting each group and its safe checkpoint. RetryWait
 	// schedules PostgreSQL transaction-conflict retries during setup and backfill.
 	Historical                   Options
@@ -176,7 +177,7 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 		return nil, fmt.Errorf("this mode does not support historical OnCommitted: bounded Isolated or Omnichain required")
 	}
 	if o.OmnichainFinalizedPrefix && (b.Ordering != "omnichain" || o.Live != nil || o.OmnichainFinalityPollInterval != 0) {
-		return nil, fmt.Errorf("OmnichainFinalizedPrefix requires a bounded Omnichain snapshot without finality polling")
+		return nil, fmt.Errorf("OmnichainFinalizedPrefix requires an Omnichain snapshot without Live or finality polling")
 	}
 	if o.OmnichainFinalityPollInterval < 0 || (o.OmnichainFinalityPollInterval > 0 && b.Ordering != "omnichain") {
 		return nil, fmt.Errorf("OmnichainFinalityPollInterval requires a nonnegative interval and Omnichain ordering")
@@ -232,7 +233,7 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 			return nil, fmt.Errorf("runtime chain requires callbacks")
 		}
 		if b.Ordering == "omnichain" {
-			dense, err := omnichainDenseCallbacks(b.EventCallbacks[i])
+			dense, err := omnichainDenseCallbacks(b.EventCallbacks[i], o.OmnichainFinalizedPrefix)
 			if err != nil {
 				return nil, err
 			}
@@ -289,7 +290,7 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 	}
 	r.build = b
 	r.indexingTime = metrics.NewIndexingTimeline(chainNames, b.Ordering == "omnichain")
-	plan, err := managedPlanWithUnbounded(b, o.Live != nil)
+	plan, err := managedPlanWithUnbounded(b, o.Live != nil || o.OmnichainFinalizedPrefix)
 	if err != nil {
 		return nil, err
 	}

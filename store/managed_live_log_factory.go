@@ -16,12 +16,17 @@ func logSourceBounds(f filter.Object) (uint64, uint64, error) {
 	var from uint64
 	var ok bool
 	if v := f["fromBlock"]; v != nil && !filter.IsUndefined(v) {
-		if from, ok = logOnlyQuantity(v); !ok {
+		if from, ok = logOnlyQuantity(v); !ok || from >= ManagedOpenEndBlock {
 			return 0, 0, ErrManagedLiveBatchConflict
 		}
 	}
-	to, ok := logOnlyQuantity(f["toBlock"])
-	if !ok || from > to {
+	to := ManagedOpenEndBlock
+	if v := f["toBlock"]; v != nil && !filter.IsUndefined(v) {
+		if to, ok = logOnlyQuantity(v); !ok || to >= ManagedOpenEndBlock {
+			return 0, 0, ErrManagedLiveBatchConflict
+		}
+	}
+	if from > to {
 		return 0, 0, ErrManagedLiveBatchConflict
 	}
 	return from, to, nil

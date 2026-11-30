@@ -1173,7 +1173,7 @@ return err
 
 #### 分次回填双库 Omnichain
 
-区间较长时，可让一次运行提交各链共同确认的部分。为所有来源配置结束高度，等每条链的起点在本链最终确认后，设置 `OmnichainFinalizedPrefix`。配置了 `setup` 的作业还须等它使用的区块落在各链共同确认的位置以内。各链区块时间相同时，运行器按链 ID 排序。
+区间较长时，可让一次运行提交各链共同确认的部分。等每条链的起点在本链最终确认后，设置 `OmnichainFinalizedPrefix`。需要长期索引的来源可以省略 `endBlock`，同一个项目可以保留其他来源的结束高度。配置了 `setup` 的作业还须等它使用的区块落在各链共同确认的位置以内。各链区块时间相同时，运行器按链 ID 排序。
 
 下面的函数返回本次运行后部署是否就绪。调用方每次传入新的 `openID`，保留原有存储、配置和 `BuildID`。使用 PGlite 时将构造函数换成 `historical.OpenRuntimePGlite`。
 
@@ -1190,7 +1190,9 @@ func backfillPrefix(ctx context.Context, opts historical.RuntimeOptions, openID 
 }
 ```
 
-此模式适用于有限区间，保留 `Live` 和 `OmnichainFinalityPollInterval` 的零值。如果仍有链的结束块待确认，`Run` 正常返回，`Ready` 和 `Completed` 都为 `false`。已提交的业务写入和检查点保存在数据库中。使用相同的链头重开不会重复入账。所有结束块在本链最终确认后，运行器按全局顺序补齐剩余回调，再发布部署并报告就绪。[双后端回填与中断恢复](../parity/runs/native-omnichain-finalized-prefix/RESULT.md)
+此模式保留 `Live` 和 `OmnichainFinalityPollInterval` 的零值。只要有事件源省略了 `endBlock`，每次调用只回填本次打开时各链共同确认的区块，随后返回 `Ready=false`、`Completed=false`。例如，A 链长期监听区块、B 链长期监听合约日志时，B 的节点落后会暂缓 A 上较晚的回调。用新的 `OpenID` 重开同一部署，B 追上后，两链可按 checkpoint 顺序继续写入。要跟上后续已确认区块，由调用方再次调用上面的函数。[双链验证](../parity/runs/native-open-ended-finalized-prefix/RESULT.md)
+
+如果所有来源都设有结束高度，且仍有链的结束块待确认，`Run` 正常返回，`Ready` 和 `Completed` 都为 `false`。已提交的业务写入和检查点保存在数据库中。使用相同的链头重开不会重复入账。所有结束块在本链最终确认后，运行器按全局顺序补齐剩余回调，再发布部署并报告就绪。[双后端回填与中断恢复](../parity/runs/native-omnichain-finalized-prefix/RESULT.md)
 
 通过 `runtime.LaunchApplication` 启动这个作业时，部分回填结束后 HTTP 继续监听。`/health` 返回 200，`/ready` 保持 503。要继续回填，先正常停止这个进程以释放两库，再使用新的 `OpenID` 启动同一部署。各链的结束区块都达到最终性并处理完毕后，`/ready` 返回 200。使用 `runtime.PublishViewsOnReady` 时，部分回填结束后查询视图仍指向原部署。[HTTP 就绪与视图切换验证](../parity/runs/native-prefix-application-readiness/RESULT.md)
 

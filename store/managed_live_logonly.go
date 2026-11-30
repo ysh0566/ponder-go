@@ -183,8 +183,7 @@ func normalizeLogOnlyFilters(in map[uint64][]filter.Object, o ManagedLiveOptions
 		blockSources := map[string]bool{}
 		for _, f := range rows {
 			id, ie := logOnlyQuantity(f["chainId"])
-			from, fe := logOnlyQuantity(filter.FilterFromBlock(f))
-			to, te := logOnlyQuantity(filter.FilterToBlock(f))
+			from, to, err := logSourceBounds(f)
 			kind := f["type"]
 			if kind == "block" {
 				period, validPeriod := RuntimeBlockPeriod(f["interval"])
@@ -197,11 +196,20 @@ func normalizeLogOnlyFilters(in map[uint64][]filter.Object, o ManagedLiveOptions
 			} else if kind != "log" && kind != "transaction" && kind != "transfer" && !(kind == "trace" && f["callType"] == "CALL") {
 				return nil, ErrManagedLiveBatchConflict
 			}
-			if !ie || !fe || !te || id != c.ID || from > to || (!o.runtimeFactories && len(filter.GetFilterFactories(f)) != 0) {
+			if !ie || err != nil || id != c.ID || (!o.runtimeFactories && len(filter.GetFilterFactories(f)) != 0) {
 				return nil, ErrManagedLiveBatchConflict
 			}
-			first, last = min(first, from), max(last, to)
 			for _, factory := range filter.GetFilterFactories(f) {
+				birthStart, birthEnd, err := logSourceBounds(factory)
+				if err != nil {
+					return nil, err
+				}
+				// An open factory can discover children through the last
+				// subscribed event. Discovery alone does not extend the job.
+				if birthEnd == ManagedOpenEndBlock {
+					birthEnd = o.EndBlocks[c.ID]
+				}
+				from, to = min(from, birthStart), max(to, birthEnd)
 				fid, ok := logOnlyQuantity(factory["chainId"])
 				key, hasID := factory["id"].(string)
 				parts := filter.FactoryFragmentIDs(factory)
@@ -213,6 +221,7 @@ func normalizeLogOnlyFilters(in map[uint64][]filter.Object, o ManagedLiveOptions
 					return nil, ErrManagedLiveBatchConflict
 				}
 			}
+			first, last = min(first, from), max(last, to)
 			if _, e := logFragmentRanges(f, from, to); e != nil {
 				return nil, e
 			}
