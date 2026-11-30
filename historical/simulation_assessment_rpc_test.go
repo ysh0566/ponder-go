@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -64,6 +63,16 @@ func assessmentRPCServer(t *testing.T, path string) *httptest.Server {
 		}
 		chains[name] = chain
 	}
+	return serveAssessmentRPC(t, func(name, key string) (json.RawMessage, error) {
+		if result, ok := chains[name][key]; ok {
+			return result, nil
+		}
+		return nil, fmt.Errorf("unrecorded RPC %s", key)
+	})
+}
+
+func serveAssessmentRPC(t *testing.T, lookup func(name, key string) (json.RawMessage, error)) *httptest.Server {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID     json.RawMessage
@@ -76,11 +85,11 @@ func assessmentRPCServer(t *testing.T, path string) *httptest.Server {
 		}
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		key := assessmentRPCKey(req.Method, req.Params)
-		result, ok := chains[name][key]
+		result, err := lookup(name, key)
 		w.Header().Set("Content-Type", "application/json")
 		reply := map[string]any{"jsonrpc": "2.0", "id": req.ID}
-		if !ok {
-			t.Errorf("%s: unrecorded RPC %s", name, key)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
 			reply["error"] = map[string]any{"code": -32602, "message": "unrecorded RPC"}
 		} else {
 			reply["result"] = result
@@ -95,13 +104,27 @@ func assessmentRPCServer(t *testing.T, path string) *httptest.Server {
 
 func TestSimulationAssessmentRPC(t *testing.T) {
 	root := filepath.Join("..", "parity", "simulation", "assessment")
-	server := assessmentRPCServer(t, filepath.Join(root, "rpc-first-block.json.gz"))
+	runAssessmentRPC(t, root, "reference-first-block.json", runAssessmentRuntime, func(t *testing.T) *httptest.Server {
+		return assessmentRPCServer(t, filepath.Join(root, "rpc-first-block.json.gz"))
+	})
+}
+
+type assessmentHead struct {
+	Number uint64
+	Hash   string
+}
+
+type assessmentRun func(*testing.T, string, *config.SourceConfiguration, *assessment.Application, map[uint64]assessmentHead) finiteFixture
+
+func runAssessmentRPC(t *testing.T, root, file string, run assessmentRun, newServer func(*testing.T) *httptest.Server) {
+	t.Helper()
 	var reference struct {
 		Project json.RawMessage
+		Heads   map[uint64]assessmentHead
 		Streams map[string]assessment.Stream
 		Rows    []map[string]any
 	}
-	input, err := os.ReadFile(filepath.Join(root, "reference-first-block.json"))
+	input, err := os.ReadFile(filepath.Join(root, file))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,53 +133,24 @@ func TestSimulationAssessmentRPC(t *testing.T) {
 	if err := decoder.Decode(&reference); err != nil {
 		t.Fatal(err)
 	}
-	if len(reference.Rows) != 3 || len(reference.Streams) != 3 {
+	if len(reference.Rows) != 3 || len(reference.Streams) != 3 || len(reference.Heads) != 3 {
 		t.Fatal("incomplete three-chain reference")
-	}
-	// The pinned project supplies ordered declarations and a reserved hostname.
-	raw := bytes.ReplaceAll(reference.Project, []byte("http://assessment.invalid/"), []byte(server.URL+"/"))
-	cfg, err := config.ParseSourceConfiguration(raw)
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, backend := range []string{"postgres", "pglite"} {
 		t.Run(backend, func(t *testing.T) {
-			app := assessment.New()
-			build, err := config.BuildRuntimeSourceIndexing(t.Context(), cfg, config.SourceBuildOptions{}, app.Functions)
+			server := newServer(t)
+			// The pinned project supplies ordered declarations and a reserved hostname.
+			raw := bytes.ReplaceAll(reference.Project, []byte("http://assessment.invalid/"), []byte(server.URL+"/"))
+			cfg, err := config.ParseSourceConfiguration(raw)
 			if err != nil {
 				t.Fatal(err)
 			}
-			fixture := newManagedFiniteFixture(t, backend, build)
-			fixture.options.Owned.Storage.Schema = assessment.Schema()
-			runner := runtimeOpen(t, backend, RuntimeOptions{
-				BuildID: "assessment-first-block", OpenID: "initial", SourceCheckpoints: true, Historical: runtimeFixtureInput(fixture),
-			})
-			result, err := runner.Run(t.Context())
-			if err != nil || !result.Completed || !result.Ready {
-				t.Fatalf("run: %+v, %v", result, err)
-			}
+			app := assessment.New()
+			fixture := run(t, backend, cfg, app, reference.Heads)
 			for name, want := range reference.Streams {
 				if got := app.Stream(name); got != want {
 					t.Errorf("%s callback stream: got %+v, want %+v", name, got, want)
 				}
-			}
-			control, err := runner.Control(t.Context())
-			if err != nil || len(control.Cursors) != len(reference.Rows) {
-				t.Fatalf("chain cursors: %+v, %v", control.Cursors, err)
-			}
-			for _, row := range reference.Rows {
-				id, err := row["chain_id"].(json.Number).Int64()
-				if err != nil {
-					t.Fatal(err)
-				}
-				cursor := control.Cursors[uint64(id)]
-				cp, err := checkpoint.Decode(cursor.Checkpoint)
-				if err != nil || cp.ChainID != uint64(id) || strconv.FormatUint(cp.BlockNumber, 10) != row["block_number"] || cursor.Hash != row["block_hash"] {
-					t.Fatalf("chain %d cursor: %+v, %v", id, cursor, err)
-				}
-			}
-			if err := runner.Close(t.Context()); err != nil {
-				t.Fatal(err)
 			}
 			managedInspect(t, fixture, func(db store.Backend) {
 				query := fmt.Sprintf(`SELECT chain_id, block_number::text, block_hash, log_index, transaction_hash, transaction_index FROM "%s".state ORDER BY chain_id`, fixture.options.Owned.Storage.BusinessNamespace)
@@ -174,4 +168,36 @@ func TestSimulationAssessmentRPC(t *testing.T) {
 			})
 		})
 	}
+}
+
+func runAssessmentRuntime(t *testing.T, backend string, cfg *config.SourceConfiguration, app *assessment.Application, heads map[uint64]assessmentHead) finiteFixture {
+	t.Helper()
+	build, err := config.BuildRuntimeSourceIndexing(t.Context(), cfg, config.SourceBuildOptions{}, app.Functions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := newManagedFiniteFixture(t, backend, build)
+	fixture.options.Owned.Storage.Schema = assessment.Schema()
+	runner := runtimeOpen(t, backend, RuntimeOptions{
+		BuildID: "assessment-rpc", OpenID: "initial", SourceCheckpoints: true, Historical: runtimeFixtureInput(fixture),
+	})
+	result, err := runner.Run(t.Context())
+	if err != nil || !result.Completed || !result.Ready {
+		t.Fatalf("run: %+v, %v", result, err)
+	}
+	control, err := runner.Control(t.Context())
+	if err != nil || len(control.Cursors) != len(heads) {
+		t.Fatalf("chain cursors: %+v, %v", control.Cursors, err)
+	}
+	for id, head := range heads {
+		cursor := control.Cursors[id]
+		cp, err := checkpoint.Decode(cursor.Checkpoint)
+		if err != nil || cp.ChainID != id || cp.BlockNumber != head.Number || cursor.Hash != head.Hash {
+			t.Fatalf("chain %d cursor: %+v, want %+v, %v", id, cursor, head, err)
+		}
+	}
+	if err := runner.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return fixture
 }

@@ -86,17 +86,17 @@ test.each(["reference.json", "reference-first-block.json"])("assessment callback
       streams[name] = { logs, calls, sha256: digest.digest("hex") };
     }
   }, async client => (await client.query("SELECT * FROM public.state ORDER BY chain_id")).rows);
-  const result = { streams, rows };
-  if (fileName === "reference-first-block.json") {
-    // Keep the seed's chain, contract and ABI declaration order in the RPC replay.
-    const project = structuredClone(cfg);
-    for (const [name, chain] of Object.entries(project.chains)) {
-      Object.assign(chain, { rpc: "http://assessment.invalid/" + name, reorgWindow: 0, cacheRpcRequests: false });
-      const range = project.contracts.weth9.chain[name];
-      range.endBlock = range.startBlock;
-    }
-    result.project = project;
+  // Preserve declaration order and pin finality to the end of the replayed window.
+  const project = structuredClone(cfg);
+  const heads = {};
+  for (const [name, chain] of Object.entries(project.chains)) {
+    Object.assign(chain, { rpc: "http://assessment.invalid/" + name, reorgWindow: 0, cacheRpcRequests: false });
+    const range = project.contracts.weth9.chain[name];
+    if (fileName === "reference-first-block.json") range.endBlock = range.startBlock;
+    const { number, hash } = archive[name][range.endBlock - range.startBlock].header;
+    heads[chain.id] = { number, hash };
   }
+  const result = { streams, rows, project, heads };
   const file = path.join(here, fileName);
   if (process.env.PONDER_WRITE_REFERENCE === "1") fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
   else assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));

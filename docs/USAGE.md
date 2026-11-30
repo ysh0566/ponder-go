@@ -1666,6 +1666,16 @@ export PONDER_M44_TEST_ROOT="$(mktemp -d)"
 go test -tags simulation -p 1 -count=1 -timeout=10m -v -run '^TestSimulationAssessmentRPC$' ./historical
 ```
 
+要对账完整的 753 个区块，先用 Python 3 将原始 RPC 响应保存到测试目录。采集器读取每段区间的前一个区块头，以及区间内的完整交易、调用树和 WETH 转账日志。本次采集目录约占 168 MiB，数据库另占空间。再次运行同一命令可以复用已有文件。使用自己的节点时，用 `PONDER_RPC_URL_1`、`PONDER_RPC_URL_10`、`PONDER_RPC_URL_8453` 指定 Ethereum、Optimism 和 Base 的归档 RPC。如需单独指定支持 `debug_traceBlockByNumber` 的节点，使用对应的 `PONDER_TRACE_RPC_URL_<链 ID>`。
+
+```sh
+export PONDER_ASSESSMENT_RPC_ARCHIVE="$(mktemp -d)"
+python3 parity/simulation/assessment/capture_rpc.py "$PONDER_ASSESSMENT_RPC_ARCHIVE"
+go test -tags 'simulation assessmentarchive' -p 1 -count=1 -timeout=2h -v -run '^TestSimulationAssessmentRPCRange$' ./historical
+```
+
+完整区间测试使用双库的已最终确认历史回填入口，从本地 HTTP 服务读取保存的响应。PostgreSQL 和 PGlite 分别使用新建的命名空间。测试核对每条链在 RPC 上的结束区块哈希、回调数量和顺序、关闭数据库后重新读取的扫描检查点，以及业务表的全部字段。Optimism 最后一条匹配日志位于 136,213,549 块，运行器处理到 136,213,550 块。已写入的业务行和扫描结束位置分别核对。[固定参考结果](../parity/simulation/assessment/reference.json)
+
 ## 复现 Uniswap V3 Flash 历史对账
 
 从仓库根目录运行下列命令。需要 Go 1.25 或以上版本、已安装的 PGlite 驱动，以及指向测试专用 PostgreSQL 数据库的 `PONDER_TEST_POSTGRES`。Go 测试从 CLI 生成 `uniswap-v3-flash` 项目，使用仓库内的历史记录，可以离线回放链上事件。
