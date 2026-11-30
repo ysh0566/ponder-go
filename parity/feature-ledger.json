@@ -517,15 +517,17 @@
       "implementation_files": [
         "bridge/pglite.mjs",
         "store/backend.go",
-        "store/notifications.go"
+        "store/notifications.go",
+        "store/reorg.go"
       ],
       "upstream_sources": [
         "packages/core/src/utils/pglite.ts"
       ],
       "evidence": [
-        "parity/runs/native-pglite-queued-cancel/RESULT.md"
+        "parity/runs/native-pglite-queued-cancel/RESULT.md",
+        "parity/runs/native-pglite-submitted-cancel/RESULT.md"
       ],
-      "remaining": "Go contexts cancel waits for a PGlite connection or transaction statement and are checked after argument encoding. Immediate interruption after SQL submission remains open on PGlite 0.2.13.",
+      "remaining": "A canceled statement in an explicit transaction can return before the engine replies. The driver then drains the result and rolls back the transaction. Direct autocommit statements wait for the engine result. Interrupting the actual computation inside PGlite 0.2.13 remains open.",
       "native_test_files": [
         "store/pglite_context_test.go",
         "store/store_test.go",

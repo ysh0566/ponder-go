@@ -1419,7 +1419,9 @@ env -u PONDER_LOCAL_DATABASE_URL -u DATABASE_PRIVATE_URL -u DATABASE_URL -u POND
 
 PGlite 每个实例有一个 SQL 连接。一个事务占用连接时，排队的 `Query`、`Exec`、`Begin` 和 `store.Listen` 会在各自的 Go `context` 取消或超时时返回，调用方可用 `errors.Is` 判断 `context.Canceled` 或 `context.DeadlineExceeded`。排队请求的取消不影响占用连接的事务。同一事务内并发提交的语句逐条发送，等待中的语句也可取消。
 
-驱动会在参数编码完成后、写入引擎前再次检查取消状态。SQL 一旦发出，调用会等待真实的数据库结果。调用 `Commit` 时若上下文已经取消，驱动会回滚事务。如果取消发生在提交命令发出之后，则以数据库返回的提交结果为准。PGlite 0.2.13 仍缺少用于中断执行中 SQL 的查询接口。若写语句执行期间超时，随后用新的有效上下文提交事务，该写入仍可能生效。要放弃这笔事务，请显式调用 `Rollback`。[PGlite 的信号实现](https://github.com/electric-sql/pglite/blob/c747bcffca8e67cdc4baf1fd7fd6034c1473804a/patches/postgresql-wasm-16.4/src-backend-storage-ipc-signalfuncs.c.diff) · [驱动实现](../store/backend.go) · [取消、回滚与连接复用验证](../parity/runs/native-pglite-queued-cancel/RESULT.md)
+驱动在参数编码完成后、写入引擎前会再次检查取消状态。如果显式事务的 `Query` 或 `Exec` 已经发出、调用方还在等待结果，取消该语句的上下文会让调用返回 `context.Canceled` 或 `context.DeadlineExceeded`。后台接收这条语句的结果，随后回滚整笔事务，包括此前成功的写入。此时用新的上下文调用 `Commit` 仍会收到原取消错误。需要确认清理完成时可调用 `Rollback`。如果引擎无法确认回滚，驱动会关闭这条 SQL 通道。[事务取消和连接复用测试](../parity/runs/native-pglite-submitted-cancel/RESULT.md)
+
+通过 `QueryReadOnlyInNamespace` 发出的只读查询可以在取消后直接返回。对 PGlite 0.2.13，后台 SQL 仍会继续计算，期间其他请求要等连接可用。直接在 `Backend` 上执行的自动提交 SQL 会返回引擎的实际结果。调用 `Transaction.Commit` 时若上下文已取消，驱动会回滚。提交命令发出后则以数据库返回的结果为准。[PGlite 信号实现](https://github.com/electric-sql/pglite/blob/c747bcffca8e67cdc4baf1fd7fd6034c1473804a/patches/postgresql-wasm-16.4/src-backend-storage-ipc-signalfuncs.c.diff) · [驱动实现](../store/backend.go)
 
 生成项目优先使用 `PONDER_LOCAL_DATABASE_URL` 指定的 PostgreSQL，其次使用 `PONDER_PGLITE_DIR` 指定的目录。两者均未设置时，依次检查 `DATABASE_PRIVATE_URL`、`DATABASE_URL`，最后使用默认 PGlite 目录。相对路径从 Go 项目目录解析。需要稳定的视图名称时，`start --views-schema` 会在首次追上链头后发布视图。独立的 `ponder serve` 使用 PostgreSQL。[上游独立查询范围](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/bin/commands/serve.ts#L102-L109)
 
