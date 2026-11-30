@@ -211,6 +211,55 @@ func (r *RuntimeRunner) refetchOmnichainBlock(ctx context.Context, chain source.
 	return events, r.validateOmnichainPartition(block.id, events, block.head)
 }
 
+// Bound extraction itself by the last complete, authenticated block at or
+// below the shared checkpoint. A faster chain's remaining logs and traces are
+// fetched on a later opening, when their callbacks can actually commit.
+func (r *RuntimeRunner) finalizedPrefixBatches(ctx context.Context, options source.SourceHistoricalCoordinatorOptions, control store.ManagedLiveControl, proofs map[uint64]*runtimeLineage) iter.Seq2[[]source.SourceEventGroup, error] {
+	return func(yield func([]source.SourceEventGroup, error) bool) {
+		var chains []source.SourceHistoricalChain
+		watermark := r.omnichainWatermark()
+		for _, chain := range options.Chains {
+			id := chain.Local.ChainID
+			next, err := store.ManagedLiveNextBlock(control, id)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			// Configured source heights are bounded by the JavaScript safe integer limit.
+			lo, hi := next, control.HistoryCuts[id]+1
+			for lo < hi {
+				mid := lo + (hi-lo)/2
+				head, err := proofs[id].head(mid)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				if head.Checkpoint <= watermark {
+					lo = mid + 1
+				} else {
+					hi = mid
+				}
+			}
+			if lo == next {
+				continue
+			}
+			last, err := proofs[id].head(lo - 1)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			progress := *chain.Local.Progress
+			progress.End = runtimeCursorHeader(last)
+			chain.Local.Progress = &progress
+			chains = append(chains, chain)
+		}
+		if len(chains) != 0 {
+			options.Chains, options.BuildChains = chains, chains
+			source.FinalizedSourceOmnichain(ctx, options)(yield)
+		}
+	}
+}
+
 func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexing.RuntimeEpoch, control store.ManagedLiveControl, proofs map[uint64]*runtimeLineage, result RuntimeResult, window *metrics.BackfillWindow, hadCursors bool) (out RuntimeResult, err error) {
 	out = result
 	defer func() {
@@ -245,7 +294,14 @@ func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexi
 		return out, err
 	}
 	options := source.SourceHistoricalCoordinatorOptions{Chains: chains, BuildChains: chains, CrashRecovery: crash, QuerySize: r.options.Historical.QuerySize, Clock: r.options.Historical.Clock}
+	partial := false
+	for id, end := range r.ends {
+		partial = partial || control.HistoryCuts[id] < end
+	}
 	batches := source.FinalizedSourceOmnichain(epoch.Context(), options)
+	if partial {
+		batches = r.finalizedPrefixBatches(epoch.Context(), options, control, proofs)
+	}
 	for groups, e := range timedHistoricalGroups(ctx, batches) {
 		if e != nil {
 			return out, e
@@ -357,16 +413,37 @@ func (r *RuntimeRunner) runOmnichainFinalized(ctx context.Context, epoch *indexi
 			}
 		}
 	}
-	for _, chain := range r.build.Chains {
-		id := runtimeChainID(chain)
-		if !r.sparseChains[id] && !store.ManagedLiveReachedBlock(control, id, r.ends[id]) {
-			return out, fmt.Errorf("omnichain historical coordinator ended before complete final range")
+	// Dense sources must consume every eligible block, even on a partial opening.
+	watermark := r.omnichainWatermark()
+	for id, cut := range control.HistoryCuts {
+		if r.sparseChains[id] || store.ManagedLiveReachedBlock(control, id, cut) {
+			continue
 		}
+		if partial {
+			next, err := store.ManagedLiveNextBlock(control, id)
+			if err != nil {
+				return out, err
+			}
+			head, err := proofs[id].head(next)
+			if err != nil {
+				return out, err
+			}
+			if head.Checkpoint > watermark {
+				continue
+			}
+		}
+		return out, fmt.Errorf("omnichain historical coordinator ended before complete final range on chain %d", id)
 	}
 	if _, err = epoch.Seal(ctx); err != nil {
 		return out, err
 	}
 	epoch = nil
+	if partial {
+		for _, h := range times {
+			h.Finish()
+		}
+		return out, nil
+	}
 	if len(r.sparseChains) != 0 {
 		err = r.domains.ActivatePagedLogOnlyRuntime(ctx, r.nextID("omni-activate"), control.Cursors, func(chain, number uint64) (store.ManagedLiveHead, error) { return proofs[chain].head(number) })
 	} else {

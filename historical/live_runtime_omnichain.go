@@ -72,8 +72,8 @@ func (r *RuntimeRunner) setupLineageCheck(i int, id uint64) func(uint64, store.M
 	}
 }
 
-// Each event range must be locally finalized. Setup reads run before event
-// ordering begins and remain bounded by the common finalized checkpoint.
+// Snapshot mode admits unfinished ranges. Setup reads always run before
+// event ordering begins and require a common finalized checkpoint.
 func (r *RuntimeRunner) validateOmnichainFinalizedRange(ctx context.Context, requesters []rpc.Requester) error {
 	watermark := r.omnichainWatermark()
 	// A future height can wait. Still authenticate every height already
@@ -118,11 +118,15 @@ func (r *RuntimeRunner) validateOmnichainFinalizedRange(ctx context.Context, req
 		end := r.ends[id]
 		hasSetup := len(r.build.SetupCallbacks[i]) != 0
 		setupHeight := max(r.starts[id], r.lastSetupBlock(i))
-		if err := checkHeight(end, "end", hasSetup && setupHeight == end); err != nil {
+		if r.options.OmnichainFinalizedPrefix && end > final.BlockNumber {
+			if r.starts[id] > final.BlockNumber {
+				return fmt.Errorf("chain %d start block %d exceeds chain finality", id, r.starts[id])
+			}
+		} else if err := checkHeight(end, "end", hasSetup && setupHeight == end); err != nil {
 			return fmt.Errorf("chain %d end block %d: %w", id, end, err)
 		}
 		// A setup-only contract can set its default RPC height past the last event.
-		if hasSetup && setupHeight != end {
+		if hasSetup && (setupHeight != end || end > final.BlockNumber) {
 			if err := checkHeight(setupHeight, "setup block", true); err != nil {
 				return fmt.Errorf("chain %d setup block %d: %w", id, setupHeight, err)
 			}

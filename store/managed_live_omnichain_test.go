@@ -79,3 +79,26 @@ func TestLegacyLiveRejectsOmnichainWireFields(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOmnichainFinalizedPrefixActivation(t *testing.T) {
+	_, opts := liveTestOptions()
+	opts.runtimeOmnichain = true
+	opts.EndBlocks = map[uint64]uint64{1: 4, 10: 4}
+	m := &ManagedLive{opts: opts}
+	control := ManagedLiveControl{
+		Version: managedLiveOmnichainVersion, HistoryCuts: m.historyCuts(),
+		Cursors: opts.FinalizedHeads, LogicalCursors: map[uint64]string{},
+	}
+	for id, head := range control.Cursors {
+		control.LogicalCursors[id] = head.Checkpoint
+	}
+	if !m.canActivateHeads(control, control.Cursors) {
+		t.Fatal("all configured ends have been reached")
+	}
+	// Both physical cursors still equal their local cuts, but the next
+	// opening can contribute more events on chain 10.
+	m.opts.EndBlocks[10] = 5
+	if m.canActivateHeads(control, control.Cursors) {
+		t.Fatal("local cuts prematurely activated an unfinished deployment")
+	}
+}

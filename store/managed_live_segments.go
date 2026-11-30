@@ -369,7 +369,20 @@ func planLiveBatch(opts ManagedLiveOptions, c ManagedLiveControl, batch ManagedL
 	predecessor := c.Tail
 	lastOmnichain := ""
 	lastLog := c.LogOnlyLastEvent
+	var commonLimit string
 	if opts.runtimeOmnichain {
+		// While an end is in the future, a slower peer can still contribute
+		// callbacks after its finalized checkpoint. Keep those later blocks pending.
+		partial := false
+		for id, final := range opts.FinalizedHeads {
+			partial = partial || c.HistoryCuts[id] < opts.EndBlocks[id]
+			if commonLimit == "" || final.Checkpoint < commonLimit {
+				commonLimit = final.Checkpoint
+			}
+		}
+		if !partial {
+			commonLimit = ""
+		}
 		if logOnlyOptions(opts) {
 			lastOmnichain = c.LogOnlyLastEvent
 		}
@@ -410,6 +423,9 @@ func planLiveBatch(opts ManagedLiveOptions, c ManagedLiveControl, batch ManagedL
 			}
 		}
 		if opts.runtimeOmnichain {
+			if commonLimit != "" && block.Head.Checkpoint > commonLimit {
+				return nil, nil, c, fmt.Errorf("omnichain block exceeds common finalized checkpoint")
+			}
 			if opts.runtimeLogFilters[cp.ChainID] != nil {
 				if block.LogEventCount > 0 {
 					if block.LogFirstEvent <= lastOmnichain {

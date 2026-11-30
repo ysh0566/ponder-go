@@ -1171,6 +1171,27 @@ return err
 
 等待期间，运行器只读取链数据。即使链 A 的结束区块尚未最终确认，本轮仍会核验链 B 已确认的结束区块，以及已经可以读取的 `setup` 区块。如果节点返回错误或区块高度不符，构造函数会在本轮返回错误。所有链满足条件后才打开业务库和同步库，随后由 `Run` 执行回调。取消等待或达到超时会结束这次打开。使用 PGlite 时将构造函数换成 `historical.OpenRuntimePGlite`。[双后端回填与取消测试](../parity/runs/native-omnichain-finality-wait/RESULT.md) · [双链错误用例](../parity/runs/native-omnichain-peer-finality-check/RESULT.md)
 
+#### 分次回填双库 Omnichain
+
+区间较长时，可让一次运行提交各链共同确认的部分。为所有来源配置结束高度，等每条链的起点在本链最终确认后，设置 `OmnichainFinalizedPrefix`。配置了 `setup` 的作业还须等它使用的区块落在各链共同确认的位置以内。各链区块时间相同时，运行器按链 ID 排序。
+
+下面的函数返回本次运行后部署是否就绪。调用方每次传入新的 `openID`，保留原有存储、配置和 `BuildID`。使用 PGlite 时将构造函数换成 `historical.OpenRuntimePGlite`。
+
+```go
+func backfillPrefix(ctx context.Context, opts historical.RuntimeOptions, openID string) (bool, error) {
+    opts.OpenID = openID
+    opts.OmnichainFinalizedPrefix = true
+    runner, err := historical.OpenRuntimePostgres(ctx, opts)
+    if err != nil {
+        return false, err
+    }
+    result, runErr := runner.Run(ctx)
+    return result.Ready, errors.Join(runErr, runner.Close(context.Background()))
+}
+```
+
+此模式适用于有限区间，保留 `Live` 和 `OmnichainFinalityPollInterval` 的零值。如果仍有链的结束块待确认，`Run` 正常返回，`Ready` 和 `Completed` 都为 `false`。已提交的业务写入和检查点保存在数据库中。使用相同的链头重开不会重复入账。所有结束块在本链最终确认后，运行器按全局顺序补齐剩余回调，再发布部署并报告就绪。[双后端回填与中断恢复](../parity/runs/native-omnichain-finalized-prefix/RESULT.md)
+
 #### 配置双库 Omnichain 的区块回调
 
 例如，在 Go 来源配置的 `blocks` 字段中加入以下两个来源，然后向 `config.BuildSourceIndexing` 注册 `Sample:block` 和 `Audit:block`。采样从各自的 `startBlock` 开始，两个端点都包含在内。
@@ -1182,7 +1203,7 @@ blocks := map[string]any{
 }
 ```
 
-区块采样以间隔的绝对值为步长。`interval: -5` 和 `interval: 5` 在同一起始高度会匹配相同的区块。来源回调描述保留配置中的符号。用 `runtime.NewIndexer` 直接构造区块来源时，字段保存步长，例如 `config.BlockSource{Name: "Sample", Chain: "mainnet", StartBlock: 1, Interval: config.BlockPeriod(-5)}`。显式配置为零会在启动前报错。双库 Omnichain 要求步长不超过 `2^53 - 1`，并且来源结束区块已最终确认。[采样和冷重启验证](../parity/runs/native-signed-block-intervals/RESULT.md)
+区块采样以间隔的绝对值为步长。`interval: -5` 和 `interval: 5` 在同一起始高度会匹配相同的区块。来源回调描述保留配置中的符号。用 `runtime.NewIndexer` 直接构造区块来源时，字段保存步长，例如 `config.BlockSource{Name: "Sample", Chain: "mainnet", StartBlock: 1, Interval: config.BlockPeriod(-5)}`。显式配置为零会在启动前报错。双库 Omnichain 要求步长不超过 `2^53 - 1`。默认模式要求来源结束区块已最终确认。[采样和冷重启验证](../parity/runs/native-signed-block-intervals/RESULT.md)
 
 `Sample` 在第 1、6 块触发，`Audit` 在第 2、4、6 块触发。第 6 块按注册顺序执行两个回调。如果第二个回调失败，重启后会一起重放这个未提交的批次。第 7、8 块均无匹配时，运行器仍会验证扫描已到达结束高度。相同配置可配合每条链各自的 RPC 缓存设置。[双链采样与恢复测试](../historical/omnichain_block_intervals_test.go)
 

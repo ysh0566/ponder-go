@@ -49,6 +49,10 @@ type RuntimeOptions struct {
 	// OmnichainFinalityPollInterval lets Open wait for a bounded Omnichain range
 	// to reach its finalized ends and setup boundary. Zero checks once.
 	OmnichainFinalityPollInterval time.Duration
+	// OmnichainFinalizedPrefix commits the currently finalized common prefix of
+	// a bounded job. Run returns without activating if some ends are still ahead.
+	// Reopen the same deployment with a fresh OpenID to continue.
+	OmnichainFinalizedPrefix bool
 	// Historical.QuerySize is the historical event query budget across chains (1..12000).
 	// Zero uses 12000. MaxQueryParameters controls batched sync writes in all orderings.
 	// Bounded Omnichain accepts Clock. Bounded Isolated and Omnichain accept
@@ -170,6 +174,9 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 	// These modes commit the safe checkpoint in the same transaction as the batch.
 	if o.Historical.OnCommitted != nil && (o.Live != nil || (b.Ordering != "omnichain" && b.Ordering != string(schema.Isolated))) {
 		return nil, fmt.Errorf("this mode does not support historical OnCommitted: bounded Isolated or Omnichain required")
+	}
+	if o.OmnichainFinalizedPrefix && (b.Ordering != "omnichain" || o.Live != nil || o.OmnichainFinalityPollInterval != 0) {
+		return nil, fmt.Errorf("OmnichainFinalizedPrefix requires a bounded Omnichain snapshot without finality polling")
 	}
 	if o.OmnichainFinalityPollInterval < 0 || (o.OmnichainFinalityPollInterval > 0 && b.Ordering != "omnichain") {
 		return nil, fmt.Errorf("OmnichainFinalityPollInterval requires a nonnegative interval and Omnichain ordering")
@@ -327,19 +334,20 @@ func openRuntime(ctx context.Context, o RuntimeOptions, opener func(context.Cont
 	}
 	logFilters, logABIs := r.sparseSources()
 	r.domains, err = opener(ctx, storage, store.ManagedLiveRuntimeOptions{
-		ManagedLiveOptions: store.ManagedLiveOptions{ManagedFiniteOptions: plan, OpenID: o.OpenID, FinalizedHeads: r.finalized},
-		ResumeUnavailable:  len(r.offlineAtOpen) != 0,
-		MaxQueryParameters: o.Historical.MaxQueryParameters,
-		OpenLogScanRPC:     openLogScanRPC,
-		LogOnlyFilters:     logFilters,
-		LogOnlyEventABIs:   logABIs,
-		FactorySources:     o.FactorySources,
-		SourceCheckpoints:  o.SourceCheckpoints,
-		Setup:              r.setup,
-		CacheRPCRequests:   cachePolicy,
-		StartBlocks:        r.starts,
-		Continuous:         o.Live != nil,
-		ObserveDomain:      runtimeDomainObserver(r),
+		ManagedLiveOptions:       store.ManagedLiveOptions{ManagedFiniteOptions: plan, OpenID: o.OpenID, FinalizedHeads: r.finalized},
+		OmnichainFinalizedPrefix: o.OmnichainFinalizedPrefix,
+		ResumeUnavailable:        len(r.offlineAtOpen) != 0,
+		MaxQueryParameters:       o.Historical.MaxQueryParameters,
+		OpenLogScanRPC:           openLogScanRPC,
+		LogOnlyFilters:           logFilters,
+		LogOnlyEventABIs:         logABIs,
+		FactorySources:           o.FactorySources,
+		SourceCheckpoints:        o.SourceCheckpoints,
+		Setup:                    r.setup,
+		CacheRPCRequests:         cachePolicy,
+		StartBlocks:              r.starts,
+		Continuous:               o.Live != nil,
+		ObserveDomain:            runtimeDomainObserver(r),
 	})
 	if err != nil {
 		return nil, err
@@ -419,7 +427,7 @@ func (r *RuntimeRunner) acquireChainFinality(ctx context.Context, i int, req rpc
 	if e != nil {
 		return nil, e
 	}
-	if r.options.Live == nil && r.options.OmnichainFinalityPollInterval == 0 && r.ends[id] > n {
+	if r.options.Live == nil && !r.options.OmnichainFinalizedPrefix && r.options.OmnichainFinalityPollInterval == 0 && r.ends[id] > n {
 		return nil, fmt.Errorf("bounded runtime end exceeds acquired latest block")
 	}
 	if _, err := runtimeHead(id, latest); err != nil {
