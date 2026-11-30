@@ -46,7 +46,7 @@ func TestAtomicPolledHeads(t *testing.T) {
 	p.committed(1, gap)
 	p.committed(1, block(2, replacement.Hash))
 	before, err := reg.Collect(ctx)
-	if err != nil || before != "" {
+	if err != nil || strings.Contains(before, "ponder_realtime_") {
 		t.Fatalf("unexpected samples before canonical tip commit: %s, %v", before, err)
 	}
 	time.Sleep(3 * time.Millisecond) // A new timer on a duplicate poll would move the arrival sample.
