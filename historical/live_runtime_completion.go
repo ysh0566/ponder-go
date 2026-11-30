@@ -44,7 +44,7 @@ func (r *RuntimeRunner) historicalQueryLimit() int {
 }
 
 func (q *runtimeBlockQueue) close() { q.cancel(); q.stop(); q.jobs.Wait() }
-func (r *RuntimeRunner) newBlockQueue(ctx context.Context, epoch *indexing.RuntimeEpoch, c store.ManagedLiveControl, ends map[uint64]uint64, proofs map[uint64]*runtimeLineage, headers map[uint64]indexing.Object, children []*source.SourceHistoricalChildren, syncers []*source.SourceHistoricalSync, realtime []*source.SourceRealtimeSync) *runtimeBlockQueue {
+func (r *RuntimeRunner) newBlockQueue(ctx context.Context, epoch *indexing.RuntimeEpoch, c store.ManagedLiveControl, ends map[uint64]uint64, proofs map[uint64]*runtimeLineage, headers map[uint64]indexing.Object, children []*source.SourceHistoricalChildren, syncers []*source.SourceHistoricalSync, realtime []*source.SourceRealtimeSync, expected store.ManagedLiveHead) *runtimeBlockQueue {
 	run, cancel := context.WithCancel(ctx)
 	q := &runtimeBlockQueue{cancel: cancel}
 	generators := make([]source.SourceEventGenerator, len(r.build.Chains))
@@ -77,7 +77,7 @@ func (r *RuntimeRunner) newBlockQueue(ctx context.Context, epoch *indexing.Runti
 				defer q.jobs.Done()
 				defer release()
 				defer close(out)
-				acquired, err := r.acquireRuntimeBlock(work, epoch, i, n, previous, rawPrevious, proofs, children, syncers, realtime)
+				acquired, err := r.acquireRuntimeBlock(work, epoch, i, n, previous, rawPrevious, proofs, children, syncers, realtime, expected)
 				if err != nil {
 					out <- source.SourceEventStep{Err: err}
 					return
@@ -91,7 +91,7 @@ func (r *RuntimeRunner) newBlockQueue(ctx context.Context, epoch *indexing.Runti
 	q.next, q.stop = iter.Pull2(source.MergeSourceEventsByCompletion(run, generators))
 	return q
 }
-func (r *RuntimeRunner) acquireRuntimeBlock(ctx context.Context, epoch *indexing.RuntimeEpoch, i int, number uint64, previous store.ManagedLiveHead, rawPrevious indexing.Object, proofs map[uint64]*runtimeLineage, children []*source.SourceHistoricalChildren, syncers []*source.SourceHistoricalSync, realtime []*source.SourceRealtimeSync) (*runtimeAcquiredBlock, error) {
+func (r *RuntimeRunner) acquireRuntimeBlock(ctx context.Context, epoch *indexing.RuntimeEpoch, i int, number uint64, previous store.ManagedLiveHead, rawPrevious indexing.Object, proofs map[uint64]*runtimeLineage, children []*source.SourceHistoricalChildren, syncers []*source.SourceHistoricalSync, realtime []*source.SourceRealtimeSync, expected store.ManagedLiveHead) (*runtimeAcquiredBlock, error) {
 	chain := r.build.Chains[i]
 	id, _ := uintQuantity(chain["id"])
 	raw, err := rpc.NewActions(epoch.Requester(i)).GetSourceBlockByNumber(ctx, source.Hex(number), true)
@@ -108,7 +108,7 @@ func (r *RuntimeRunner) acquireRuntimeBlock(ctx context.Context, epoch *indexing
 	previousCP, _ := checkpoint.Decode(previous.Checkpoint)
 	sameInitial := r.options.SourceCheckpoints && number == previousCP.BlockNumber && head == previous
 	final, _ := checkpoint.Decode(r.finalized[id].Checkpoint)
-	if !sameInitial && head.ParentHash != previous.Hash {
+	if (!sameInitial && head.ParentHash != previous.Hash) || (expected.Hash != "" && expected != head) {
 		if number <= final.BlockNumber {
 			return nil, store.ErrManagedLiveDeepReorg
 		}
@@ -154,7 +154,11 @@ func (r *RuntimeRunner) acquireRuntimeBlock(ctx context.Context, epoch *indexing
 		}
 	}
 	got := false
-	for event, e := range realtime[i].Sync(ctx, raw, nil) {
+	events := realtime[i].Sync(ctx, raw, nil)
+	if expected.Hash != "" {
+		events = realtime[i].SyncManaged(ctx, raw)
+	}
+	for event, e := range events {
 		if e != nil {
 			return nil, e
 		}
@@ -174,6 +178,38 @@ func (r *RuntimeRunner) acquireRuntimeBlock(ctx context.Context, epoch *indexing
 		return nil, fmt.Errorf("realtime synchronizer did not acquire expected block")
 	}
 	return b, nil
+}
+
+func (r *RuntimeRunner) boundedQueueEnds(control store.ManagedLiveControl, activated bool) (map[uint64]uint64, bool, error) {
+	ends := map[uint64]uint64{}
+	work := false
+	for _, c := range r.build.Chains {
+		if r.offlineAtOpen[runtimeChainID(c)] != nil {
+			continue
+		}
+		cp, _ := checkpoint.Decode(control.Cursors[runtimeChainID(c)].Checkpoint)
+		end := r.ends[runtimeChainID(c)]
+		if !activated {
+			if !runtimeHistoricalComplete(control) {
+				end = control.HistoryCuts[runtimeChainID(c)]
+			} else {
+				end = cp.BlockNumber
+				if target, ok := control.ReplayTargets[runtimeChainID(c)]; ok {
+					t, e := checkpoint.Decode(target)
+					if e != nil {
+						return nil, false, e
+					}
+					end = t.BlockNumber
+				}
+			}
+		}
+		ends[runtimeChainID(c)] = end
+		if !store.ManagedLiveReachedBlock(control, runtimeChainID(c), end) {
+			work = true
+		}
+	}
+
+	return ends, work, nil
 }
 
 // RunIndexing allows a managed multichain or omnichain build to use
@@ -442,8 +478,10 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 		return r.runOmnichainFinalized(run, owned, control, proofs, result, window, len(openingControl.Cursors) > 0)
 	}
 	activated := false
+	ordered := newOmnichainLivePoll(run, r)
 	boundedDefault := r.options.Live == nil && r.build.Ordering == "multichain"
 	var fork *runtimeBoundedFork
+	var fetchFailure error
 	for {
 		if err = run.Err(); err != nil {
 			return result, err
@@ -453,12 +491,62 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 				window.Finish()
 				window = nil
 			}
-			if r.options.Live != nil && historicalCompleteExcept(control, r.offlineAtOpen) {
+			if ordered == nil && r.options.Live != nil && historicalCompleteExcept(control, r.offlineAtOpen) {
 				owned := epoch
 				epoch = nil
 				return r.runContinuous(run, owned, control, headers, result, ready)
 			}
 
+			if fetchFailure != nil {
+				r.transitioning.Store(true)
+				ready(false)
+				result.Ready, activated = false, false
+				learned, e := epoch.Seal(run)
+				if e != nil {
+					return result, e
+				}
+				epoch = nil
+				if control.Serving {
+					if e = r.domains.PauseRuntime(run, r.nextID("fetch-pause")); e != nil {
+						return result, e
+					}
+				}
+				control, e = r.domains.Control(run)
+				if e != nil {
+					return result, e
+				}
+				if e = r.liveNotify(run, "fetch-retry", 0, store.ManagedLiveHead{}); e != nil {
+					return result, e
+				}
+				if e = r.liveWait(run, r.options.Live.RetryInterval, nil); e != nil {
+					return result, e
+				}
+				epoch, e = r.newEpoch(run, learned)
+				if e != nil {
+					return result, e
+				}
+				ordered.chains = nil
+				fetchFailure = makeSources()
+				if fetchFailure != nil && !retryOmnichainSource(fetchFailure) {
+					return result, fetchFailure
+				}
+				continue
+			}
+			var orderedEnds map[uint64]uint64
+			var finished bool
+			if ordered != nil && fork == nil {
+				orderedEnds, err = ordered.next(epoch.Context(), epoch, control)
+				if err == nil && len(orderedEnds) == 0 {
+					control, finished, err = ordered.finalize(run, epoch, control, children)
+				}
+				if err != nil && !errors.As(err, &fork) {
+					if !retryOmnichainSource(err) {
+						return result, err
+					}
+					fetchFailure = err
+					continue
+				}
+			}
 			if boundedDefault && fork == nil {
 				e := r.checkBoundedTips(epoch.Context(), epoch, control)
 				if e != nil && !errors.As(e, &fork) {
@@ -471,6 +559,11 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 				result.Ready = false
 				request, e := r.boundedReorgBranch(epoch.Context(), epoch, control, fork)
 				if e != nil {
+					if ordered != nil && retryOmnichainSource(e) {
+						fetchFailure = e
+						fork = nil
+						continue
+					}
 					return result, e
 				}
 				learned, e := epoch.Seal(run)
@@ -478,6 +571,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 					return result, e
 				}
 				epoch = nil
+				rewind := runtimeReorgHasWrites(control, request)
 				control, e = r.applyBoundedReorg(run, fork.index, control, request)
 				if e != nil {
 					return result, e
@@ -489,13 +583,24 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 				if e != nil {
 					return result, e
 				}
-				if e = makeSources(); e != nil {
-					return result, e
+				if ordered != nil {
+					ordered.chains = nil
+					if rewind {
+						if e = r.liveNotify(run, "reorg", runtimeChainID(r.build.Chains[fork.index]), request.Reorg.Ancestor); e != nil {
+							return result, e
+						}
+					}
 				}
 				fork, activated = nil, false
+				if e = makeSources(); e != nil {
+					if ordered == nil || !retryOmnichainSource(e) {
+						return result, e
+					}
+					fetchFailure = e
+				}
 				continue
 			}
-			if !activated && len(r.offlineAtOpen) == 0 && runtimeCanActivate(control) {
+			if !activated && len(r.offlineAtOpen) == 0 && runtimeCanActivate(control) && (ordered == nil || len(orderedEnds) == 0) {
 				learned, e := epoch.Seal(run)
 				if e != nil {
 					return result, e
@@ -515,45 +620,41 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 						return result, e
 					}
 				}
+				if ordered != nil {
+					if e = r.liveNotify(run, "ready", 0, store.ManagedLiveHead{}); e != nil {
+						return result, e
+					}
+				}
 				activated = true
 				epoch, e = r.newEpoch(run, learned)
 				if e != nil {
 					return result, e
 				}
 				if e = makeSources(); e != nil {
-					return result, e
+					if ordered == nil || !retryOmnichainSource(e) {
+						return result, e
+					}
+					fetchFailure = e
+					continue
 				}
 				control, e = r.domains.Control(run)
 				if e != nil {
 					return result, e
 				}
 			}
-			ends := map[uint64]uint64{}
-			work := false
-			for _, c := range r.build.Chains {
-				if r.offlineAtOpen[runtimeChainID(c)] != nil {
-					continue
+			ends := orderedEnds
+			work := len(ends) != 0
+			if ordered == nil {
+				ends, work, err = r.boundedQueueEnds(control, activated)
+				if err != nil {
+					return result, err
 				}
-				cp, _ := checkpoint.Decode(control.Cursors[runtimeChainID(c)].Checkpoint)
-				end := r.ends[runtimeChainID(c)]
-				if !activated {
-					if !runtimeHistoricalComplete(control) {
-						end = control.HistoryCuts[runtimeChainID(c)]
-					} else {
-						end = cp.BlockNumber
-						if target, ok := control.ReplayTargets[runtimeChainID(c)]; ok {
-							t, e := checkpoint.Decode(target)
-							if e != nil {
-								return result, e
-							}
-							end = t.BlockNumber
-						}
-					}
+			} else if !work && !finished {
+				ordered.chains = nil
+				if e := r.liveWait(run, ordered.interval, ordered.notifications); e != nil {
+					return result, e
 				}
-				ends[runtimeChainID(c)] = end
-				if !store.ManagedLiveReachedBlock(control, runtimeChainID(c), end) {
-					work = true
-				}
+				continue
 			}
 			if !work {
 				if !activated {
@@ -570,18 +671,28 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 				result.Completed = true
 				return result, nil
 			}
-			queue = r.newBlockQueue(epoch.Context(), epoch, control, ends, proofs, headers, children, syncers, realtime)
+			var expected store.ManagedLiveHead
+			if ordered != nil {
+				expected = ordered.selected
+			}
+			queue = r.newBlockQueue(epoch.Context(), epoch, control, ends, proofs, headers, children, syncers, realtime, expected)
 		}
 		extractStart := time.Now()
 		batch, e, ok := queue.next()
 		received := time.Now()
-		if boundedDefault && e != nil && errors.As(e, &fork) {
+		if (boundedDefault || ordered != nil) && e != nil && errors.As(e, &fork) {
 			r.transitioning.Store(true)
 			queue.close()
 			queue = nil
 			continue
 		}
 		if e != nil {
+			if ordered != nil && retryOmnichainSource(e) {
+				queue.close()
+				queue = nil
+				fetchFailure = e
+				continue
+			}
 			return result, e
 		}
 		if !ok {
@@ -655,6 +766,13 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 			}
 			result.Refetches++
 		}
+		if ordered != nil && !block.history {
+			observed := &ordered.observed[i]
+			if observed.head == block.head && observed.ack != nil {
+				observed.ack(true)
+				observed.ack = nil
+			}
+		}
 		headers[id] = block.raw
 		control, e = r.domains.Control(run)
 		if e != nil {
@@ -694,6 +812,11 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 			// Observe the real business receipt before finality. This is also a
 			// cancellable boundary for a crash between execution and safe pruning.
 			if e = r.liveNotify(run, "source-block", id, block.head); e != nil {
+				return result, e
+			}
+		}
+		if ordered != nil && !block.history {
+			if e = r.liveNotify(run, "block", id, block.head); e != nil {
 				return result, e
 			}
 		}

@@ -273,6 +273,7 @@ func TestRuntimeOmnichainPreflightBoundary(t *testing.T) {
 				}
 				expected = "chain finality"
 			case "live":
+				expected = "storage reached"
 				o.Live = &RuntimeLiveOptions{}
 			case "inverted-range":
 				b.Executable().EventCallbacks[0][0]["filter"].(map[string]any)["fromBlock"] = float64(3)
@@ -291,6 +292,7 @@ func TestRuntimeOmnichainPreflightBoundary(t *testing.T) {
 				cb["filter"] = map[string]any{"type": "trace", "callType": "CALL", "chainId": runtimeChainID(chain), "fromBlock": 1}
 				expected = "requires finite event ranges"
 			case "uncached-log-only-live":
+				expected = "storage reached"
 				noop := indexing.Handler(func(context.Context, *indexing.HandlerArgs) error {
 					t.Fatal("log-only preflight invoked a callback")
 					return nil
@@ -306,7 +308,7 @@ func TestRuntimeOmnichainPreflightBoundary(t *testing.T) {
 				opened = true
 				return nil, errors.New("storage reached")
 			})
-			if (name == "uncached-log-only-live" || name == "uncached-unbounded-contract-call") && len(epochs) != 0 {
+			if name == "uncached-unbounded-contract-call" && len(epochs) != 0 {
 				t.Fatal("preflight opened RPC for an unsupported Omnichain configuration")
 			}
 			if r != nil || err == nil || !strings.Contains(err.Error(), expected) || opened != (expected == "storage reached") || len(calls) != 0 {
