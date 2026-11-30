@@ -149,6 +149,7 @@ func TestRuntimeBoundedLifecycle(t *testing.T) {
 			}
 			for _, name := range []string{"one", "two"} {
 				assertHistoricalBlockCounts(t, registry, name, 2, 0, 2)
+				assertHistoricalCoverage(t, registry, name, "indexing_seconds", 1, 0, 1)
 			}
 			if !out.Ready || !out.Completed || out.HistoricalBlocks != 4 || out.LiveBlocks != 2 || activations != 1 {
 				t.Fatalf("result=%+v activations=%d", out, activations)
@@ -210,12 +211,23 @@ func TestRuntimeBoundedLifecycle(t *testing.T) {
 				t.Fatalf("recovery ready=%v err=%v", ready, err)
 			}
 			registry = metrics.New()
+			// Reopening can use the durable start even if the RPC no longer
+			// serves that block. Finality and the replayed suffix remain available.
+			p.mu.Lock()
+			p.hook = func(_ context.Context, req finiteRPCRequest) error {
+				if req.Method == "eth_getBlockByNumber" && req.Params[0] == "0x1" {
+					return fmt.Errorf("retired historical header requested")
+				}
+				return nil
+			}
+			p.mu.Unlock()
 			out, err = r2.Run(metrics.WithHistorical(t.Context(), registry))
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"one", "two"} {
 				assertHistoricalBlockCounts(t, registry, name, 2, 2, 0)
+				assertHistoricalCoverage(t, registry, name, "indexing_seconds", 1, 1, 0)
 			}
 			if !out.Recovered || !out.Completed || !out.Ready || out.HistoricalBlocks != 0 || out.LiveBlocks != 2 {
 				t.Fatalf("recovery result=%+v", out)

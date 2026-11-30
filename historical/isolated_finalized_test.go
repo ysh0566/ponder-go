@@ -166,6 +166,7 @@ func TestRuntimeIsolatedFinalized(t *testing.T) {
 				if group.ChainID == 202 && cp.BlockNumber == 2 {
 					assertSyncMetrics(t, registry, "second", state.Cursors[202], -1, 1)
 					assertBackfillTimes(t, registry, "second", true, true)
+					assertHistoricalCoverage(t, registry, "second", "indexing_seconds", 5, 0, 5)
 					assertBackfillTimes(t, registry, "first", true, false)
 				}
 				observed[group.ChainID] = append(observed[group.ChainID], cp.BlockNumber)
@@ -184,6 +185,17 @@ func TestRuntimeIsolatedFinalized(t *testing.T) {
 					t.Fatalf("reopen: %+v, %v", result, err)
 				}
 				assertHistoricalGroups(t, registry, owner != "complete")
+				switch owner {
+				case "first":
+					assertHistoricalCoverage(t, registry, "first", "indexing_seconds", 60, 0, 40)
+					assertHistoricalCoverage(t, registry, "second", "indexing_seconds", 5, 0, 5)
+				case "resume":
+					assertHistoricalCoverage(t, registry, "first", "indexing_seconds", 60, 40, 20)
+					assertHistoricalCoverage(t, registry, "second", "indexing_seconds", 5, 5, 0)
+				case "complete":
+					assertHistoricalCoverage(t, registry, "first", "indexing_seconds", 60, 60, 0)
+					assertHistoricalCoverage(t, registry, "second", "indexing_seconds", 5, 5, 0)
+				}
 				assertBackfillTimes(t, registry, "first", true, !reject)
 				assertBackfillTimes(t, registry, "second", true, true)
 				if (reject && slices.Contains(observed[101], uint64(2))) || (!reject && (!slices.Equal(observed[101], []uint64{0, 1, 2, 3}) || !slices.Equal(observed[202], []uint64{1, 2}))) {

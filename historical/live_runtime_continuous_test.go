@@ -87,6 +87,7 @@ func TestRuntimeContinuousFutureEnd(t *testing.T) {
 					for _, chain := range b.Executable().Chains {
 						assertBackfillTimes(t, registry, fmt.Sprint(chain["name"]), true, true)
 						assertHistoricalBlockCounts(t, registry, fmt.Sprint(chain["name"]), 0, 0, 0)
+						assertHistoricalCoverage(t, registry, fmt.Sprint(chain["name"]), "indexing_seconds", 0, 0, 0)
 					}
 				}
 				ids[group.OperationID] = true
@@ -180,7 +181,8 @@ func TestRuntimeContinuousFutureEnd(t *testing.T) {
 			for _, family := range families {
 				name := family.GetName()
 				switch name {
-				case "ponder_historical_total_blocks", "ponder_historical_cached_blocks", "ponder_historical_completed_blocks":
+				case "ponder_historical_total_blocks", "ponder_historical_cached_blocks", "ponder_historical_completed_blocks",
+					"ponder_historical_total_indexing_seconds", "ponder_historical_cached_indexing_seconds", "ponder_historical_completed_indexing_seconds":
 					for _, value := range family.Metric {
 						if value.GetGauge().GetValue() != 0 {
 							t.Fatalf("live replay increased %s: %v", name, value)

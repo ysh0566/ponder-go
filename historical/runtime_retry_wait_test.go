@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ysh0566/ponder-go/config"
 	"github.com/ysh0566/ponder-go/indexing"
+	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
 )
@@ -68,6 +69,14 @@ func TestRuntimeHistoricalRetryTransactions(t *testing.T) {
 				if !inject || finiteChain(a) != 1 || faults >= 2 {
 					return nil
 				}
+				if mode == "multichain" || mode == "isolated" {
+					// The second block advances chain time. Neither the failed
+					// statement nor the failed commit may publish this second.
+					height, err := continuousNumber(a)
+					if err != nil || height != 2 {
+						return err
+					}
+				}
 				if err := a.Context.DB.Flush(ctx, "account"); err != nil {
 					return err
 				}
@@ -113,11 +122,15 @@ func TestRuntimeHistoricalRetryTransactions(t *testing.T) {
 			var epochs []uint64
 			o := RuntimeOptions{Historical: runtimeFixtureInput(f), BuildID: "retry-transactions", OpenID: "first", Requesters: runtimeFactory(p, &epochs), SourceCheckpoints: true}
 			var r *RuntimeRunner
-			runCtx, cancel := context.WithCancel(ctx)
+			registry := metrics.New()
+			runCtx, cancel := context.WithCancel(metrics.WithHistorical(ctx, registry))
 			defer cancel()
 			var delays []time.Duration
 			o.Historical.RetryWait = func(ctx context.Context, d time.Duration) error {
 				delays = append(delays, d)
+				if mode == "isolated" || mode == "multichain" {
+					assertHistoricalCoverage(t, registry, "one", "indexing_seconds", 1, 0, 0)
+				}
 				if _, err := r.Control(ctx); err != nil {
 					return err
 				}
@@ -163,6 +176,11 @@ func TestRuntimeHistoricalRetryTransactions(t *testing.T) {
 			}
 			if err := r.Close(ctx); err != nil {
 				t.Fatal(err)
+			}
+			if mode == "multichain" || mode == "isolated" {
+				for _, name := range []string{"one", "two"} {
+					assertHistoricalCoverage(t, registry, name, "indexing_seconds", 1, 0, 1)
+				}
 			}
 			wantBalance := "2"
 			if mode == "setup" {

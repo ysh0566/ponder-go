@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+
+	"github.com/ysh0566/ponder-go/checkpoint"
 )
 
 // ManagedLiveDomainStage observes a completed native transition, outside that
@@ -20,6 +22,62 @@ func (d *ManagedLiveDomains) observeDomain(ctx context.Context, phase, id string
 		return &ManagedStageError{Stage: "runtime-reorg-" + phase, Outcome: "observer", Err: err}
 	}
 	return nil
+}
+
+// RuntimeBackfillControl also returns source starts below the recovered
+// cursors of dense per-chain writers. These headers belong to the verified
+// business branch, including when the sync database has RPC caching disabled.
+func (d *ManagedLiveDomains) RuntimeBackfillControl(ctx context.Context) (ManagedLiveControl, map[uint64]string, error) {
+	state, err := d.verifiedState(ctx)
+	if err != nil {
+		return ManagedLiveControl{}, nil, err
+	}
+	opts := d.live().opts
+	if !opts.liveRuntime || opts.runtimeOmnichain {
+		return ManagedLiveControl{}, nil, ErrManagedLiveLegacyMutation
+	}
+	var baselines map[uint64]ManagedLiveHead
+	var proofs map[string]ManagedLiveHead
+	starts := make(map[uint64]string)
+	for id, cursor := range state.Control.Cursors {
+		at, err := checkpoint.Decode(cursor.Checkpoint)
+		if err != nil {
+			return ManagedLiveControl{}, nil, err
+		}
+		start := opts.runtimeStarts[id]
+		if at.BlockNumber <= start {
+			continue
+		}
+		if baselines == nil {
+			baselines, err = liveDurableBaselines(state)
+			if err != nil {
+				return ManagedLiveControl{}, nil, err
+			}
+		}
+		head := baselines[id]
+		base, err := checkpoint.Decode(head.Checkpoint)
+		if err != nil {
+			return ManagedLiveControl{}, nil, err
+		}
+		if base.BlockNumber != start {
+			if proofs == nil {
+				proofs, err = liveProofMap(state.Proofs)
+				if err != nil {
+					return ManagedLiveControl{}, nil, err
+				}
+			}
+			branch, err := liveHeadLineage(cursor, head, proofs, nil)
+			if err != nil {
+				return ManagedLiveControl{}, nil, err
+			}
+			var ok bool
+			if head, ok = branch[start]; !ok {
+				return ManagedLiveControl{}, nil, ErrManagedLiveBatchConflict
+			}
+		}
+		starts[id] = head.Checkpoint
+	}
+	return state.Control, starts, nil
 }
 
 // RuntimePublicCheckpoints returns authenticated public projections, including

@@ -237,7 +237,15 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 		close(r.runDone)
 		r.mu.Unlock()
 	}()
-	control, err := r.domains.Control(run)
+	var control store.ManagedLiveControl
+	var recoveredStarts map[uint64]string
+	var err error
+	measurements := metrics.Historical(run)
+	if measurements != nil && r.build.Ordering != "omnichain" {
+		control, recoveredStarts, err = r.domains.RuntimeBackfillControl(run)
+	} else {
+		control, err = r.domains.Control(run)
+	}
 	if err != nil {
 		return result, err
 	}
@@ -337,7 +345,8 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 		}
 	}
 	window, isolatedWindows := r.startBackfillWindows(run)
-	hadCursors := len(control.Cursors) > 0
+	openingControl := control
+	chainTimes := make(map[uint64]*metrics.HistoricalChainTime)
 	control, err = r.bootstrapRuntime(run, epoch, control)
 	if err != nil {
 		return result, err
@@ -390,7 +399,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 		if e = lineage.finish(); e != nil {
 			return result, e
 		}
-		if r.build.Ordering != "omnichain" && metrics.Historical(run) != nil {
+		if r.build.Ordering != "omnichain" && measurements != nil {
 			start, end := r.starts[id], min(control.HistoryCuts[id], r.ends[id])
 			total, reused := float64(0), float64(0)
 			if start <= end {
@@ -403,7 +412,16 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 					reused = min(total, float64(next-start))
 				}
 			}
-			metrics.Historical(run).SetHistoricalBlocks(fmt.Sprint(c["name"]), total, reused, 0)
+			name := fmt.Sprint(c["name"])
+			measurements.SetHistoricalBlocks(name, total, reused, 0)
+			chainTimes[id], err = runtimeChainTime(measurements, name, start, end, recoveredStarts[id], store.ManagedLiveCursorCheckpoint(openingControl, id), lineage)
+			if err != nil {
+				return result, err
+			}
+			if store.ManagedLiveReachedBlock(control, id, end) {
+				chainTimes[id].Finish()
+				delete(chainTimes, id)
+			}
 		}
 		if isolatedWindows[id] != nil && store.ManagedLiveReachedBlock(control, id, control.HistoryCuts[id]) {
 			isolatedWindows[id].Finish()
@@ -413,7 +431,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 	if r.build.Ordering == "omnichain" {
 		owned := epoch
 		epoch = nil
-		return r.runOmnichainFinalized(run, owned, control, proofs, result, window, hadCursors)
+		return r.runOmnichainFinalized(run, owned, control, proofs, result, window, len(openingControl.Cursors) > 0)
 	}
 	activated := false
 	boundedDefault := r.options.Live == nil && r.build.Ordering == "multichain"
@@ -635,8 +653,17 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 			return result, e
 		}
 		r.observeSyncHead(run, i, block.head)
+		cp, _ := checkpoint.Decode(block.head.Checkpoint)
 		if block.history {
 			result.HistoricalBlocks++
+			if timing := chainTimes[id]; timing != nil {
+				if cp.BlockNumber == control.HistoryCuts[id] {
+					timing.Finish()
+					delete(chainTimes, id)
+				} else {
+					timing.Commit(cp.BlockTimestamp)
+				}
+			}
 			metrics.Historical(run).AddHistoricalBlocks(fmt.Sprint(r.build.Chains[i]["name"]), 1)
 			if isolatedWindows[id] != nil && store.ManagedLiveReachedBlock(control, id, control.HistoryCuts[id]) {
 				isolatedWindows[id].Finish()
@@ -662,7 +689,6 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 				return result, e
 			}
 		}
-		cp, _ := checkpoint.Decode(block.head.Checkpoint)
 		final, _ := checkpoint.Decode(r.finalized[id].Checkpoint)
 		if (r.build.Ordering != string(schema.Isolated) || r.options.Live != nil) && block.history && cp.BlockNumber == min(final.BlockNumber, r.ends[id]) {
 			f := store.ManagedLiveFinalize{ID: r.nextID("finalize"), Generation: control.Generation, ExpectedLastOperation: control.LastOperation, ExpectedTail: control.Tail, ExpectedSafeOrdinal: control.SafeOrdinal, Finalized: map[uint64]store.ManagedLiveHead{id: block.head}}

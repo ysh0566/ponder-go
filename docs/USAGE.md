@@ -235,7 +235,7 @@ ponder_historical_total_blocks - ponder_historical_cached_blocks - ponder_histor
 
 ### 查看回填覆盖的链上秒数
 
-单库 Go 项目使用 `ponder start` 运行时，可在 `/metrics` 查看下列三个指标。默认多链和 Isolated 分别计算每条链，Omnichain 使用所有链共同的历史区间。有限历史回填运行器（`historical.Runner`）和双库有限区间 Omnichain（`historical.RuntimeRunner`）也发布这三个指标。直接使用 Go API 时，可将 `metrics.WithHistorical(ctx, registry)` 传给运行器。
+单库 Go 项目使用 `ponder start` 运行时，可在 `/metrics` 查看下列三个指标。默认多链和 Isolated 分别计算每条链，Omnichain 使用所有链共同的历史区间。有限历史回填运行器（`historical.Runner`）和双库运行器（`historical.RuntimeRunner`）也发布这三个指标。双库默认多链、Isolated 在有限作业或持续索引的首次回填时按链计算，双库有限区间 Omnichain 使用共同的历史区间。直接使用 Go API 时，可将 `metrics.WithHistorical(ctx, registry)` 传给运行器。
 
 | 指标 | 含义 |
 | --- | --- |
@@ -249,7 +249,9 @@ ponder_historical_total_blocks - ponder_historical_cached_blocks - ponder_histor
 ponder_historical_cached_indexing_seconds + ponder_historical_completed_indexing_seconds
 ```
 
-单库索引器从业务库的提交位置计算已缓存秒数。即使禁用 RPC 缓存，重启后仍能显示已处理的时间。首次回填期间遇到暂时性故障，重试前已提交的工作仍算入本轮完成秒数。切换到实时追块后，这三个值保留在首次回填完成时的读数。[单库重试与重启验证](../parity/runs/native-atomic-chain-time/RESULT.md)
+单库和双库索引器都从本次启动可恢复的业务提交位置计算已缓存秒数。即使禁用 RPC 缓存，重启后仍能显示已处理的时间。首次回填期间遇到暂时性故障，重试前已提交的工作仍算入本轮完成秒数。切换到实时追块后，这三个值保留在首次回填完成时的读数。[单库重试与重启验证](../parity/runs/native-atomic-chain-time/RESULT.md)
+
+双库 Isolated 按链结束回填。启动时离线、恢复后直接进入实时阶段的链，本轮没有历史回填样本。可用 `ponder_sync_block` 查看它加入后的处理高度。[双库回填与离线重启验证](../parity/runs/native-dual-chain-time/RESULT.md)
 
 例如，区间为链上时间 100 到 130，恢复位置为 115。启动时三项依次为 30、15、0，成功结束时为 30、15、15。有限历史回填运行器按链确定区间。双库 Omnichain 以最早起点和共同最终性确定历史区间，各链仍使用自己的恢复位置。若最后一批含有晚于共同最终性时间的事件，已缓存秒数与本轮完成秒数之和可能暂时超过总量。回填成功结束时会将进度对齐到历史区间终点。[双库中断与恢复用例](../historical/omnichain_finalized_tail_test.go)
 

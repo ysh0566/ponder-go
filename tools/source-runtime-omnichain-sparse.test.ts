@@ -30,6 +30,8 @@ import type {
 } from "@/internal/types.js";
 import type { Rpc } from "@/rpc/index.js";
 import { defaultLogFilterInclude } from "@/runtime/filter.js";
+import { runIsolated } from "@/runtime/isolated.js";
+import { runMultichain } from "@/runtime/multichain.js";
 import { runOmnichain } from "@/runtime/omnichain.js";
 import { createSyncStore } from "@/sync-store/index.js";
 import {
@@ -134,7 +136,8 @@ async function sparseRun(
 	querySize: number,
 	active: number[],
 	fail: boolean,
-	shortCase?: "skip-tail" | "different-ranges",
+	shortCase?: "skip-tail" | "different-ranges" | "chain-time",
+	ordering: PreBuild["ordering"] = "omnichain",
 ) {
 	const endBlock = shortCase ? 3 : end;
 	const laterBlock = shortCase ? 3 : distant;
@@ -157,8 +160,9 @@ async function sparseRun(
 			await remove();
 		}
 	});
-	const preBuild: PreBuild = { databaseConfig: config, ordering: "omnichain" };
-	const schema = { rows };
+	const preBuild: PreBuild = { databaseConfig: config, ordering };
+	const schema: Record<string, typeof rows> =
+		ordering === "experimental_isolated" ? {} : { rows };
 	const schemaBuild = {
 		schema,
 		statements: buildSchema({ schema, preBuild }).statements,
@@ -237,6 +241,9 @@ async function sparseRun(
 			}),
 		),
 	);
+	if (shortCase === "chain-time") {
+		for (const cb of eventCallbacks[1]!) (cb.filter as LogFilter).fromBlock = 2;
+	}
 	if (differentRanges) {
 		const [early, late] = eventCallbacks[0]!;
 		(early!.filter as LogFilter).toBlock = 1;
@@ -306,20 +313,42 @@ async function sparseRun(
 			finalizedBlocks,
 		});
 		await database.migrateSync();
+		const args = {
+			common,
+			preBuild,
+			namespaceBuild,
+			schemaBuild,
+			indexingBuild,
+			crashRecoveryCheckpoint,
+			database,
+		};
 		return {
 			common,
 			database,
 			crashRecoveryCheckpoint,
-			run: () =>
-				runOmnichain({
-					common,
-					preBuild,
-					namespaceBuild,
-					schemaBuild,
-					indexingBuild,
-					crashRecoveryCheckpoint,
-					database,
-				}),
+			run: async () => {
+				if (ordering === "multichain") return runMultichain(args);
+				if (ordering === "omnichain") return runOmnichain(args);
+				const ready = new Set<number>();
+				for (const [i, chain] of chains.entries()) {
+					await runIsolated({
+						...args,
+						indexingBuild: {
+							...indexingBuild,
+							chains: [chain],
+							rpcs: [rpcs[i]!],
+							finalizedBlocks: [finalizedBlocks[i]!],
+							eventCallbacks: [eventCallbacks[i]!],
+							setupCallbacks: [[]],
+							contracts: [{}],
+						},
+						onReady: () => {
+							ready.add(chain.id);
+						},
+					});
+				}
+				expect([...ready]).toEqual(chains.map(({ id }) => id));
+			},
 		};
 	};
 	const initial = await open();
@@ -385,19 +414,23 @@ async function sparseRun(
 			.orderBy(checkpoints.chainId);
 		const [app] = await db.adminQB.raw.select().from(meta);
 		expect(app?.value.is_ready).toBe(ready ? 1 : 0);
-		const stored = await db.adminQB.raw.select().from(rows);
+		const stored: string[] = [];
+		for (const table of Object.values(schema)) {
+			const values = await db.adminQB.raw.select().from(table);
+			stored.push(...values.map(({ id }) => id));
+		}
 		return {
 			calls: [...calls],
 			positions,
-			stored: stored.map(({ id }) => id).sort(),
+			stored: stored.sort(),
 		};
 	};
 	const checkChainTime = async ({
 		common,
 		crashRecoveryCheckpoint,
 	}: Awaited<ReturnType<typeof open>>) => {
-		// The interval starts at block one, with one second per block on both chains.
-		const total = endBlock - 1;
+		// The fixture advances one second per block on both chains.
+
 		const m = common.metrics;
 		for (const [gauge, kind] of [
 			[m.ponder_historical_total_indexing_seconds, "total"],
@@ -407,6 +440,8 @@ async function sparseRun(
 			const { values } = await gauge.get();
 			expect(values).toHaveLength(chains.length);
 			for (const chain of chains) {
+				const start = shortCase === "chain-time" && chain.id === 2 ? 2 : 1;
+				const total = endBlock - start;
 				const cursor = crashRecoveryCheckpoint?.find(
 					(c) => c.chainId === chain.id,
 				);
@@ -415,7 +450,7 @@ async function sparseRun(
 					: 0;
 				const cached = Math.min(
 					total,
-					Math.max(0, stamp - Number(header(chain.id, 1).timestamp)),
+					Math.max(0, stamp - Number(header(chain.id, start).timestamp)),
 				);
 				const want =
 					kind === "total"
@@ -432,7 +467,11 @@ async function sparseRun(
 	if (!fail) {
 		await run();
 		await checkChainTime(initial);
-		return { ...(await snapshot(database, true)), failAt };
+		// The Isolated controller publishes readiness after its workers return.
+		return {
+			...(await snapshot(database, ordering !== "experimental_isolated")),
+			failAt,
+		};
 	}
 
 	await expect(run()).rejects.toThrow(marker);
@@ -588,3 +627,10 @@ test("log sources with disjoint and overlapping ranges ignore cached logs outsid
 		]).toEqual([cp, cp, cp]);
 	}
 });
+
+for (const ordering of ["multichain", "experimental_isolated"] as const) {
+	test(`per-chain indexing seconds with empty history: ${ordering}`, async () => {
+		const result = await sparseRun(6, [], false, "chain-time", ordering);
+		expect(result.calls).toEqual([]);
+	});
+}
