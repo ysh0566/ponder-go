@@ -131,15 +131,13 @@ func (pool PostgresPoolConfig) ConnectionConfig(storageURL string) (*PostgresCon
 		}
 		settings.IdleTimeout = &idle
 	}
-	if raw := pool["min"]; raw != nil {
-		minimum, err := sourceUint(raw)
-		if n, ok := raw.(int); ok && n >= 0 {
-			minimum, err = uint64(n), nil
-		}
-		if err != nil || minimum > math.MaxInt {
-			return nil, errors.New("poolConfig.min requires a nonnegative integer in range")
-		}
-		settings.Min = int(minimum)
+	settings.Min, err = poolCount("min", pool["min"])
+	if err != nil {
+		return nil, err
+	}
+	settings.MaxUses, err = poolCount("maxUses", pool["maxUses"])
+	if err != nil {
+		return nil, err
 	}
 	if raw := pool["maxLifetimeSeconds"]; raw != nil {
 		seconds, ok := sourceNumber(raw)
@@ -153,6 +151,17 @@ func (pool PostgresPoolConfig) ConnectionConfig(storageURL string) (*PostgresCon
 		settings.MaxLifetime = time.Duration(ns)
 	}
 	return settings, nil
+}
+
+func poolCount(field string, value any) (int, error) {
+	n, err := sourceUint(value)
+	if count, ok := value.(int); ok && count >= 0 {
+		return count, nil
+	}
+	if err != nil || n > math.MaxInt {
+		return 0, fmt.Errorf("poolConfig.%s requires a nonnegative integer in range", field)
+	}
+	return int(n), nil
 }
 
 func poolMilliseconds(field string, value any) (time.Duration, error) {
