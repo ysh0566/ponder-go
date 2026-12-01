@@ -715,13 +715,23 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 ### 只对部分行建立索引
 
-在表的 `indexes` 列表中声明索引名称、列名和可选的 PostgreSQL 条件表达式。下面的索引只要求 `id > 10` 的行具有互不相同的 `label`。
+在表的 `indexes` 列表中声明列名，可按需指定索引名称和 PostgreSQL 条件表达式。下面的索引只要求 `id > 10` 的行具有互不相同的 `label`。
 
 ```json
 {"name":"reading_positive","columns":["label"],"unique":true,"where":"id > 10"}
 ```
 
 用 Go 构建同一索引可写 `schema.Index{Name: "reading_positive", Columns: []string{"label"}, Unique: true, Where: "id > 10"}`。省略 `unique` 可建普通的条件索引，省略 `where` 会索引全表。表达式使用数据库列名。部署后改变条件，需要用新业务命名空间重新索引。[两种数据库的写入、回滚与重开](../parity/runs/native-partial-indexes/RESULT.md)
+
+### 自动命名数据库索引
+
+省略 `Name` 时，名称由数据库表名、按声明顺序排列的数据库列名和后缀 `_index` 组成。例如，在 `reading` 表上用 Go 声明下列唯一索引，会得到 `reading_observed_at_height_market_code_index`。
+
+```go
+schema.Index{Columns: []string{"observed_at_height", "market_code"}, Unique: true}
+```
+
+等价的 JSON 声明是 `{"columns":["observed_at_height","market_code"],"unique":true}`。如果回调使用属性名 `marketCode`，声明中仍使用数据库列名 `market_code`。PostgreSQL 和 PGlite 在目录中最多保留名称的前 63 个字节。如果两个索引在截断后同名，Go 会在建表前报告冲突。此时给其中一个索引设置较短的 `Name` 即可。[建表、唯一约束和重开验证](../parity/runs/native-index-names/RESULT.md)
 
 ### 在 Go 模型中使用数据库枚举
 

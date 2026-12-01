@@ -170,6 +170,7 @@ func (m *ManagedFinite) activationStages() []managedActivationStage {
 	for _, table := range m.s.Schema.Tables {
 		for _, index := range table.Indexes {
 			t, i := table, index
+			i.Name = i.NameFor(t.Name)
 			stages = append(stages, managedActivationStage{name: "index:" + t.Name + ":" + i.Name, apply: func(ctx context.Context, tx Transaction) error {
 				if err := tx.Exec(ctx, "SET LOCAL statement_timeout='3600000ms'"); err != nil {
 					return err
@@ -202,7 +203,7 @@ func (m *ManagedFinite) activationStages() []managedActivationStage {
 	return stages
 }
 func (m *ManagedFinite) indexCatalog(ctx context.Context, q Querier, t schema.Table, i schema.Index) (any, error) {
-	r, e := q.Query(ctx, `SELECT tn.nspname AS table_schema,am.amname AS method,ix.indnkeyatts=ix.indnatts AS no_include,NOT EXISTS(SELECT 1 FROM unnest(ix.indoption) opt WHERE opt<>0) AS default_order,NOT EXISTS(SELECT 1 FROM unnest(ix.indclass) op JOIN pg_opclass oc ON oc.oid=op WHERE NOT oc.opcdefault) AS default_opclass,NOT EXISTS(SELECT 1 FROM unnest(ix.indkey,ix.indcollation) AS k(attnum,coll_oid) JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum WHERE k.coll_oid<>a.attcollation) AS default_collation,tab.relname AS table_name,ix.indisunique AS unique,ix.indisvalid AS valid,ix.indisready AS ready,ix.indpred IS NULL AS no_predicate,ix.indexprs IS NULL AS no_expression,pg_get_indexdef(idx.oid) AS definition,array_to_json(ARRAY(SELECT a.attname FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum,ord) JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum ORDER BY k.ord))::text AS columns FROM pg_index ix JOIN pg_class idx ON idx.oid=ix.indexrelid JOIN pg_namespace n ON n.oid=idx.relnamespace JOIN pg_class tab ON tab.oid=ix.indrelid JOIN pg_namespace tn ON tn.oid=tab.relnamespace JOIN pg_am am ON am.oid=idx.relam WHERE n.nspname=$1 AND idx.relname=$2`, m.s.Namespace, i.Name)
+	r, e := q.Query(ctx, `SELECT tn.nspname AS table_schema,am.amname AS method,ix.indnkeyatts=ix.indnatts AS no_include,NOT EXISTS(SELECT 1 FROM unnest(ix.indoption) opt WHERE opt<>0) AS default_order,NOT EXISTS(SELECT 1 FROM unnest(ix.indclass) op JOIN pg_opclass oc ON oc.oid=op WHERE NOT oc.opcdefault) AS default_opclass,NOT EXISTS(SELECT 1 FROM unnest(ix.indkey,ix.indcollation) AS k(attnum,coll_oid) JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum WHERE k.coll_oid<>a.attcollation) AS default_collation,tab.relname AS table_name,ix.indisunique AS unique,ix.indisvalid AS valid,ix.indisready AS ready,ix.indpred IS NULL AS no_predicate,ix.indexprs IS NULL AS no_expression,pg_get_indexdef(idx.oid) AS definition,array_to_json(ARRAY(SELECT a.attname FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum,ord) JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum ORDER BY k.ord))::text AS columns FROM pg_index ix JOIN pg_class idx ON idx.oid=ix.indexrelid JOIN pg_namespace n ON n.oid=idx.relnamespace JOIN pg_class tab ON tab.oid=ix.indrelid JOIN pg_namespace tn ON tn.oid=tab.relnamespace JOIN pg_am am ON am.oid=idx.relam WHERE n.nspname=$1 AND idx.relname=$2::name`, m.s.Namespace, i.Name)
 	if e != nil {
 		return nil, e
 	}

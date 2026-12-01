@@ -104,11 +104,20 @@ func (c *Column) UnmarshalJSON(data []byte) error {
 }
 
 type Index struct {
-	Name    string   `json:"name"`
+	Name    string   `json:"name,omitempty"`
 	Columns []string `json:"columns"`
 	Unique  bool     `json:"unique,omitempty"`
 	Where   string   `json:"where,omitempty"` // PostgreSQL predicate for a partial index.
 }
+
+// NameFor returns the SQL identifier before PostgreSQL applies its 63-byte limit.
+func (i Index) NameFor(table string) string {
+	if i.Name != "" {
+		return i.Name
+	}
+	return table + "_" + strings.Join(i.Columns, "_") + "_index"
+}
+
 type Table struct {
 	Name             string            `json:"name"`
 	ExportName       string            `json:"exportName,omitempty"`
@@ -323,15 +332,30 @@ func (s Schema) Validate(order Ordering) error {
 			}
 		}
 		for _, i := range t.Indexes {
-			if !Identifier(i.Name) || indexes[i.Name] {
-				return fail("index name is invalid or used multiple times.")
+			if len(i.Columns) == 0 {
+				return fail("index requires at least one column.")
 			}
-			indexes[i.Name] = true
+			name := i.NameFor(t.Name)
+			// Identifiers accepted by this schema are ASCII. PostgreSQL stores
+			// the first 63 bytes, so longer distinct declarations can collide.
+			catalogName := name[:min(63, len(name))]
+			if !Identifier(name) {
+				return fail(fmt.Sprintf("invalid index name %q.", name))
+			}
+			if indexes[catalogName] {
+				return fail(fmt.Sprintf("index name %q is used multiple times.", catalogName))
+			}
+			indexes[catalogName] = true
 			for _, col := range i.Columns {
 				if _, ok := cols[col]; !ok {
 					return fail("index references missing column.")
 				}
 			}
+		}
+	}
+	for _, table := range s.Tables {
+		if indexes[table.Name] || indexes[table.Name+"_pkey"] {
+			return fmt.Errorf("Schema validation failed: index name conflicts with table %q or its primary key", table.Name)
 		}
 	}
 	for _, seq := range s.Sequences {
@@ -341,6 +365,9 @@ func (s Schema) Validate(order Ordering) error {
 	for _, v := range s.Views {
 		if !Identifier(v.Name) || viewNames[v.Name] {
 			return fmt.Errorf("Schema validation failed: view name '%s' is invalid or used multiple times.", v.Name)
+		}
+		if indexes[v.Name] {
+			return fmt.Errorf("Schema validation failed: index name conflicts with view %q", v.Name)
 		}
 		viewNames[v.Name] = true
 		if len(v.Fields) == 0 {
