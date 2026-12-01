@@ -80,9 +80,10 @@
         "docs/TYPED_SOURCE_CONFIGURATION.md",
         "parity/runs/native-compiled-indexer/RESULT.md",
         "parity/runs/native-custom-transport/RESULT.md",
-        "parity/runs/native-signed-block-intervals/RESULT.md"
+        "parity/runs/native-signed-block-intervals/RESULT.md",
+        "parity/runs/native-postgres-pool-audit/RESULT.md"
       ],
-      "remaining": "The 39 active upstream configuration records are covered. Compiled sources retain signed block intervals and schedule by magnitude. The native BlockSource stores a uint64 period.",
+      "remaining": "The 39 active upstream configuration records are covered. Compiled sources retain signed block intervals and schedule by magnitude. The native BlockSource stores a uint64 period. PostgreSQL prebuild retains poolConfig.max, but the actual SQL pools have a fixed limit of eight connections each.",
       "native_test_files": [
         "config/source_executable_test.go",
         "runtime/compiled_indexer_test.go"
@@ -675,13 +676,17 @@
         "parity/runs/store-crash-boundaries.jsonl",
         "parity/runs/batch-6.json",
         "parity/runs/reorg-provenance-go.jsonl",
-        "parity/runs/batch-11.json"
+        "parity/runs/batch-11.json",
+        "parity/runs/native-isolated-app-exit/RESULT.md",
+        "parity/runs/native-coordinated-engine-recovery/RESULT.md",
+        "parity/runs/native-omnichain-app-recovery/RESULT.md"
       ],
-      "remaining": "Native single-database rewind and selected durable receipt/application-exit controls are verified. For M45 RuntimeRunner, PG abrupt application exit and PG/PGlite graceful reopen are distinct; PGlite abrupt exit and database-engine/server/power-loss crash acceptance remain open.",
+      "remaining": "Application exit during a dual-store live reorg is covered at prepare, business rollback and sync acknowledgement for default multichain and Isolated on PostgreSQL and PGlite. The default writer also has separate database-engine interruption coverage. Other interruption schedules and host power loss remain open.",
       "native_test_files": [
         "store/managed_live_recovery_bounded_database_test.go",
         "store/managed_live_recovery_database_test.go",
-        "store/managed_live_recovery_more_database_test.go"
+        "store/managed_live_recovery_more_database_test.go",
+        "historical/live_runtime_crash_test.go"
       ]
     },
     {
@@ -3421,7 +3426,8 @@
         "store/managed_live_isolated_test.go",
         "store/managed_live_finalize_test.go",
         "store/managed_live_reorg_test.go",
-        "store/managed_live_domains_integrity_database_test.go"
+        "store/managed_live_domains_integrity_database_test.go",
+        "historical/live_runtime_crash_test.go"
       ],
       "upstream_sources": [
         "packages/core/src/runtime/isolated.ts",
@@ -3435,9 +3441,10 @@
         "parity/runs/native-isolated-offline-reopen/RESULT.md",
         "parity/runs/native-isolated-partial-reopen/RESULT.md",
         "parity/runs/native-isolated-deferred-bootstrap/RESULT.md",
-        "runtime/isolated_indexer_test.go"
+        "runtime/isolated_indexer_test.go",
+        "parity/runs/native-isolated-app-exit/RESULT.md"
       ],
-      "remaining": "During a sustained live RPC outage healthy peers commit independently. A continuous writer can start or reopen through a partial or total RPC outage. An unavailable chain with a committed cursor validates durable finality before replay. A returning chain without a cursor authenticates its baseline and commits setup independently of peer writes. Healthy peers also advance when a live endpoint answers latest but cannot return a missing block or block-hash logs. Engine interruption with additional source combinations and failure schedules requires further coverage."
+      "remaining": "During a sustained live RPC outage healthy peers commit independently. A continuous writer can start or reopen through a partial or total RPC outage. An unavailable chain with a committed cursor validates durable finality before replay. A returning chain without a cursor authenticates its baseline and commits setup independently of peer writes. Healthy peers also advance when a live endpoint answers latest but cannot return a missing block or block-hash logs. Engine interruption with additional source combinations and failure schedules requires further coverage. A writer process exit at prepare, business rollback or sync acknowledgement is covered on both engines. Host power loss remains open."
     },
     {
       "id": "native-runtime-query-budget",

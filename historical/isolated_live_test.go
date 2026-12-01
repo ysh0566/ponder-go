@@ -36,33 +36,10 @@ func testIsolatedLiveReorg(t *testing.T, backend string, interrupt bool) {
 	if interrupt {
 		end = ""
 	}
-	raw := fmt.Sprintf(`{"ordering":"experimental_isolated","chains":{"one":{"id":1,"rpc":%q,"reorgWindow":600},"two":{"id":2,"rpc":%q,"reorgWindow":1,"cacheRpcRequests":false}},"contracts":{"Init":{"abi":[],"chain":{"one":{"startBlock":0},"two":{"startBlock":0}}}},"blocks":{"Blocks":{"chain":{"one":{},"two":{}},"startBlock":1,"interval":1%s}}}`, node.p.server.URL+"/1", node.p.server.URL+"/2", end)
-	onBlock := indexing.Handler(func(ctx context.Context, a *indexing.HandlerArgs) error {
-		id := finiteChain(a)
-		n, err := continuousNumber(a)
-		if err != nil {
-			return err
-		}
-		balance, err := a.Context.Client.GetBalance(ctx, "0x"+strings.Repeat("1", 40))
-		if err != nil {
-			return err
-		}
-		calls[id] = append(calls[id], n)
-		_, err = a.Context.DB.InsertOne(ctx, "seen", store.Row{"chainId": int(id), "height": int(n), "value": balance.Int64()}, store.Conflict{})
-		return err
-	})
 	var setups []uint64
-	onSetup := indexing.Handler(func(ctx context.Context, a *indexing.HandlerArgs) error {
-		id := finiteChain(a)
-		setups = append(setups, id)
-		_, err := a.Context.DB.InsertOne(ctx, "seen", store.Row{"chainId": int(id), "height": 0, "value": 7}, store.Conflict{})
-		return err
-	})
-	b := runtimeSourceBuild(t, raw, config.SourceIndexingFunction{Name: "Blocks:block", Fn: onBlock}, config.SourceIndexingFunction{Name: "Init:setup", Fn: onSetup})
+	b := isolatedReorgBuild(t, node.p, end, calls, &setups)
 	f := newManagedFiniteFixture(t, backend, b)
-	f.options.Owned.Storage.Schema = schema.Schema{Tables: []schema.Table{{Name: "seen", PrimaryKey: []string{"chain_id", "height"}, Columns: []schema.Column{
-		{Name: "chain_id", Property: "chainId", Type: "integer", NotNull: true}, {Name: "height", Type: "integer", NotNull: true}, {Name: "value", Type: "integer", NotNull: true},
-	}}}}
+	f.options.Owned.Storage.Schema = isolatedReorgSchema()
 	setTip := func(id, n uint64) { node.mu.Lock(); node.latest[id] = n; node.mu.Unlock() }
 	height := func(h store.ManagedLiveHead) uint64 {
 		cp, err := checkpoint.Decode(h.Checkpoint)
@@ -192,6 +169,38 @@ func testIsolatedLiveReorg(t *testing.T, backend string, interrupt bool) {
 		t.Fatalf("setup callbacks across openings: %v", setups)
 	}
 	checkIsolatedLiveRows(t, f, 6, 6, 2)
+}
+
+func isolatedReorgBuild(t *testing.T, p *finiteRPC, end string, calls map[uint64][]uint64, setups *[]uint64) *config.SourceIndexingBuild {
+	t.Helper()
+	raw := fmt.Sprintf(`{"ordering":"experimental_isolated","chains":{"one":{"id":1,"rpc":%q,"reorgWindow":600},"two":{"id":2,"rpc":%q,"reorgWindow":1,"cacheRpcRequests":false}},"contracts":{"Init":{"abi":[],"chain":{"one":{"startBlock":0},"two":{"startBlock":0}}}},"blocks":{"Blocks":{"chain":{"one":{},"two":{}},"startBlock":1,"interval":1%s}}}`, p.server.URL+"/1", p.server.URL+"/2", end)
+	onBlock := indexing.Handler(func(ctx context.Context, a *indexing.HandlerArgs) error {
+		id := finiteChain(a)
+		n, err := continuousNumber(a)
+		if err != nil {
+			return err
+		}
+		balance, err := a.Context.Client.GetBalance(ctx, "0x"+strings.Repeat("1", 40))
+		if err != nil {
+			return err
+		}
+		calls[id] = append(calls[id], n)
+		_, err = a.Context.DB.InsertOne(ctx, "seen", store.Row{"chainId": int(id), "height": int(n), "value": balance.Int64()}, store.Conflict{})
+		return err
+	})
+	onSetup := indexing.Handler(func(ctx context.Context, a *indexing.HandlerArgs) error {
+		id := finiteChain(a)
+		*setups = append(*setups, id)
+		_, err := a.Context.DB.InsertOne(ctx, "seen", store.Row{"chainId": int(id), "height": 0, "value": 7}, store.Conflict{})
+		return err
+	})
+	return runtimeSourceBuild(t, raw, config.SourceIndexingFunction{Name: "Blocks:block", Fn: onBlock}, config.SourceIndexingFunction{Name: "Init:setup", Fn: onSetup})
+}
+
+func isolatedReorgSchema() schema.Schema {
+	return schema.Schema{Tables: []schema.Table{{Name: "seen", PrimaryKey: []string{"chain_id", "height"}, Columns: []schema.Column{
+		{Name: "chain_id", Property: "chainId", Type: "integer", NotNull: true}, {Name: "height", Type: "integer", NotNull: true}, {Name: "value", Type: "integer", NotNull: true},
+	}}}}
 }
 
 func checkIsolatedLiveRows(t *testing.T, f finiteFixture, first, second, forkHeight int) {

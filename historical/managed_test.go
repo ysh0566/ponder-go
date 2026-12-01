@@ -63,6 +63,7 @@ func managedHistoricalDirectory(t *testing.T, root string) string {
 	if strings.HasPrefix(t.Name(), "TestManagedFiniteCloseRetainsOwnership/") ||
 		strings.HasPrefix(t.Name(), "TestRuntimeOmnichainLogOnlyApplicationExit/pglite/") ||
 		strings.HasPrefix(t.Name(), "TestRuntimeContinuousCrash/pglite/") ||
+		strings.HasPrefix(t.Name(), "TestRuntimeIsolatedAppExit/pglite/") ||
 		strings.HasPrefix(t.Name(), "TestCoordinatedEngineInterruption/pglite/") ||
 		strings.HasPrefix(t.Name(), "TestOmnichainEngineInterruption/pglite/") ||
 		strings.HasPrefix(t.Name(), "TestOmnichainSetupEngineInterruption/pglite/") {
