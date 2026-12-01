@@ -2093,6 +2093,14 @@ go test -tags simulation -p 1 -count=1 -timeout=12m -v -run '^TestSimulationAsse
 
 测试将 Optimism 第 136,213,301 块替换为空块，第一次读取新链头时返回 HTTP 503。重试成功后，`state` 中的最后一条转账应退回 136,213,300 块，持久化扫描检查点应指向 136,213,301 块的替换哈希。测试关闭写入器，用新连接读取两者，再打开同一部署恢复原分支。最后会核对三条链的检查点、业务表的全部字段，以及重启后 Optimism 的 6 条日志和 5 次 `transfer()` 调用顺序。[分叉记录与上游参考值](../parity/runs/native-assessment-live-fork/RESULT.md)
 
+同一份录制也可以验证重放到一半时的事务回滚。运行以下用例，索引器会在 Optimism 恢复原链时先处理一条 WETH `Transfer` 日志，再处理对应的 `transfer()` 调用轨迹。测试在第二个回调末尾执行一条会失败的 SQL。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationAssessmentInterruptedForkReplay$' ./historical
+```
+
+关闭写入器后，用新连接读取 Optimism 的扫描检查点和业务行。两者都应回到共同父块 136,213,300。Ethereum 和 Base 应保留原检查点及业务行。再次启动后，Optimism 应按原顺序处理第 136,213,301 块的全部六个回调，再推进到 136,213,302。[故障点与核对结果](../parity/runs/native-assessment-interrupted-replay/RESULT.md)
+
 ## 复现 Uniswap V3 Flash 历史对账
 
 从仓库根目录运行下列命令。需要 Go 1.25 或以上版本、已安装的 PGlite 驱动，以及指向测试专用 PostgreSQL 数据库的 `PONDER_TEST_POSTGRES`。Go 测试从 CLI 生成 `uniswap-v3-flash` 项目，使用仓库内的历史记录，可以离线回放链上事件。

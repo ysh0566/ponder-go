@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -65,6 +66,15 @@ func compareAssessmentStreams(app *assessment.Application, expected map[string]a
 }
 
 func TestSimulationAssessmentLiveFork(t *testing.T) {
+	runAssessmentLiveFork(t, false)
+}
+
+func TestSimulationAssessmentInterruptedForkReplay(t *testing.T) {
+	runAssessmentLiveFork(t, true)
+}
+
+func runAssessmentLiveFork(t *testing.T, interrupt bool) {
+	t.Helper()
 	root := filepath.Join("..", "parity", "simulation", "assessment")
 	var first assessmentSnapshot
 	var ref struct {
@@ -73,6 +83,10 @@ func TestSimulationAssessmentLiveFork(t *testing.T) {
 		SiblingHash       string
 		Restored          assessment.Stream
 		AfterReopen       map[string]assessment.Stream
+		Interrupted       struct {
+			Callback, EventID string
+			Stream            assessment.Stream
+		}
 	}
 	readArchivedJSON(t, filepath.Join(root, "reference-first-block.json"), &first)
 	readArchivedJSON(t, filepath.Join(root, "live-fork.json"), &ref)
@@ -98,6 +112,10 @@ func TestSimulationAssessmentLiveFork(t *testing.T) {
 					switch stage {
 					case "empty", "cold":
 						want.Rows = first.Rows
+					case "interrupted":
+						want.Rows = first.Rows
+						want.Streams = maps.Clone(ref.AfterReopen)
+						want.Streams["optimism"] = ref.Interrupted.Stream
 					case "restored":
 						want.Streams = map[string]assessment.Stream{"optimism": ref.Restored}
 					case "finish":
@@ -108,6 +126,14 @@ func TestSimulationAssessmentLiveFork(t *testing.T) {
 					}
 					return compareAssessmentStreams(app, want.Streams)
 				},
+			}
+			if interrupt {
+				point := ref.Interrupted
+				count := point.Stream.Logs + point.Stream.Calls
+				if point.Callback == "" || point.EventID == "" || count < 2 || count >= ref.Restored.Logs+ref.Restored.Calls {
+					t.Fatal("expected a failure inside the canonical Optimism replay")
+				}
+				run.failReplayAfter, run.failReplayID = point.Callback, point.EventID
 			}
 			run.run(t, backend)
 		})
