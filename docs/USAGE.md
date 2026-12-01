@@ -91,6 +91,8 @@
 
 重启进程后，新连接会使用更新后的配置。可在数据库会话执行 `SHOW statement_timeout` 查看当前时限。服务器中止语句会返回 SQLSTATE `57014`。调用方的 context 可以设置更短的时限。`connectionTimeoutMillis` 单独控制建立或等待连接的时间。[数据库会话与 HTTP 查询实测](../parity/runs/native-postgres-statement-timeout/RESULT.md)
 
+锁等待和空闲事务另有独立时限。Go 的项目连接默认继承 PostgreSQL 服务器的 `lock_timeout` 和 `idle_in_transaction_session_timeout`。例如，在供独立 `serve` 使用的连接 URL 中追加 `lock_timeout=500`，可将等锁时间限制为 500 毫秒。在写入进程的连接 URL 中追加 `idle_in_transaction_session_timeout=3600000`，可让 PostgreSQL 在事务空闲一小时后关闭该会话。如果希望在 `pg_stat_activity` 中识别这些进程，还可分别设置 `application_name`。[写入和查询连接实测](../parity/runs/native-project-pool-options-audit/RESULT.md)
+
 ### 配置 PostgreSQL 连接预算
 
 在项目根目录的 `ponder.json` 中配置 `database.poolConfig.max`。如果已有这个文件，将 `database` 合并到已有配置中。生成的 Go 模板与独立多链示例都支持项目连接配置或数据库 URL 环境变量。
