@@ -6,9 +6,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Connection supplies pgx transports and a separate deadline for waiting for a
-// pool slot. A connected query keeps the caller's original context.
+// Connection supplies the pgx transport and SQL pool settings.
 type Connection struct {
 	*pgx.ConnConfig
 	AcquireTimeout time.Duration
+	// IdleTimeout keeps returned connections up to the pool capacity and expires
+	// them after this interval. Zero disables expiry. Nil uses database/sql defaults.
+	IdleTimeout *time.Duration
 }

@@ -80,7 +80,7 @@ func OpenPostgresWithPool(ctx context.Context, url string, options PostgresPoolO
 	return OpenPostgresConfig(ctx, &PostgresConnectionSettings{ConnConfig: cfg}, options)
 }
 
-// PostgresConnectionSettings configures the connection and pool wait independently.
+// PostgresConnectionSettings configures the transport, pool wait and idle connection retention.
 type PostgresConnectionSettings = pgpool.Connection
 
 // OpenPostgresConfig uses a configuration prepared by pgx.ParseConfig or the
@@ -97,12 +97,16 @@ func OpenPostgresConfig(ctx context.Context, cfg *PostgresConnectionSettings, op
 }
 
 func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int) (Backend, error) {
-	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 {
+	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 || (settings.IdleTimeout != nil && *settings.IdleTimeout < 0) {
 		return nil, errors.New("invalid PostgreSQL connection settings")
 	}
 	cfg := settings.ConnConfig.Copy()
 	db := stdlib.OpenDB(*cfg)
 	db.SetMaxOpenConns(limit)
+	if settings.IdleTimeout != nil {
+		db.SetMaxIdleConns(limit)
+		db.SetConnMaxIdleTime(*settings.IdleTimeout)
+	}
 	if e := db.PingContext(ctx); e != nil {
 		db.Close()
 		return nil, e

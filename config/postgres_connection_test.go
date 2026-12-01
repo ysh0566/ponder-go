@@ -111,3 +111,43 @@ func TestPostgresHandshakeTimeout(t *testing.T) {
 		t.Fatalf("expected driver deadline before caller deadline: %v", err)
 	}
 }
+
+func TestPostgresIdleTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ponder.json")
+	for _, tc := range []struct {
+		name   string
+		fields string
+		want   time.Duration
+	}{
+		{"default", "{}", 10 * time.Second},
+		{"disabled", `{"idleTimeoutMillis":0}`, 0},
+		{"custom", `{"idleTimeoutMillis":175}`, 175 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(`{"database":{"kind":"postgres","poolConfig":`+tc.fields+`}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			db, err := ReadProjectDatabase(path, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := db.PoolConfig.ConnectionConfig("postgres://project.example/app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.IdleTimeout == nil || *cfg.IdleTimeout != tc.want {
+				t.Fatalf("expected project idle timeout %v", tc.want)
+			}
+		})
+	}
+	for _, invalid := range []any{json.Number("-1"), 0.25, "10", true, json.Number("9223372036855")} {
+		_, err := (PostgresPoolConfig{"idleTimeoutMillis": invalid}).ConnectionConfig("postgres://project.example/app")
+		if err == nil || !strings.Contains(err.Error(), "idleTimeoutMillis") {
+			t.Fatalf("expected invalid idle timeout error for %v", invalid)
+		}
+	}
+	raw, err := (PostgresPoolConfig)(nil).ConnectionConfig("postgres://project.example/app")
+	if err != nil || raw.IdleTimeout != nil {
+		t.Fatal("explicit Go-only URL should keep database/sql defaults")
+	}
+}

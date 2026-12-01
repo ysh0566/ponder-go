@@ -83,9 +83,10 @@
         "parity/runs/native-signed-block-intervals/RESULT.md",
         "parity/runs/native-postgres-pool-audit/RESULT.md",
         "parity/runs/native-postgres-pool-budget/RESULT.md",
-        "parity/runs/native-postgres-project-settings/RESULT.md"
+        "parity/runs/native-postgres-project-settings/RESULT.md",
+        "parity/runs/native-postgres-idle-timeout/RESULT.md"
       ],
-      "remaining": "The 39 active upstream configuration records are covered. Compiled sources retain signed block intervals and schedule by magnitude. The native BlockSource stores a uint64 period. Go writers and standalone readers now apply poolConfig.max. Generated and compiled Go deployments support project connection URLs, pool address fields, TLS client certificates and millisecond connection and pool wait timeouts. The pool idleTimeoutMillis field is retained but does not yet configure idle connection eviction. Additional Node-specific TLS options remain outside the verified set.",
+      "remaining": "The 39 active upstream configuration records are covered. Compiled sources retain signed block intervals and schedule by magnitude. The native BlockSource stores a uint64 period. Go writers and standalone readers now apply poolConfig.max. Generated and compiled Go deployments support project connection URLs, pool address fields, TLS client certificates and millisecond connection and pool wait timeouts. Project SQL pools apply idleTimeoutMillis to returned connections, with a 10-second default and zero to disable idle expiry. Pool minimum and maximum connection lifetime are not mapped from JSON. Additional Node-specific TLS options remain outside the verified set.",
       "native_test_files": [
         "config/source_executable_test.go",
         "runtime/compiled_indexer_test.go"

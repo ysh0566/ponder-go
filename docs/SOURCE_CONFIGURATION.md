@@ -12,7 +12,7 @@ M28 的完整模块验收通过：Go/race各1852、0失败/skip，PG198/PGlite19
 - 自动选择后端时，依次读取 `DATABASE_PRIVATE_URL` 和 `DATABASE_URL`。显式选择 PostgreSQL 时，连接串优先于这两个环境变量，也可以仅提供 `poolConfig`。
 - PostgreSQL 的 `poolConfig.max` 默认值为 30。双库运行器读取编译后的值，生成的 Go 项目在打开数据库时读取项目根目录的 `ponder.json`。Go 驱动从连接 URL 读取 TLS 和超时设置（例如 `sslmode=verify-full`、`connect_timeout=5`）。Go 模板与双库运行器可直接使用 `database.connectionString`、`poolConfig.ssl` 和 `poolConfig.connectionTimeoutMillis`。SQL 池、部署锁和通知会话复用同一套传输设置。需要诊断连接目标时可用 `pre.DatabaseConfig.PoolConfig.DatabaseName()` 获取主机、端口和数据库名。[设置连接预算](USAGE.md#配置-postgresql-连接预算)
 
-`poolConfig.idleTimeoutMillis` 控制连接归还后可以闲置多久。当前配置构建器会保留这个字段，Go SQL 池尚未从它设置空闲连接回收时间。等待取得连接的超时由 `connectionTimeoutMillis` 控制。[Go 池创建逻辑](../store/backend.go)
+`poolConfig.idleTimeoutMillis` 控制连接归还后可以闲置多久。Go 项目默认保留 10 秒。设为 0 可关闭按空闲时间回收。正在使用的事务和持有部署锁的连接可以继续使用。等待取得连接的超时由 `connectionTimeoutMillis` 控制。目前 Go 项目没有通过 JSON 设置最少保留连接数（`min`）或连接总寿命（`maxLifetimeSeconds`）的选项。[Go 池创建逻辑](../store/backend.go)
 
 ## RPC 请求
 
