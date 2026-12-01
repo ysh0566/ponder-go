@@ -1798,6 +1798,8 @@ PGlite 每个实例有一个 SQL 连接。一个事务占用连接时，排队�
 
 通过 `QueryReadOnlyInNamespace` 发出的只读查询可以在取消后直接返回。对 PGlite 0.2.13，后台 SQL 仍会继续计算，期间其他请求要等连接可用。直接在 `Backend` 上执行的自动提交 SQL 会返回引擎的实际结果。调用 `Transaction.Commit` 时若上下文已取消，驱动会回滚。提交命令发出后则以数据库返回的结果为准。[PGlite 信号实现](https://github.com/electric-sql/pglite/blob/c747bcffca8e67cdc4baf1fd7fd6034c1473804a/patches/postgresql-wasm-16.4/src-backend-storage-ipc-signalfuncs.c.diff) · [驱动实现](../store/backend.go)
 
+如果需要数据库在时限到达时中止 CPU 密集语句，可以使用 PostgreSQL 的 `statement_timeout`。在一次对 300 万个整数求和并写入结果的测试中，PostgreSQL 14.24 在 25 毫秒时返回 `57014`。Go 和上游的 PGlite 0.2.13 都能读回同一个超时设置，但这条写入仍执行完毕。两端在显式回滚到保存点后都只保留了原先的数据。[超时配置](#限制-postgresql-语句执行时间) · [测试 SQL 与结果](../parity/runs/native-engine-timeout/RESULT.md)
+
 生成项目优先使用 `PONDER_LOCAL_DATABASE_URL` 指定的 PostgreSQL，其次使用 `PONDER_PGLITE_DIR` 指定的目录。两者均未设置时，依次检查 `DATABASE_PRIVATE_URL`、`DATABASE_URL`，最后使用默认 PGlite 目录。相对路径从 Go 项目目录解析。需要稳定的视图名称时，`start --views-schema` 会在首次追上链头后发布视图。独立的 `ponder serve` 使用 PostgreSQL。[上游独立查询范围](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/bin/commands/serve.ts#L102-L109)
 
 按 Ctrl+C 停止索引器后，在安装驱动的项目目录中管理本地部署。将下面的 schema 名替换为你的实际部署名称。
