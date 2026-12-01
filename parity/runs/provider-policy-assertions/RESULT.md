@@ -34,3 +34,9 @@ Go reran the eight outstanding cases that specify a public address using the ori
 | PublicNode block range | HTTP 403 |
 
 These cases check the original gateways' rejection behavior. The benchmark archive uses successful log requests and decodes the returned on-chain events. [Original requests and case IDs](results.json) · [Running live cases](../../../docs/HISTORICAL_LOG_RPC.md)
+
+## Base archive pagination
+
+The native Go client initially stopped on dRPC's HTTP 400 range error and Tatum's JSON-RPC error `-16412` for Base blocks 26,500,000 through 26,500,255. Both messages report a 100-block limit. Automatic pagination now requests 100, 100 and 56 heights, then reuses the limit on the next query. Both captured errors exercise this behavior in the Go RPC tests. [Pagination tests](../../../rpc/provider_errors_test.go)
+
+The live dRPC pages contained 39, 51 and 10 PoolManager logs. All 100 events matched the earlier Tenderly archive in position, block and transaction identity, timestamp, topics and event data. The live Tatum recheck received HTTP 429. The earlier 16 gateway policy cases retain their original requests and assertions. [Historical data checks](../native-benchmark-input-coverage/RESULT.md#base-historical-node-control)
