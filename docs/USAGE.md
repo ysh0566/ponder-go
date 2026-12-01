@@ -439,6 +439,13 @@ python3 "$proof/verify_rows.py" reth "$RETH_SCHEMA"
 python3 "$proof/verify_rows.py" uniswap "$UNISWAP_SCHEMA"
 ```
 
+若要单独核对完整 rETH 归档，可以在一次性 PostgreSQL 数据库中用 Go 解码全部日志并重建业务表。将 `RETH_ARCHIVE` 指向 461 个压缩窗口所在的目录。在仓库根目录执行以下命令。工具会创建 `ponder_go_reth_reference`，同名 schema 已存在时会退出。四张表应共有 696,336 行；逐表摘要能检出行数相同但余额或授权额度错误的情况。[全区间对账记录](../parity/runs/native-benchmark-reference-rows/RESULT.md#full-reth-archive-in-postgresql)
+
+```sh
+go run "$proof/load_reth.go" "$RETH_ARCHIVE"
+python3 "$proof/verify_rows.py" reth ponder_go_reth_reference
+```
+
 ### 查看数据库操作
 
 写入进程和独立的 `ponder serve` 进程分别在自己的 `/metrics` 中报告数据库操作。PostgreSQL 和 PGlite 都记录带方法名的操作，包括同步块读写、区间查询、RPC 缓存读写和通过校验后执行的只读 SQL。比如，要查看最近五分钟只读 SQL 的第 95 百分位耗时（毫秒），可在 Prometheus 中查询：
