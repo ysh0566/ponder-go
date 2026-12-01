@@ -97,6 +97,7 @@
         "store/managed_finite_activation.go",
         "schema/array_default.go",
         "schema/index.go",
+        "internal/pgvalue/array_text.go",
         "store/index.go"
       ],
       "upstream_sources": [
@@ -108,9 +109,10 @@
         "parity/runs/native-partial-indexes/RESULT.md",
         "parity/runs/native-array-defaults/RESULT.md",
         "parity/runs/native-index-names/RESULT.md",
-        "parity/runs/native-index-options/RESULT.md"
+        "parity/runs/native-index-options/RESULT.md",
+        "parity/runs/native-multidimensional-arrays/RESULT.md"
       ],
-      "remaining": "All 24 build/schema source cases are mapped and oracle-verified. Multidimensional array declarations remain open.",
+      "remaining": "All 24 build/schema source cases are mapped and oracle-verified. Native rectangular arrays include nested defaults, typed models, GraphQL list reads and recovery on both backends.",
       "native_test_files": [
         "store/partial_index_test.go",
         "schema/array_default_test.go",
@@ -118,7 +120,8 @@
         "schema/index_names_test.go",
         "store/index_names_test.go",
         "schema/index_options_test.go",
-        "store/index_options_test.go"
+        "store/index_options_test.go",
+        "store/multidimensional_arrays_test.go"
       ]
     },
     {

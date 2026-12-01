@@ -28,7 +28,8 @@ func modelGoName(value string) string {
 func typedColumn(column schema.Column, enums map[string]string) (typ, decoder, encoder string, e error) {
 	if codec := column.GoCodec; codec != nil {
 		typ, binding := codec.Type, codec.Name
-		if strings.HasSuffix(column.Type, "[]") {
+		_, dimensions := schema.ArrayType(column.Type)
+		for range dimensions {
 			typ, binding = "[]orm.Nullable["+typ+"]", "orm.ArrayColumnCodec("+binding+")"
 		}
 		return typ, binding + ".Read", binding + ".Snapshot(%s)", nil

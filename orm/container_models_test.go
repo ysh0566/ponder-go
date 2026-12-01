@@ -40,7 +40,9 @@ func TestGeneratedContainerModels(t *testing.T) {
 			numbers := []orm.Nullable[int64]{orm.Some(int64(7)), orm.Null[int64](), orm.Some(int64(0))}
 			origin := [2]float64{1, 2}
 			line := [3]float64{1, 0, 3}
-			input := containers.NewPacketInsert("id", data, doc, numbers).WithOrigin(orm.Some(origin)).WithAxis(orm.Some(line))
+			matrix := []orm.Nullable[[]orm.Nullable[int64]]{orm.Some([]orm.Nullable[int64]{orm.Some(int64(17)), orm.Null[int64]()})}
+			input := containers.NewPacketInsert("id", data, doc, numbers).WithOrigin(orm.Some(origin)).WithAxis(orm.Some(line)).WithMatrix(orm.Some(matrix))
+			matrix[0].Value()[0] = orm.Some(int64(99))
 			data[0] = 77
 			doc[0] = '!'
 			numbers[0] = orm.Some(int64(99))
@@ -55,7 +57,10 @@ func TestGeneratedContainerModels(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if r == nil || !bytes.Equal(r.Payload, []byte{0, 255}) || string(r.Document) != `{"n":9007199254740993}` || !reflect.DeepEqual(r.Numbers, []orm.Nullable[int64]{orm.Some(int64(7)), orm.Null[int64](), orm.Some(int64(0))}) || !r.Origin.Valid() || r.Origin.Value() != origin || !r.Axis.Valid() || r.Axis.Value() != line {
+				if r == nil || !r.Matrix.Valid() || !reflect.DeepEqual(r.Matrix.Value(), []orm.Nullable[[]orm.Nullable[int64]]{orm.Some([]orm.Nullable[int64]{orm.Some(int64(17)), orm.Null[int64]()})}) {
+					return fmt.Errorf("invalid persisted matrix: %+v", r)
+				}
+				if !bytes.Equal(r.Payload, []byte{0, 255}) || string(r.Document) != `{"n":9007199254740993}` || !reflect.DeepEqual(r.Numbers, []orm.Nullable[int64]{orm.Some(int64(7)), orm.Null[int64](), orm.Some(int64(0))}) || !r.Origin.Valid() || r.Origin.Value() != origin || !r.Axis.Valid() || r.Axis.Value() != line {
 					return fmt.Errorf("invalid persisted row: %+v", r)
 				}
 				return nil

@@ -17,7 +17,7 @@ func (s Schema) columnSQLType(c Column, namespace string, declaration bool) (str
 	if err != nil {
 		return "", err
 	}
-	base, array := strings.CutSuffix(typ, "[]")
+	base, dimensions := ArrayType(typ)
 	if c.WithTimezone && base != "timestamp" && base != "time" {
 		return "", fmt.Errorf("withTimezone requires a time or timestamp column: %s", c.Name)
 	}
@@ -83,8 +83,5 @@ func (s Schema) columnSQLType(c Column, namespace string, declaration bool) (str
 	if c.WithTimezone {
 		base += " with time zone"
 	}
-	if array {
-		base += "[]"
-	}
-	return base, nil
+	return base + strings.Repeat("[]", dimensions), nil
 }

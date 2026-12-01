@@ -66,7 +66,17 @@ func decodeUndoRow(table schema.Table, data string) (Row, error) {
 // Raw writers also accept Go coordinate arrays. Bind those through the same
 // typed parameters as generated models on both database drivers.
 func (s *Store) directParameter(column schema.Column, value any, args *[]any) (string, error) {
-	switch strings.TrimSuffix(column.Type, "[]") {
+	base, dimensions := schema.ArrayType(column.Type)
+	if dimensions > 1 {
+		if _, literal := value.(string); !literal {
+			normalized, err := NormalizeColumn(column, value, false)
+			if err != nil {
+				return "", err
+			}
+			return s.columnParameter(column, normalized, args)
+		}
+	}
+	switch base {
 	case "point", "line":
 		return s.columnParameter(column, value, args)
 	default:
@@ -84,7 +94,8 @@ func (s *Store) columnParameter(column schema.Column, value any, args *[]any) (s
 		return "", e
 	}
 	if literal, ok := value.(string); ok {
-		switch strings.TrimSuffix(column.Type, "[]") {
+		base, _ := schema.ArrayType(column.Type)
+		switch base {
 		case "point", "line":
 			*args = append(*args, literal)
 			return fmt.Sprintf("($%d::text)::%s", len(*args), typ), nil

@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ysh0566/ponder-go/checkpoint"
+	"github.com/ysh0566/ponder-go/internal/pgvalue"
 	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/schema"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -461,6 +463,24 @@ func keyWhere(t schema.Table, row Row, start int) (string, []any, error) {
 		v, ok := row[k]
 		if !ok || v == nil {
 			return "", nil, fmt.Errorf("missing primary key %s", k)
+		}
+		// A text parameter keeps nested keys identical on both drivers, including
+		// when a key is read back from the undo journal as slices of interfaces.
+		kind := reflect.ValueOf(v).Kind()
+		if kind == reflect.Slice || kind == reflect.Array {
+			for _, column := range t.Columns {
+				if column.Name != k {
+					continue
+				}
+				if strings.HasSuffix(column.Type, "[][]") {
+					text, err := pgvalue.ArrayText(column.Type, v)
+					if err != nil {
+						return "", nil, err
+					}
+					v = text
+				}
+				break
+			}
 		}
 		clauses = append(clauses, fmt.Sprintf("%s=$%d", schema.Quote(k), start+len(values)))
 		values = append(values, v)

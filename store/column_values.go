@@ -118,6 +118,12 @@ func NormalizeColumn(column schema.Column, value any, isUpdate bool) (any, error
 		}
 		base := column
 		base.Type = strings.TrimSuffix(base.Type, "[]")
+		if strings.HasSuffix(base.Type, "[]") {
+			_, dimensions := schema.ArrayType(column.Type)
+			if err := pgvalue.CheckArrayShape(value, dimensions); err != nil {
+				return nil, fmt.Errorf("%s: %w", column.Name, err)
+			}
+		}
 		values := make([]any, v.Len())
 		for i := range values {
 			next, e := NormalizeColumn(base, pgvalue.ArrayElement(v.Index(i), base.Type), isUpdate)

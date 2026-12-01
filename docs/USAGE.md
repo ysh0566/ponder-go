@@ -713,6 +713,25 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 文本数组中的 `"NULL"` 会保留为字符串，JSON 的 `null` 表示空元素。用 Go 定义 `bigint[]`、`timestamp[]`、`bytes[]` 时，可分别传 `[]*big.Int`、`[]*time.Time` 和 `[][]byte`。在 JSON 列定义中，时间用 RFC 3339，字节用 base64。[两种数据库的回滚与重开验证](../parity/runs/native-array-defaults/RESULT.md)
 
+### 读写多维数组
+
+每一对 `[]` 表示一个维度。例如，下面的 Go 列定义会创建一个二维整数数组。直接执行 SQL 或在 Go 回调中省略该列时，数据库和回调都会使用相同的默认值。
+
+```go
+schema.Column{Name: "samples", Type: "integer[][]", Default: [][]int{{1, 2}, {3, 4}}}
+```
+
+在回调中可以直接传入嵌套切片。下面给 `reading` 表的第 1 行写入两行两列的数据。
+
+```go
+_, err := w.Indexing().InsertOne(ctx, "reading", store.Row{
+    "id":      1,
+    "samples": [][]int{{5, 6}, {7, 8}},
+}, store.Conflict{})
+```
+
+Go 支持 PostgreSQL 的一至六维数组。每一层的子数组须等长，可以写空的顶层数组，也可以在标量位置写入 SQL `NULL`。例如，`[][]any{{1,nil},{3,4}}` 保留两行两列。子数组本身须有元素。金额等需要精确表示的整数、时间、字节及枚举，在数组中沿用各自的列类型。GraphQL 查询会返回嵌套列表，`samples_has: 7` 会匹配包含 7 的记录。GraphQL 模型将列表元素声明为非空。需要从 GraphQL 返回整列时，每个元素都应有值。[数组及主键的存储验证](../parity/runs/native-multidimensional-arrays/RESULT.md)
+
 ### 只对部分行建立索引
 
 在表的 `indexes` 列表中声明列名，可按需指定索引名称和 PostgreSQL 条件表达式。下面的索引只要求 `id > 10` 的行具有互不相同的 `label`。

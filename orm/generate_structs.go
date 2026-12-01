@@ -28,13 +28,13 @@ func GenerateStructs(packageName string, model schema.Schema) ([]byte, error) {
 		keys := table.Keys()
 		fmt.Fprintf(&body, "type %s struct {\n", modelGoName(table.Name))
 		for _, c := range table.Columns {
-			base, array := strings.CutSuffix(c.Type, "[]")
+			base, dimensions := schema.ArrayType(c.Type)
 			typ := enums[base]
 			if c.GoCodec != nil {
 				typ = c.GoCodec.Type
 			}
 			if typ != "" {
-				if array || (!c.NotNull && !slices.Contains(keys, c.Name)) {
+				if dimensions > 0 || (!c.NotNull && !slices.Contains(keys, c.Name)) {
 					typ = "*" + typ
 				}
 			} else {
@@ -56,9 +56,7 @@ func GenerateStructs(packageName string, model schema.Schema) ([]byte, error) {
 					typ = "any"
 				}
 			}
-			if array {
-				typ = "[]" + typ
-			}
+			typ = strings.Repeat("[]", dimensions) + typ
 			fmt.Fprintf(&body, "%s %s `json:%q`\n", modelGoName(c.Name), typ, c.Name)
 		}
 		body.WriteString("}\n")
