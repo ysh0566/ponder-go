@@ -1,12 +1,13 @@
 //go:build ignore
 
-// Decode the verified Ethereum log windows with the ABI used by the Go simulation.
+// Decode the verified benchmark log windows with the ABI used by the Go simulation.
 package main
 
 import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -80,7 +81,9 @@ func decodeFile(path string, events map[string]abi.Event) (map[string]int, error
 }
 
 func main() {
-	if len(os.Args) != 2 {
+	chain := flag.String("chain", "ethereum", "benchmark chain (ethereum or unichain)")
+	flag.Parse()
+	if flag.NArg() != 1 {
 		log.Fatal("pass the verified archive directory and run from the repository root")
 	}
 	raw, err := os.ReadFile("parity/simulation/uniswap-v4/config.json")
@@ -102,7 +105,10 @@ func main() {
 	var manifest struct {
 		Windows []struct{ From, To, Initialize, Swap int }
 	}
-	raw, err = os.ReadFile("parity/runs/native-uniswap-ethereum-input/manifest.json")
+	if *chain != "ethereum" && *chain != "unichain" {
+		log.Fatalf("unknown benchmark chain %q", *chain)
+	}
+	raw, err = os.ReadFile(filepath.Join("parity/runs", "native-uniswap-"+*chain+"-input", "manifest.json"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -111,7 +117,7 @@ func main() {
 	}
 	var pools, swaps int
 	for _, w := range manifest.Windows {
-		file := filepath.Join(os.Args[1], fmt.Sprintf("%d-%d.jsonl.gz", w.From, w.To))
+		file := filepath.Join(flag.Arg(0), fmt.Sprintf("%d-%d.jsonl.gz", w.From, w.To))
 		counts, err := decodeFile(file, events)
 		if err != nil {
 			log.Fatalf("%s: %v", file, err)

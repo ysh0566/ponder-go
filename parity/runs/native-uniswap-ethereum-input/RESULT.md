@@ -6,7 +6,7 @@ The Ethereum part of Ponder 0.18.2’s Uniswap V4 benchmark spans 800,001 consec
 | ---: | ---: | ---: | ---: |
 | 81 | 521,480 | 5,378 | 1,392,107 |
 
-The remaining benchmark inputs cover 23,500,003 block heights on Unichain, Optimism and Base. Both rETH and the four-chain Uniswap workload still need equivalent PostgreSQL runs from startup to the first HTTP 200 from `/ready`, with warmed sync caches and fresh business tables. Existing database comparisons cover the final height on each benchmark chain. [All benchmark ranges](../../../docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) · [Business-table checks at the end heights](../native-benchmark-input-coverage/RESULT.md)
+The Unichain archive now covers its full range. The remaining benchmark inputs cover 8,000,002 block heights on Optimism and Base. [Unichain log archive](../native-uniswap-unichain-input/RESULT.md) Both rETH and the four-chain Uniswap workload still need equivalent PostgreSQL runs from startup to the first HTTP 200 from `/ready`, with warmed sync caches and fresh business tables. Existing database comparisons cover the final height on each benchmark chain. [All benchmark ranges](../../../docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) · [Business-table checks at the end heights](../native-benchmark-input-coverage/RESULT.md)
 
 ## Reproduce the archive
 
