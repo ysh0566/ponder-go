@@ -142,6 +142,8 @@ The upstream runner warms the sync cache, starts a fresh business schema and mea
 
 Three runs per implementation have been measured on identical excerpts with a warm sync store and empty business tables. Across eight rETH blocks, Go made 35 block reads and upstream made four. At the four Uniswap endpoints Go made 28 block reads and upstream made 16. All twelve timed deployments reproduced the expected business rows with zero log requests. [Startup times and database settings](../parity/runs/native-paired-benchmark-startup/RESULT.md)
 
+For each full run, verify the resulting business tables against the reference replay of every matching log. The PostgreSQL checker compares the four rETH tables and the pool and swap tables on each Uniswap chain. [Full expected row counts, digests and commands](../parity/runs/native-benchmark-reference-rows/RESULT.md)
+
 Record the configured budget and active pool layout for both runtimes when measuring these ranges. [Observed writer and reader limits](../parity/runs/native-postgres-pool-budget/RESULT.md)
 
 The rETH benchmark covers 4,600,001 Ethereum blocks inclusive. Its handlers consume Transfer and Approval logs from RocketTokenRETH at `0xae78736cd615f374d3085123a210448e74fc6393`. The Go reference ERC-20 replay exercises a different token over blocks 13,145,000–13,147,000. [Benchmark handlers](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/apps/reth/src/index.ts) · [Go replay configuration](../parity/simulation/reference-erc20/config.json)
