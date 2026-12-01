@@ -19,6 +19,8 @@ type SourceHistoricalSync struct {
 	logsMu         sync.Mutex
 	estimatedRange uint64
 	confirmedRange *uint64
+	// Immutable snapshot of static log coverage for SQL-backed managed blocks.
+	finalizedLogIntervals map[string][]store.SourceInterval
 }
 
 // Historical log chunk learning belongs to this synchronizer. Receipt fallback
@@ -388,7 +390,9 @@ func (s *SourceHistoricalSync) syncBlockData(ctx, persistenceCtx context.Context
 		return sourceHistoricalAll([]func() error{
 			func() error { return database.InsertBlocks(persistenceCtx, s.chain, []filter.Object{data.RawBlock}) },
 			func() error { return database.InsertTransactions(persistenceCtx, s.chain, data.RawTransactions) },
-			func() error { return database.InsertTransactionReceipts(persistenceCtx, s.chain, data.RawTransactionReceipts) },
+			func() error {
+				return database.InsertTransactionReceipts(persistenceCtx, s.chain, data.RawTransactionReceipts)
+			},
 			func() error { return database.InsertTraces(persistenceCtx, s.chain, data.RawTraces) },
 			func() error { return database.InsertLogs(persistenceCtx, s.chain, data.RawLogs) },
 		})
