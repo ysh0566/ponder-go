@@ -26,15 +26,49 @@ type queryFlight struct {
 	err     error
 }
 
+// activeQuery keeps a result reachable while another HTTP request for the
+// same key may still be checking readiness or validating its SQL.
+type activeQuery struct {
+	readers int
+	result  *store.Result
+}
+
 type resultCache struct {
 	mu      sync.Mutex
 	entries map[[sha256.Size]byte]*queryEntry
+	active  map[[sha256.Size]byte]*activeQuery
 	order   list.List
 }
 
 // Read results can be reclaimed as soon as their responses are released. Cap
 // completed keys as well, including when new queries arrive faster than GC.
 const maxCompletedQueries = 512
+
+func (c *resultCache) beginRead(query string) func() {
+	key := sha256.Sum256([]byte(query))
+	c.mu.Lock()
+	if c.active == nil {
+		c.active = make(map[[sha256.Size]byte]*activeQuery)
+	}
+	group := c.active[key]
+	if group == nil {
+		group = &activeQuery{}
+		if entry := c.entries[key]; entry != nil {
+			group.result = entry.result.Value()
+		}
+		c.active[key] = group
+	}
+	group.readers++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		group.readers--
+		if group.readers == 0 {
+			delete(c.active, key)
+		}
+		c.mu.Unlock()
+	}
+}
 
 func (c *resultCache) remove(key [sha256.Size]byte, e *queryEntry) {
 	delete(c.entries, key)
@@ -90,6 +124,9 @@ func (c *resultCache) read(ctx context.Context, queryString string, version uint
 		if c.entries[key] == e {
 			if err == nil && retain && f.waiters > 0 {
 				e.result = weak.Make(&result)
+				if group := c.active[key]; group != nil {
+					group.result = &result
+				}
 				e.order = c.order.PushBack(key)
 				if c.order.Len() > maxCompletedQueries {
 					old := c.order.Front().Value.([sha256.Size]byte)

@@ -325,6 +325,11 @@ func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, status)
 		return
 	}
+	queryKey := r.URL.Query().Get("sql")
+	if r.URL.Path == "/sql/db" && queryKey != "" {
+		release := s.results.beginRead(queryKey)
+		defer release()
+	}
 	ready, readyErr := s.IsReady(r.Context())
 	if r.URL.Path == "/sql/live" {
 		err := readyErr
@@ -351,11 +356,10 @@ func (s *Server) serveRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Database unavailable", 503)
 		return
 	}
-	queryKey := r.URL.Query().Get("sql")
 	q, e := decodeQuery(queryKey)
 	if e != nil {
 		status := 500
-		if r.URL.Query().Get("sql") == "" {
+		if queryKey == "" {
 			status = 400
 		}
 		http.Error(w, e.Error(), status)
