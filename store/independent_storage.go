@@ -161,7 +161,7 @@ func openIndependentPostgres(ctx context.Context, o IndependentStorageOptions, m
 	// Each pool holds one lifetime lock connection from the two reserved
 	// internal slots. The remaining connections are available for queries.
 	s := &IndependentStorage{closeDone: make(chan struct{})}
-	s.businessBackend, err = openPostgres(ctx, cfg, "user", limit+1, false)
+	s.businessBackend, err = openPostgres(ctx, cfg, "user", limit+1, o.BusinessNamespace, "user")
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func openIndependentPostgres(ctx context.Context, o IndependentStorageOptions, m
 		return fail(err)
 	}
 	s.businessBackend = &independentPGBackend{pgBackend: pool, connection: businessConnection}
-	s.syncBackend, err = openPostgres(ctx, cfg, "sync", limit+1, false)
+	s.syncBackend, err = openPostgres(ctx, cfg, "sync", limit+1, o.BusinessNamespace, "sync")
 	if err != nil {
 		return fail(err)
 	}
@@ -236,7 +236,7 @@ func openIndependentPostgres(ctx context.Context, o IndependentStorageOptions, m
 	// Ownership probes and heartbeats must remain available even while an
 	// audit transaction holds the last ordinary business connection.
 	if managed != nil {
-		s.control, err = openPostgres(ctx, cfg, "user", limit, false)
+		s.control, err = openPostgres(ctx, cfg, "user", limit, o.BusinessNamespace, "internal")
 		if err != nil {
 			return fail(err)
 		}

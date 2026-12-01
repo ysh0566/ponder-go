@@ -120,6 +120,18 @@ func run(ctx context.Context, logger *logging.Logger) error {
 			return e
 		}
 	}
+	raw, e := os.ReadFile("schema.json")
+	if e != nil {
+		return e
+	}
+	var model schema.Schema
+	if e = json.Unmarshal(raw, &model); e != nil {
+		return e
+	}
+	namespace := os.Getenv("PONDER_SHADOW_SCHEMA")
+	if namespace == "" {
+		namespace = store.DefaultNamespace(model, projectOrdering)
+	}
 	var backend store.Backend
 	switch {
 	case project.Kind == "postgres":
@@ -131,7 +143,7 @@ func run(ctx context.Context, logger *logging.Logger) error {
 		if err != nil {
 			return err
 		}
-		backend, e = store.OpenPostgresConfig(ctx, connection, store.PostgresPoolOptions{Max: max, Serve: mode == "serve"})
+		backend, e = store.OpenPostgresConfig(ctx, connection, store.PostgresPoolOptions{Max: max, Serve: mode == "serve", Namespace: namespace})
 	case mode == "serve":
 		return fmt.Errorf("independent serve requires PostgreSQL; configure the database URL")
 	default:
@@ -144,15 +156,6 @@ func run(ctx context.Context, logger *logging.Logger) error {
 		return e
 	}
 	defer backend.Close()
-	raw, e := os.ReadFile("schema.json")
-	if e != nil {
-		return e
-	}
-	var model schema.Schema
-	if e = json.Unmarshal(raw, &model); e != nil {
-		return e
-	}
-	namespace := os.Getenv("PONDER_SHADOW_SCHEMA")
 	if mode == "serve" {
 		s, err := store.OpenExisting(ctx, backend, model, namespace, projectOrdering)
 		if err != nil {

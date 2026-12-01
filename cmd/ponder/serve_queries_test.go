@@ -104,7 +104,6 @@ func TestGeneratedGoServe(t *testing.T) {
 	options.Set("default_transaction_read_only", "on")
 	// Hold the lock past the configured one-second statement timeout.
 	options.Set("lock_timeout", "2s")
-	options.Set("application_name", ns)
 	readOnly.RawQuery = options.Encode()
 	setProjectPostgres(t, root, readOnly.String(), 3)
 	t.Setenv("PONDER_LOCAL_RPC_URL", "")
@@ -158,7 +157,7 @@ func TestGeneratedGoServe(t *testing.T) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status returned %s", resp.Status)
 			}
-			r, err := b.Query(check, "SELECT pid::text AS pid FROM pg_stat_activity WHERE application_name=$1 AND state='idle' AND query NOT ILIKE 'LISTEN %'", ns)
+			r, err := b.Query(check, "SELECT pid::text AS pid FROM pg_stat_activity WHERE application_name=$1 AND state='idle' AND query NOT ILIKE 'LISTEN %'", ns+"_readonly")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +166,7 @@ func TestGeneratedGoServe(t *testing.T) {
 			}
 		}
 		for {
-			r, err := b.Query(check, "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND pid::text=$2", ns, pid)
+			r, err := b.Query(check, "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND pid::text=$2", ns+"_readonly", pid)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -329,6 +328,10 @@ func TestGeneratedGoStartViews(t *testing.T) {
 			t.Fatal("generated start did not publish", ctx.Err())
 		case <-time.After(25 * time.Millisecond):
 		}
+	}
+	active, err := backend.Query(ctx, "SELECT DISTINCT application_name FROM pg_stat_activity WHERE application_name IN ($1, $2)", source+"_user", source+"_internal")
+	if err != nil || len(active.Rows) != 2 {
+		t.Fatalf("writer and deployment pin: %v, %v", active.Rows, err)
 	}
 	rows, err := backend.Query(ctx, "SELECT chain_id::text AS id FROM "+schema.Quote(views)+"._ponder_checkpoint")
 	if err != nil || len(rows.Rows) != 1 || rows.Rows[0]["id"] != "1" {

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/ysh0566/ponder-go/schema"
 )
 
@@ -29,7 +28,7 @@ func (p *pgBackend) pinDeployment(ctx context.Context, namespace string) (*deplo
 		return nil, sql.ErrConnDone
 	}
 	if p.pinConnection == nil {
-		conn, err := pgx.ConnectConfig(ctx, p.connection)
+		conn, err := p.connectAs(ctx, "internal")
 		if err != nil {
 			return nil, err
 		}

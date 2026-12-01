@@ -125,7 +125,7 @@ func serveExisting(ctx context.Context, storage store.IndependentStorageOptions)
 	if err != nil {
 		return err
 	}
-	db, err := store.OpenPostgresConfig(ctx, connection, store.PostgresPoolOptions{Max: max, Serve: true})
+	db, err := store.OpenPostgresConfig(ctx, connection, store.PostgresPoolOptions{Max: max, Serve: true, Namespace: storage.BusinessNamespace})
 	if err != nil {
 		return err
 	}

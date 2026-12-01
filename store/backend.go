@@ -21,6 +21,7 @@ import (
 	"github.com/ysh0566/ponder-go/bridge"
 	"github.com/ysh0566/ponder-go/internal/pgpool"
 	"github.com/ysh0566/ponder-go/metrics"
+	"github.com/ysh0566/ponder-go/schema"
 )
 
 type Result struct {
@@ -44,17 +45,18 @@ type Backend interface {
 	Dialect() string
 }
 type pgBackend struct {
-	pool                string
-	db                  *sql.DB
-	connection          *pgx.ConnConfig
-	acquireTimeout      time.Duration
-	readOnlySettingsSQL string
-	notifyMu            sync.Mutex
-	listeners           map[*pgNotifications]struct{}
-	closed              bool
-	pinConnection       *pgx.Conn
-	pinSession          *deploymentSession
-	pinned              map[string]bool
+	pool                 string
+	db                   *sql.DB
+	connection           *pgx.ConnConfig
+	acquireTimeout       time.Duration
+	readOnlySettingsSQL  string
+	applicationNamespace string // Set when physical sessions use automatic project names.
+	notifyMu             sync.Mutex
+	listeners            map[*pgNotifications]struct{}
+	closed               bool
+	pinConnection        *pgx.Conn
+	pinSession           *deploymentSession
+	pinned               map[string]bool
 }
 type pgTx struct {
 	tx      *sql.Tx
@@ -67,6 +69,8 @@ type pgTx struct {
 type PostgresPoolOptions struct {
 	Max   int
 	Serve bool
+	// Namespace identifies project sessions in pg_stat_activity. An explicit application_name wins.
+	Namespace string
 }
 
 func OpenPostgres(ctx context.Context, url string) (Backend, error) {
@@ -94,15 +98,22 @@ func OpenPostgresConfig(ctx context.Context, cfg *PostgresConnectionSettings, op
 	if err != nil {
 		return nil, err
 	}
-	return openPostgres(ctx, cfg, "default", limit, options.Serve)
+	role := "user"
+	if options.Serve {
+		role = "readonly"
+	}
+	return openPostgres(ctx, cfg, "default", limit, options.Namespace, role)
 }
 
-func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int, serve bool) (Backend, error) {
+func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int, namespace, role string) (Backend, error) {
 	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 || (settings.IdleTimeout != nil && *settings.IdleTimeout < 0) || settings.Min < 0 || settings.MaxUses < 0 || settings.MaxLifetime < 0 {
 		return nil, errors.New("invalid PostgreSQL connection settings")
 	}
 	cfg := settings.ConnConfig.Copy()
-	readOnlySQL := configurePostgresSessions(cfg, settings.StatementTimeoutPolicy, serve)
+	if _, explicit := cfg.RuntimeParams["application_name"]; explicit || settings.StatementTimeoutPolicy == pgpool.DriverStatementTimeout {
+		namespace = ""
+	}
+	readOnlySQL := configurePostgresSessions(cfg, settings.StatementTimeoutPolicy, namespace, role)
 	db := settings.OpenDB(cfg, limit)
 	if e := db.PingContext(ctx); e != nil {
 		db.Close()
@@ -110,21 +121,32 @@ func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, poo
 	}
 	return &pgBackend{
 		db: db, pool: pool, connection: cfg, acquireTimeout: settings.AcquireTimeout,
-		readOnlySettingsSQL: readOnlySQL,
-		listeners:           map[*pgNotifications]struct{}{},
+		readOnlySettingsSQL: readOnlySQL, applicationNamespace: namespace,
+		listeners: map[*pgNotifications]struct{}{},
 	}, nil
 }
 
 // configurePostgresSessions sets physical session defaults and returns the local
 // settings needed when the HTTP reader borrows a writer transaction.
-func configurePostgresSessions(cfg *pgx.ConnConfig, policy pgpool.StatementTimeoutPolicy, serve bool) string {
+func configurePostgresSessions(cfg *pgx.ConnConfig, policy pgpool.StatementTimeoutPolicy, namespace, role string) string {
 	if policy == pgpool.DriverStatementTimeout {
 		return directReadSettingsSQL
 	}
 	if cfg.RuntimeParams == nil {
 		cfg.RuntimeParams = make(map[string]string)
 	}
+	serve := role == "readonly"
 	var local []string
+	if namespace != "" {
+		name := namespace + "_" + role
+		if role == "sync" {
+			name = "ponder_sync"
+		}
+		cfg.RuntimeParams["application_name"] = name
+		if !serve {
+			local = append(local, "SET LOCAL application_name = "+schema.Quote(namespace+"_readonly"))
+		}
+	}
 	if _, set := cfg.RuntimeParams["statement_timeout"]; !set && policy == pgpool.RoleStatementTimeout {
 		if serve {
 			cfg.RuntimeParams["statement_timeout"] = "30000"
@@ -165,6 +187,17 @@ func configurePostgresSessions(cfg *pgx.ConnConfig, policy pgpool.StatementTimeo
 		local = append(local, "SET LOCAL idle_in_transaction_session_timeout TO DEFAULT")
 	}
 	return strings.Join(local, "; ")
+}
+
+// Dedicated deployment pins and notification listeners have different roles
+// from the query pool that owns them.
+func (p *pgBackend) connectAs(ctx context.Context, role string) (*pgx.Conn, error) {
+	cfg := p.connection
+	if p.applicationNamespace != "" {
+		cfg = cfg.Copy()
+		cfg.RuntimeParams["application_name"] = p.applicationNamespace + "_" + role
+	}
+	return pgx.ConnectConfig(ctx, cfg)
 }
 
 func (p *pgBackend) Dialect() string { return "postgres" }

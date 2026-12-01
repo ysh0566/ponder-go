@@ -40,7 +40,7 @@ Go 项目可通过 `poolConfig.min` 设置连接归还时的空闲回收阈值�
 
 | 项目 | 已验证到哪里，还差什么 |
 | --- | --- |
-| PostgreSQL 连接与会话 | 项目写连接的空闲事务时限为 1 小时，只读查询的锁等待时限为 500 毫秒、`work_mem` 为 512 MB，均可通过连接 URL 调整。仍有两项默认差异，Go 写入连接沿用服务器的 `synchronous_commit`，进程名称 `application_name` 可由 URL 指定。上游会设置异步提交并按角色命名连接。[会话设置与示例](docs/USAGE.md#设置-postgresql-锁等待和事务空闲时限) · [按归还次数轮换连接](parity/runs/native-postgres-max-uses/RESULT.md) |
+| PostgreSQL 连接与会话 | 项目按部署 schema 和用途标记业务、只读和内部连接，同步池使用 `ponder_sync`。可在 `pg_stat_activity` 查看，或通过 URL 指定名称。写连接的空闲事务时限为 1 小时，只读查询默认最多等锁 500 毫秒，`work_mem` 为 512 MB。写入持久性的默认设置仍有差异。Go 沿用服务器的 `synchronous_commit`，上游写连接使用 `off`。[查看连接用途](docs/USAGE.md#在-postgresql-中查看索引器连接) · [会话时限](docs/USAGE.md#设置-postgresql-锁等待和事务空闲时限) |
 | 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
 | 参考应用 | 8 个应用均已在 PostgreSQL 和 PGlite 上完成固定历史区间的逐表对账。其中 6 个已验证实时分叉与重启，包括 ERC-20、三链 WETH、Uniswap V3 Flash、Uniswap V4、assessment 和 The Compact。The Compact 的测试验证一笔 0.01 ETH 存款在分叉时撤销、恢复后只重放一次。**剩余 BasePaint 和 super-assessment**，需在分叉、RPC 失败和重启的组合场景中核对业务表和检查点。[应用清单与各项验证](docs/RUNTIME_SUPPORT.md#application-verification) · [The Compact 分叉复现](docs/USAGE.md#复现-the-compact-的存款分叉与重启) |
 | 性能 | rETH 的 Ethereum 长区间和 Uniswap V4 的四链区间均缺少同条件实测。两边需分别预热同步缓存，使用相同链数据、相同 PostgreSQL 配置和空业务表，比较从启动到 `/ready` 首次返回 HTTP 200 的耗时。[各链区块范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |

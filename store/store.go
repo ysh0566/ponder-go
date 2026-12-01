@@ -84,6 +84,26 @@ const (
 func New(ctx context.Context, backend Backend, model schema.Schema, namespace string, ordering schema.Ordering) (*Store, error) {
 	return newStore(ctx, backend, model, namespace, ordering, false)
 }
+
+// DefaultNamespace returns the schema that New and OpenExisting use when no
+// namespace is supplied. Projects can use it before opening their database.
+func DefaultNamespace(model schema.Schema, ordering schema.Ordering) string {
+	return defaultNamespace(model, ordering, false)
+}
+
+func defaultNamespace(model schema.Schema, ordering schema.Ordering, staged bool) string {
+	if ordering == "" {
+		ordering = schema.Multichain
+	}
+	prefix := "shadow"
+	if staged {
+		prefix = "actions"
+	}
+	encoded, _ := json.Marshal(model)
+	hash := sha256.Sum256(encoded)
+	return fmt.Sprintf("ponder_go_%s_%s_%x", prefix, journalVersion(ordering, staged), hash[:6])
+}
+
 func describeStore(backend Backend, model schema.Schema, namespace string, ordering schema.Ordering, staged bool) (*Store, error) {
 	if ordering == "" {
 		ordering = schema.Multichain
@@ -91,14 +111,8 @@ func describeStore(backend Backend, model schema.Schema, namespace string, order
 	if e := model.Validate(ordering); e != nil {
 		return nil, e
 	}
-	encoded, _ := json.Marshal(model)
-	hash := sha256.Sum256(encoded)
 	if namespace == "" {
-		prefix := "shadow"
-		if staged {
-			prefix = "actions"
-		}
-		namespace = fmt.Sprintf("ponder_go_%s_%s_%x", prefix, journalVersion(ordering, staged), hash[:6])
+		namespace = defaultNamespace(model, ordering, staged)
 	}
 	if err := schema.ValidateNamespaces(namespace, ""); err != nil {
 		return nil, err
