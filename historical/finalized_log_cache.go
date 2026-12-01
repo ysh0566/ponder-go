@@ -13,15 +13,12 @@ import (
 
 type cacheSeedDonorKey struct{}
 
-// SeedFinalizedLogs warms a bounded backfill's finalized static log sources
+// SeedFinalizedLogs warms a managed writer's finalized historical static logs
 // from an idle managed indexer. Call it for each desired chain before Run. Both deployments
 // retain their own business tables, checkpoints and recovery ledgers.
 func (r *RuntimeRunner) SeedFinalizedLogs(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
 	if donor == nil || donor == r {
 		return fmt.Errorf("a separate managed cache donor is required")
-	}
-	if r.options.Live != nil {
-		return fmt.Errorf("cache seeding requires a backfill without Live")
 	}
 	ctx, finish, err := r.beginCacheSeed(ctx, donor)
 	if err != nil {

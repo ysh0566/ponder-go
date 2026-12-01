@@ -62,6 +62,8 @@ func managedHistoricalDirectory(t *testing.T, root string) string {
 	t.Helper()
 	if strings.HasPrefix(t.Name(), "TestSeedFinalizedLogs/") ||
 		strings.HasPrefix(t.Name(), "TestBoundedFinalizedLogCache/") ||
+		strings.HasPrefix(t.Name(), "TestLiveFinalizedLogCache/") ||
+		strings.HasPrefix(t.Name(), "TestRuntimeOmnichainLiveLogOnlyHistory/") ||
 		strings.HasPrefix(t.Name(), "TestManagedFiniteCloseRetainsOwnership/") ||
 		strings.HasPrefix(t.Name(), "TestRuntimeOmnichainLogOnlyApplicationExit/pglite/") ||
 		strings.HasPrefix(t.Name(), "TestRuntimeContinuousCrash/pglite/") ||
