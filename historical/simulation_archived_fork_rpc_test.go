@@ -24,7 +24,7 @@ type archiveForkBlock struct {
 
 type archiveForkNode struct {
 	start         uint64
-	address       string
+	addresses     map[string]bool
 	capturedTopic string // Empty when all logs at the contract address were captured.
 	byHeight      map[uint64]*archiveForkBlock
 	byHash        map[string]*archiveForkBlock
@@ -45,7 +45,7 @@ func newArchiveForkRPC(chain string, height uint64) *archiveForkRPC {
 }
 
 func newArchiveForkNode() *archiveForkNode {
-	return &archiveForkNode{byHeight: map[uint64]*archiveForkBlock{}, byHash: map[string]*archiveForkBlock{}}
+	return &archiveForkNode{addresses: map[string]bool{}, byHeight: map[uint64]*archiveForkBlock{}, byHash: map[string]*archiveForkBlock{}}
 }
 
 func (n *archiveForkNode) add(t *testing.T, b *archiveForkBlock) uint64 {
@@ -176,16 +176,22 @@ func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
 		if err = decoder.Decode(&filter); err != nil {
 			return nil, err
 		}
-		var addr string
-		if err = json.Unmarshal(filter.Address, &addr); err != nil {
-			var addresses []string
-			if err = json.Unmarshal(filter.Address, &addresses); err != nil || len(addresses) != 1 {
+		var addresses []string
+		if err := json.Unmarshal(filter.Address, &addresses); err != nil {
+			var addr string
+			if err := json.Unmarshal(filter.Address, &addr); err != nil {
 				break
 			}
-			addr = addresses[0]
+			addresses = []string{addr}
 		}
-		if !strings.EqualFold(addr, n.address) || len(filter.Topics) > 1 {
+		if len(addresses) == 0 || len(filter.Topics) > 1 {
 			break
+		}
+		for i, addr := range addresses {
+			addresses[i] = strings.ToLower(addr)
+			if !n.addresses[addresses[i]] {
+				return nil, fmt.Errorf("address outside capture: %s", addr)
+			}
 		}
 		var topics []string
 		if len(filter.Topics) == 1 && string(filter.Topics[0]) != "null" {
@@ -224,11 +230,14 @@ func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
 				return nil, err
 			}
 			for _, log := range logs {
-				var row struct{ Topics []string }
+				var row struct {
+					Address string
+					Topics  []string
+				}
 				if err := json.Unmarshal(log, &row); err != nil {
 					return nil, err
 				}
-				if len(topics) == 0 || (len(row.Topics) > 0 && slices.Contains(topics, row.Topics[0])) {
+				if slices.Contains(addresses, strings.ToLower(row.Address)) && (len(topics) == 0 || (len(row.Topics) > 0 && slices.Contains(topics, row.Topics[0]))) {
 					result = append(result, log)
 				}
 			}
@@ -240,10 +249,10 @@ func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
 
 func TestArchivedForkRPCLogCoverage(t *testing.T) {
 	node := newArchiveForkNode()
-	node.address = "0xcontract"
+	node.addresses["0xcontract"], node.addresses["0xpeer"] = true, true
 	node.start = node.add(t, &archiveForkBlock{
 		Block: map[string]any{"hash": "0xblock", "number": "0x1"},
-		Logs:  json.RawMessage(`[{"topics":["0xfirst"]},{"topics":["0xsecond"]}]`),
+		Logs:  json.RawMessage(`[{"address":"0xcontract","topics":["0xfirst"]},{"address":"0xcontract","topics":["0xsecond"]},{"address":"0xpeer","topics":["0xfirst"]}]`),
 	})
 	rpc := newArchiveForkRPC("test", 1)
 	rpc.nodes["test"] = node
@@ -254,6 +263,8 @@ func TestArchivedForkRPCLogCoverage(t *testing.T) {
 		{"all contract logs", `{"address":"0xcontract","blockHash":"0xblock","topics":[[]]}`, "", 2},
 		{"one selector", `{"address":["0xcontract"],"fromBlock":"0x1","toBlock":"0x1","topics":[["0xsecond"]]}`, "", 1},
 		{"multiple selectors", `{"address":"0xcontract","blockHash":"0xblock","topics":[["0xfirst","0xsecond"]]}`, "", 2},
+		{"two addresses", `{"address":["0xCONTRACT","0xpeer"],"blockHash":"0xblock","topics":["0xfirst"]}`, "", 2},
+		{"partially unrecorded addresses", `{"address":["0xcontract","0xother"],"blockHash":"0xblock"}`, "", -1},
 		{"different contract", `{"address":"0xother","blockHash":"0xblock"}`, "", -1},
 		{"unrecorded selector", `{"address":"0xcontract","blockHash":"0xblock","topics":["0xsecond"]}`, "0xfirst", -1},
 		{"wildcard on partial archive", `{"address":"0xcontract","blockHash":"0xblock"}`, "0xfirst", -1},

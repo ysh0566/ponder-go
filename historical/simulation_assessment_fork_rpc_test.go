@@ -5,6 +5,7 @@ package historical
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -37,7 +38,8 @@ func loadAssessmentForkRPC(t *testing.T, root string) *archiveForkRPC {
 				b.Traces = rec.Result
 			case "eth_getLogs":
 				b.Logs = rec.Result
-				node.address = rec.Params.([]any)[0].(map[string]any)["address"].(string)
+				address := rec.Params.([]any)[0].(map[string]any)["address"].(string)
+				node.addresses[strings.ToLower(address)] = true
 			}
 		}
 		node.add(t, &archiveForkBlock{Block: extra.Parents[name]})

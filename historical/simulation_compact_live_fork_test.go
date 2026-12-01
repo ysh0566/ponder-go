@@ -32,10 +32,11 @@ func compactForkRPC(t *testing.T, root string) *archiveForkRPC {
 			if err := json.Unmarshal(log, &row); err != nil {
 				t.Fatal(err)
 			}
-			if node.address != "" && !strings.EqualFold(node.address, row.Address) {
+			address := strings.ToLower(row.Address)
+			if len(node.addresses) != 0 && !node.addresses[address] {
 				t.Fatalf("unexpected Compact log address %s", row.Address)
 			}
-			node.address = row.Address
+			node.addresses[address] = true
 			byHash[row.BlockHash] = append(byHash[row.BlockHash], log)
 		}
 		for i, block := range blocks {

@@ -16,11 +16,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysh0566/ponder-go/abi"
 	"github.com/ysh0566/ponder-go/checkpoint"
 	"github.com/ysh0566/ponder-go/config"
 	"github.com/ysh0566/ponder-go/events"
 	"github.com/ysh0566/ponder-go/indexing"
+	"github.com/ysh0566/ponder-go/parity/simulation/basepaint"
 	"github.com/ysh0566/ponder-go/rpc"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
@@ -123,23 +123,6 @@ func TestSimulationBasePaint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var declarations struct {
-		Contracts map[string]struct {
-			Address string
-			ABI     json.RawMessage
-		}
-	}
-	if err := json.Unmarshal(source, &declarations); err != nil {
-		t.Fatal(err)
-	}
-	contracts := map[string]paintContract{}
-	for name, decl := range declarations.Contracts {
-		parsed, err := abi.Parse(string(decl.ABI))
-		if err != nil {
-			t.Fatal(err)
-		}
-		contracts[name] = paintContract{decl.Address, parsed}
-	}
 	var model schema.Schema
 	if err := json.Unmarshal(read("schema.json"), &model); err != nil {
 		t.Fatal(err)
@@ -178,10 +161,9 @@ func TestSimulationBasePaint(t *testing.T) {
 			counts := map[string]int{}
 			digest := sha256.New()
 			record := func(name, id, tx string) { counts[name]++; fmt.Fprintf(digest, "%s\t%s\t%s\n", id, name, tx) }
-			var handlers []config.SourceIndexingFunction
-			for _, name := range []string{"BasePaint:setup", "BasePaintBrush:Transfer", "BasePaint:Started", "BasePaint:Painted", "BasePaint:ArtistsEarned", "BasePaint:ArtistWithdraw", "BasePaint:TransferSingle", "BasePaint:TransferBatch"} {
-				contract, _, _ := strings.Cut(name, ":")
-				handlers = append(handlers, config.SourceIndexingFunction{Name: name, Fn: paintHandler(name, contracts[contract], record)})
+			handlers, err := basepaint.Functions(source, record)
+			if err != nil {
+				t.Fatal(err)
 			}
 			options := config.SourceBuildOptions{RPCTransports: map[string]rpc.TransportFunc{"base": compactTransport(calls, used)}}
 			compiled, err := config.BuildRuntimeSourceIndexing(t.Context(), cfg, options, handlers)

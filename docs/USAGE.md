@@ -2033,6 +2033,19 @@ Go 处理函数读取事件所在区块的笔刷强度和画布周期，按历�
 python3 parity/simulation/basepaint/capture.py --page-size 1000
 ```
 
+### 复现 BasePaint 首支画笔的分叉与重启
+
+在仓库根目录使用专用 PostgreSQL 测试库和本地 PGlite 驱动。测试读取仓库内的 Base 区块与合约调用结果，可以离线运行。
+
+```sh
+export PONDER_M44_TEST_ROOT="$(mktemp -d)"
+go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationBasePaintLiveFork$' ./historical
+```
+
+Base 第 2,385,595 块铸造了 1 号画笔。Go 回调在事件区块读取画笔强度，写入持有人和画笔。测试用同高度的空块替换它，并让第一次读取替换链头返回 HTTP 503。重试成功后，写入器撤销这两行。关闭写入器后，通过新的数据库连接仍应只读到初始化时的 `global` 行。
+
+重启同一部署并恢复原链，索引器应只重放一次铸造事件。`brush.strength` 和 `brush.strength_remaining` 均恢复为 5,000，下一个空块将检查点推进到 2,385,596。测试在每个阶段比较八张表的全部行。[区块、回调和验证记录](../parity/runs/native-basepaint-live-fork/RESULT.md)
+
 ## 复现双库在分叉期间的进程恢复
 
 默认多链索引器使用独立业务库和同步库时，可以从同一部署重新打开并继续重放。下列测试先让两条链都处理到第 3 块，再对第一条链从第 2 块开始切换分支。新分支注册不同的工厂子合约。当第 3 块中的子合约 CALL 已经写入事务时，测试结束一个数据库进程，然后用同一对库核对两次重开后的结果。

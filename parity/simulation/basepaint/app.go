@@ -1,14 +1,17 @@
 //go:build simulation
 
-package runtime
+// Package basepaint contains the native Go handlers used for the BasePaint comparisons.
+package basepaint
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"strings"
 
 	"github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/config"
 	"github.com/ysh0566/ponder-go/indexing"
 	"github.com/ysh0566/ponder-go/store"
 )
@@ -16,6 +19,37 @@ import (
 type paintContract struct {
 	address string
 	abi     abi.ABI
+}
+
+// Functions binds the original eight callback names to the project's Go handlers.
+func Functions(project []byte, record func(name, id, transaction string)) ([]config.SourceIndexingFunction, error) {
+	var declarations struct {
+		Contracts map[string]struct {
+			Address string
+			ABI     json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(project, &declarations); err != nil {
+		return nil, err
+	}
+	contracts := map[string]paintContract{}
+	for name, decl := range declarations.Contracts {
+		parsed, err := abi.Parse(string(decl.ABI))
+		if err != nil {
+			return nil, err
+		}
+		contracts[name] = paintContract{decl.Address, parsed}
+	}
+	var functions []config.SourceIndexingFunction
+	for _, name := range []string{"BasePaint:setup", "BasePaintBrush:Transfer", "BasePaint:Started", "BasePaint:Painted", "BasePaint:ArtistsEarned", "BasePaint:ArtistWithdraw", "BasePaint:TransferSingle", "BasePaint:TransferBatch"} {
+		contract, _, _ := strings.Cut(name, ":")
+		binding, ok := contracts[contract]
+		if !ok {
+			return nil, fmt.Errorf("missing %s declaration", contract)
+		}
+		functions = append(functions, config.SourceIndexingFunction{Name: name, Fn: paintHandler(name, binding, record)})
+	}
+	return functions, nil
 }
 
 func paintHandler(name string, contract paintContract, record func(string, string, string)) indexing.Handler {

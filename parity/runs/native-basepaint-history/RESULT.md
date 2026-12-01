@@ -27,7 +27,7 @@ The eight tables contain 74,704 rows. The oracle checks the actual column names 
 
 ## Native replay
 
-The Go test compiles the source declarations, acquires an executable filter session and issues block-scoped reads through the Go indexing client. The native event builder and decoder supply each callback. It finalizes each group of up to 512 event-bearing blocks and compares the callback transcript and every business table at the end. [Go handlers](../../../runtime/simulation_basepaint_handlers_test.go) · [Replay and assertions](../../../runtime/simulation_basepaint_test.go)
+The Go test compiles the source declarations, acquires an executable filter session and issues block-scoped reads through the Go indexing client. The native event builder and decoder supply each callback. It finalizes each group of up to 512 event-bearing blocks and compares the callback transcript and every business table at the end. [Go handlers](../../simulation/basepaint/app.go) · [Replay and assertions](../../../runtime/simulation_basepaint_test.go)
 
 ```sh
 PONDER_WRITE_REFERENCE=1 "$PONDER_UPSTREAM/packages/core/node_modules/.bin/vitest" run --config parity/simulation/basepaint/oracle.config.mjs --configLoader native

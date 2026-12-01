@@ -118,7 +118,7 @@ The Compact's Go handlers matched 951 ordered callbacks across Ethereum, Optimis
 
 The generated Uniswap V3 Flash writer also survived a two-block Anvil fork, an HTTP 503 on the replacement header and a cold reopen. The test checks the original application's borrowing and payment tables at four stages. A pool created on the displaced suffix produces no indexed Flash until the replacement branch discovers it again. Both backends use the same captured mainnet event fields and seeded local schedule. [Live fork and restart](../parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md)
 
-All eight reference applications now have fixed-history comparisons on PostgreSQL and PGlite. BasePaint's native handlers reproduced the original app's setup, 96,641 ordered log callbacks, 2,789 distinct historical contract reads and 74,704 rows in eight tables. Additional randomized failures and live forks remain open. [BasePaint results](../parity/runs/native-basepaint-history/RESULT.md)
+All eight reference applications now have fixed-history comparisons on PostgreSQL and PGlite. BasePaint's native handlers reproduced the original app's setup, 96,641 ordered log callbacks, 2,789 distinct historical contract reads and 74,704 rows in eight tables. The live writer replays the first brush mint after a temporary RPC failure and a restart on an empty sibling. Its eight tables, callback identity, block-scoped strength reads and durable heads are checked on both backends. Other seeds and failure schedules remain open. [BasePaint history](../parity/runs/native-basepaint-history/RESULT.md) · [First mint and live fork](../parity/runs/native-basepaint-live-fork/RESULT.md)
 
 ### Pending application benchmarks
 
