@@ -48,6 +48,19 @@ func generatedGoTemplate(t *testing.T, ctx context.Context, template string) str
 	return root
 }
 
+func setProjectPostgres(t *testing.T, root, address string, max int) {
+	t.Helper()
+	project := map[string]any{"database": map[string]any{"kind": "postgres", "connectionString": address, "poolConfig": map[string]any{"max": max, "connectionTimeoutMillis": 1500}}}
+	raw, err := json.Marshal(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeManagedFile(t, root, "ponder.json", string(raw))
+	for _, key := range []string{"PONDER_LOCAL_DATABASE_URL", "PONDER_PGLITE_DIR", "DATABASE_PRIVATE_URL", "DATABASE_URL"} {
+		t.Setenv(key, "")
+	}
+}
+
 func TestGeneratedGoServe(t *testing.T) {
 	address := os.Getenv("PONDER_TEST_POSTGRES")
 	if address == "" {
@@ -61,7 +74,6 @@ func TestGeneratedGoServe(t *testing.T) {
 	}
 	defer b.Close()
 	root := generatedGoProject(t, ctx)
-	writeManagedFile(t, root, "ponder.json", `{"database":{"kind":"postgres","poolConfig":{"max":3}}}`)
 	raw, err := os.ReadFile(filepath.Join(root, "schema.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +102,7 @@ func TestGeneratedGoServe(t *testing.T) {
 	options := readOnly.Query()
 	options.Set("default_transaction_read_only", "on")
 	readOnly.RawQuery = options.Encode()
-	t.Setenv("PONDER_LOCAL_DATABASE_URL", readOnly.String())
+	setProjectPostgres(t, root, readOnly.String(), 3)
 	t.Setenv("PONDER_LOCAL_RPC_URL", "")
 	t.Setenv("PONDER_LOCAL_CONTRACT", "")
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -209,7 +221,7 @@ func TestGeneratedGoStartViews(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	root := generatedGoProject(t, ctx)
-	writeManagedFile(t, root, "ponder.json", `{"database":{"kind":"postgres","poolConfig":{"max":5}}}`)
+	setProjectPostgres(t, root, address, 5)
 	backend, err := store.OpenPostgres(ctx, address)
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +234,6 @@ func TestGeneratedGoStartViews(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	t.Setenv("PONDER_LOCAL_DATABASE_URL", address)
 	t.Setenv("PONDER_LOCAL_RPC_URL", testanvil.Start(t, "--no-mining"))
 	t.Setenv("PONDER_LOCAL_CONTRACT", "0x00000000000000000000000000000000000000ab")
 	child, stop := context.WithCancel(ctx)

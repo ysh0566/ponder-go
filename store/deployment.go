@@ -29,7 +29,7 @@ func (p *pgBackend) pinDeployment(ctx context.Context, namespace string) (*deplo
 		return nil, sql.ErrConnDone
 	}
 	if p.pinConnection == nil {
-		conn, err := pgx.Connect(ctx, p.url)
+		conn, err := pgx.ConnectConfig(ctx, p.connection)
 		if err != nil {
 			return nil, err
 		}

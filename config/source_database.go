@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -50,16 +51,9 @@ func (pool PostgresPoolConfig) MaxConnections() (int, error) {
 // ReadPostgresPoolMax reads the optional PostgreSQL budget from a Go project's
 // source configuration. It does not compile chains or require an RPC endpoint.
 func ReadPostgresPoolMax(path string) (int, error) {
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return pgpool.DefaultMax, nil
-	}
+	project, err := readProjectSource(path)
 	if err != nil {
 		return 0, err
-	}
-	project, err := ParseSourceConfiguration(raw)
-	if err != nil {
-		return 0, fmt.Errorf("reading %s: %w", path, err)
 	}
 	database, _ := project.value.get("database").(*sourceObject)
 	if database == nil || database.get("kind") != "postgres" {
@@ -72,15 +66,60 @@ func ReadPostgresPoolMax(path string) (int, error) {
 	return PostgresPoolConfig{"max": pool.get("max")}.MaxConnections()
 }
 
+// ReadProjectDatabase resolves a Go project's optional ponder.json without
+// compiling chains. A nonempty localURL explicitly selects PostgreSQL.
+func ReadProjectDatabase(path, localURL string) (SourceDatabaseConfig, error) {
+	project, err := readProjectSource(path)
+	if err != nil {
+		return SourceDatabaseConfig{}, err
+	}
+	pre, defaultSSL, err := buildSourcePre(project, "", localURL)
+	if err != nil {
+		return SourceDatabaseConfig{}, err
+	}
+	return pre.nativeDatabase(defaultSSL), nil
+}
+
+// Ponder's prebuild exposes ssl=false as a default. A native project that
+// omitted ssl keeps pgx's existing URL and PGSSLMODE transport policy.
+func (pre *SourcePreBuild) nativeDatabase(defaultSSL bool) SourceDatabaseConfig {
+	db := pre.DatabaseConfig
+	if ssl, ok := db.PoolConfig["ssl"].(bool); defaultSSL && ok && !ssl {
+		db.PoolConfig = maps.Clone(db.PoolConfig)
+		delete(db.PoolConfig, "ssl")
+	}
+	return db
+}
+
+func readProjectSource(path string) (*SourceConfiguration, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		raw = []byte("{}")
+	} else if err != nil {
+		return nil, err
+	}
+	project, err := ParseSourceConfiguration(raw)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	return project, nil
+}
+
 func BuildSourcePre(config *SourceConfiguration, ponderDir string) (*SourcePreBuild, error) {
+	pre, _, err := buildSourcePre(config, ponderDir, "")
+	return pre, err
+}
+
+func buildSourcePre(config *SourceConfiguration, ponderDir, localURL string) (*SourcePreBuild, bool, error) {
 	if config == nil || config.value == nil {
-		return nil, fmt.Errorf("source configuration is required")
+		return nil, false, fmt.Errorf("source configuration is required")
 	}
 	ordering, _ := config.value.get("ordering").(string)
 	result := &SourcePreBuild{Ordering: schema.Ordering(cmp.Or(ordering, string(schema.Multichain)))}
 	input, _ := config.value.get("database").(*sourceObject)
 	kind, directory, connection := "", "", ""
 	var pool *sourceObject
+	var defaultSSL bool
 	if input != nil {
 		kind, _ = input.get("kind").(string)
 		switch kind {
@@ -91,11 +130,11 @@ func BuildSourcePre(config *SourceConfiguration, ponderDir string) (*SourcePreBu
 			pool, _ = input.get("poolConfig").(*sourceObject)
 		}
 	}
-	connection = cmp.Or(connection, os.Getenv("DATABASE_PRIVATE_URL"), os.Getenv("DATABASE_URL"))
+	connection = cmp.Or(localURL, connection, os.Getenv("DATABASE_PRIVATE_URL"), os.Getenv("DATABASE_URL"))
 	switch {
-	case kind == "postgres", kind == "" && connection != "":
+	case localURL != "", kind == "postgres", kind == "" && connection != "":
 		if connection == "" && pool == nil {
-			return nil, fmt.Errorf("Invalid database configuration: Either 'connectionString' or 'poolConfig' must be defined.")
+			return nil, false, fmt.Errorf("Invalid database configuration: Either 'connectionString' or 'poolConfig' must be defined.")
 		}
 		resolved := PostgresPoolConfig{}
 		if connection != "" {
@@ -106,10 +145,14 @@ func BuildSourcePre(config *SourceConfiguration, ponderDir string) (*SourcePreBu
 				resolved[key] = sourcePlain(pool.get(key))
 			}
 		}
+		if localURL != "" {
+			resolved["connectionString"] = localURL
+		}
 		if sourceNullish(resolved["max"]) {
 			resolved["max"] = pgpool.DefaultMax
 		}
 		if kind == "postgres" && sourceNullish(resolved["ssl"]) {
+			defaultSSL = true
 			resolved["ssl"] = false
 		}
 		result.DatabaseConfig = SourceDatabaseConfig{Kind: "postgres", PoolConfig: resolved}
@@ -120,13 +163,13 @@ func BuildSourcePre(config *SourceConfiguration, ponderDir string) (*SourcePreBu
 		case directory != "memory://":
 			absolute, err := filepath.Abs(directory)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			directory = absolute
 		}
 		result.DatabaseConfig = SourceDatabaseConfig{Kind: "pglite", Options: &PGliteOptions{DataDir: directory}}
 	default:
-		return nil, fmt.Errorf("unknown database kind %q", kind)
+		return nil, false, fmt.Errorf("unknown database kind %q", kind)
 	}
-	return result, nil
+	return result, defaultSSL, nil
 }

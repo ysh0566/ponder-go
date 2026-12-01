@@ -156,7 +156,7 @@ func (p *pgBackend) listen(ctx context.Context, channel string) (NotificationLis
 	if closed {
 		return nil, ErrNotificationsClosed
 	}
-	conn, e := pgx.Connect(ctx, p.url)
+	conn, e := pgx.ConnectConfig(ctx, p.connection)
 	if e != nil {
 		return nil, e
 	}

@@ -246,7 +246,12 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 				).Replace(string(cfg)))
 			}
 			if backend == "postgres-serve" {
-				cfg = bytes.Replace(cfg, []byte(`"chains":`), []byte(`"database":{"kind":"postgres","poolConfig":{"max":5}},"chains":`), 1)
+				address, err := json.Marshal(os.Getenv("DATABASE_URL"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg = bytes.Replace(cfg, []byte(`"chains":`), []byte(fmt.Sprintf(`"database":{"kind":"postgres","connectionString":%s,"poolConfig":{"max":5,"connectionTimeoutMillis":1500}},"chains":`, address)), 1)
+				t.Setenv("DATABASE_URL", "")
 				// Make the block mined while the writer is offline historical
 				// on reopen, before live-query triggers are reinstalled.
 				cfg = bytes.ReplaceAll(cfg, []byte(`"reorgWindow": 1`), []byte(`"reorgWindow": 0`))

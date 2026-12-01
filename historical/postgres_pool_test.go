@@ -3,6 +3,7 @@ package historical
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -14,13 +15,16 @@ import (
 // deployment with a larger explicit budget and verify the durable ready state.
 func TestRuntimePostgresPoolBudget(t *testing.T) {
 	p := newFiniteRPC(t, 3)
-	raw := fmt.Sprintf(`{"database":{"kind":"postgres","poolConfig":{"max":5}},"chains":{"one":{"id":1,"rpc":%q,"reorgWindow":1},"two":{"id":2,"rpc":%q,"reorgWindow":1}},"blocks":{"Blocks":{"chain":{"one":{},"two":{}},"startBlock":1,"endBlock":2,"interval":1}}}`, p.server.URL+"/1", p.server.URL+"/2")
+	raw := fmt.Sprintf(`{"database":{"kind":"postgres","connectionString":%q,"poolConfig":{"max":5,"connectionTimeoutMillis":1500}},"chains":{"one":{"id":1,"rpc":%q,"reorgWindow":1},"two":{"id":2,"rpc":%q,"reorgWindow":1}},"blocks":{"Blocks":{"chain":{"one":{},"two":{}},"startBlock":1,"endBlock":2,"interval":1}}}`, os.Getenv("PONDER_TEST_POSTGRES"), p.server.URL+"/1", p.server.URL+"/2")
 	calls := 0
 	b := runtimeSourceBuild(t, raw, config.SourceIndexingFunction{Name: "Blocks:block", Fn: indexing.Handler(func(ctx context.Context, a *indexing.HandlerArgs) error {
 		calls++
 		return finiteIncrement(ctx, a)
 	})})
 	f := newManagedFiniteFixture(t, "postgres", b)
+	// The fixture has checked the dedicated test database. The runner must
+	// reach it from the compiled project alone.
+	f.options.Owned.Storage.PostgresURL = ""
 	o := RuntimeOptions{Historical: runtimeFixtureInput(f), BuildID: "pool-budget"}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()

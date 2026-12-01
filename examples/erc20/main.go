@@ -112,21 +112,32 @@ func run(ctx context.Context, logger *logging.Logger) error {
 			return fmt.Errorf("set the source address for %s in network.json", n.Name)
 		}
 	}
-	url, directory := os.Getenv("PONDER_LOCAL_DATABASE_URL"), os.Getenv("PONDER_PGLITE_DIR")
-	if url == "" && directory == "" {
-		url = cmp.Or(os.Getenv("DATABASE_PRIVATE_URL"), os.Getenv("DATABASE_URL"))
+	localURL, directory := os.Getenv("PONDER_LOCAL_DATABASE_URL"), os.Getenv("PONDER_PGLITE_DIR")
+	var project config.SourceDatabaseConfig
+	if localURL != "" || directory == "" {
+		project, e = config.ReadProjectDatabase("ponder.json", localURL)
+		if e != nil {
+			return e
+		}
 	}
 	var backend store.Backend
 	switch {
-	case url != "":
-		max, err := config.ReadPostgresPoolMax("ponder.json")
+	case project.Kind == "postgres":
+		connection, err := project.PoolConfig.ConnectionConfig("")
 		if err != nil {
 			return err
 		}
-		backend, e = store.OpenPostgresWithPool(ctx, url, store.PostgresPoolOptions{Max: max, Serve: mode == "serve"})
+		max, err := project.PoolConfig.MaxConnections()
+		if err != nil {
+			return err
+		}
+		backend, e = store.OpenPostgresConfig(ctx, connection, store.PostgresPoolOptions{Max: max, Serve: mode == "serve"})
 	case mode == "serve":
-		return fmt.Errorf("independent serve requires PostgreSQL; set PONDER_LOCAL_DATABASE_URL")
+		return fmt.Errorf("independent serve requires PostgreSQL; configure the database URL")
 	default:
+		if project.Options != nil {
+			directory = project.Options.DataDir
+		}
 		backend, e = store.OpenPGlite(ctx, cmp.Or(directory, ".ponder/pglite"))
 	}
 	if e != nil {

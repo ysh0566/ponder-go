@@ -31,10 +31,14 @@ type SourceIndexingBuild struct {
 
 // PostgresPoolMax returns the database budget captured by the source prebuild.
 func (build *SourceIndexingBuild) PostgresPoolMax() (int, error) {
+	return build.postgresPool().MaxConnections()
+}
+
+func (build *SourceIndexingBuild) postgresPool() PostgresPoolConfig {
 	if build == nil || build.base == nil || build.base.Pre == nil {
-		return PostgresPoolConfig(nil).MaxConnections()
+		return nil
 	}
-	return build.base.Pre.DatabaseConfig.PoolConfig.MaxConnections()
+	return build.base.Pre.nativeDatabase(build.base.defaultPostgresSSL).PoolConfig
 }
 
 func (build *SourceIndexingBuild) Value() map[string]any {

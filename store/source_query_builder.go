@@ -115,7 +115,7 @@ func NewSourceQueryBuilder(b Backend, observe func(SourceQueryAttempt)) (*Source
 		if pg, ok := b.(*pgBackend); ok {
 			q.client = pg.db
 			q.begin = func(ctx context.Context) (Transaction, any, func(), error) {
-				conn, err := pg.db.Conn(ctx)
+				conn, err := pg.acquire(ctx)
 				if err != nil {
 					return nil, nil, nil, err
 				}

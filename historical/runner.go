@@ -92,9 +92,20 @@ type Runner struct {
 	filters      *filter.Session
 }
 
-// An explicit storage budget overrides the value captured during source compilation.
-func (o *Options) configurePostgresPool() error {
-	if o.Build == nil || o.Owned.Storage.PostgresPoolMax != 0 {
+// Explicit storage settings take precedence over the compiled connection and budget.
+func (o *Options) configurePostgres() error {
+	if o.Build == nil {
+		return nil
+	}
+	storage := &o.Owned.Storage
+	if storage.PostgresConfig == nil {
+		cfg, err := o.Build.PostgresConnection(storage.PostgresURL)
+		if err != nil {
+			return err
+		}
+		storage.PostgresConfig = cfg
+	}
+	if storage.PostgresPoolMax != 0 {
 		return nil
 	}
 	max, err := o.Build.PostgresPoolMax()
@@ -106,7 +117,7 @@ func (o *Options) configurePostgresPool() error {
 }
 
 func OpenPostgres(ctx context.Context, o Options) (*Runner, error) {
-	if err := o.configurePostgresPool(); err != nil {
+	if err := o.configurePostgres(); err != nil {
 		return nil, err
 	}
 	return open(ctx, o, indexing.OpenOwnedPostgres)

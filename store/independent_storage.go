@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/ysh0566/ponder-go/internal/pgpool"
 	"github.com/ysh0566/ponder-go/schema"
 )
@@ -18,7 +19,9 @@ import (
 // must be explicit: deriving either domain from the other can alias its physical
 // sync schemas. PGlite directories are persistent paths or empty/"memory://".
 type IndependentStorageOptions struct {
-	PostgresURL                      string
+	PostgresURL string
+	// PostgresConfig, when supplied, takes precedence over PostgresURL.
+	PostgresConfig                   *PostgresConnectionSettings `json:"-"`
 	PostgresPoolMax                  int
 	BusinessDirectory, SyncDirectory string
 	BusinessNamespace, SyncNamespace string
@@ -140,17 +143,25 @@ func openIndependentPostgres(ctx context.Context, o IndependentStorageOptions, m
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if o.PostgresURL == "" {
+	if o.PostgresURL == "" && o.PostgresConfig == nil {
 		return nil, fmt.Errorf("independent PostgreSQL storage requires a URL")
 	}
 	limit, err := pgpool.QueryLimit(o.PostgresPoolMax, false)
 	if err != nil {
 		return nil, err
 	}
+	cfg := o.PostgresConfig
+	if cfg == nil {
+		parsed, err := pgx.ParseConfig(o.PostgresURL)
+		if err != nil {
+			return nil, errors.New("invalid PostgreSQL connection settings")
+		}
+		cfg = &PostgresConnectionSettings{ConnConfig: parsed}
+	}
 	// Each pool holds one lifetime lock connection from the two reserved
 	// internal slots. The remaining connections are available for queries.
 	s := &IndependentStorage{closeDone: make(chan struct{})}
-	s.businessBackend, err = openPostgres(ctx, o.PostgresURL, "user", limit+1)
+	s.businessBackend, err = openPostgres(ctx, cfg, "user", limit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -174,17 +185,17 @@ func openIndependentPostgres(ctx context.Context, o IndependentStorageOptions, m
 	// transaction locks. Use one dedicated connection so pool scheduling cannot
 	// release or accidentally reacquire a session-scoped lock.
 	pool := s.businessBackend.(*pgBackend)
-	businessConnection, err := pool.db.Conn(ctx)
+	businessConnection, err := pool.acquire(ctx)
 	if err != nil {
 		return fail(err)
 	}
 	s.businessBackend = &independentPGBackend{pgBackend: pool, connection: businessConnection}
-	s.syncBackend, err = openPostgres(ctx, o.PostgresURL, "sync", limit+1)
+	s.syncBackend, err = openPostgres(ctx, cfg, "sync", limit+1)
 	if err != nil {
 		return fail(err)
 	}
 	syncPool := s.syncBackend.(*pgBackend)
-	syncConnection, err := syncPool.db.Conn(ctx)
+	syncConnection, err := syncPool.acquire(ctx)
 	if err != nil {
 		return fail(err)
 	}
@@ -225,7 +236,7 @@ func openIndependentPostgres(ctx context.Context, o IndependentStorageOptions, m
 	// Ownership probes and heartbeats must remain available even while an
 	// audit transaction holds the last ordinary business connection.
 	if managed != nil {
-		s.control, err = openPostgres(ctx, o.PostgresURL, "user", limit)
+		s.control, err = openPostgres(ctx, cfg, "user", limit)
 		if err != nil {
 			return fail(err)
 		}
