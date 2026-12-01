@@ -220,6 +220,8 @@ curl -fsSG "$base/sql/db" \
 | `GET /sql/live` | 用同样的 `sql` 参数建立 SSE 订阅。先用 `/sql/db` 读取当前结果；订阅在相关表变动且结果改变时发送数据。 |
 | `GET /metrics` | 以 Prometheus 文本格式读取服务指标。 |
 
+服务就绪后，两个重叠的 `/sql/db` 请求若使用相同的 `sql` 参数，且依赖表没有变化，可以共用一次数据库查询。最后一个请求返回后，Go 可以回收该结果。稍后再发相同的请求，可能会重新执行 SQL。[并发查询验证](../parity/runs/native-concurrent-query-cache/RESULT.md)
+
 ### 查看版本与运行配置
 
 读取应用的 `/metrics`，可以核对当前进程使用的 Go 版本、启动命令和业务数据库。下面是用 `ponder start` 启动 PostgreSQL 默认多链索引器时的两个样本。
