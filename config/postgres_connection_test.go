@@ -1,0 +1,113 @@
+package config
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func TestProjectPostgresConnection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ponder.json")
+	t.Setenv("DATABASE_URL", "postgres://public.example/public")
+	t.Setenv("DATABASE_PRIVATE_URL", "postgres://private.example/private")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resolve := func(override string) *PostgresConnectionSettings {
+		t.Helper()
+		db, err := ReadProjectDatabase(path, override)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := db.PoolConfig.ConnectionConfig("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	if cfg := resolve(""); cfg.Host != "private.example" {
+		t.Fatal("missing file did not select private URL")
+	}
+	write(`{"database":{"kind":"pglite"}}`)
+	if cfg := resolve(""); cfg != nil {
+		t.Fatal("explicit PGlite selected PostgreSQL")
+	}
+	if cfg := resolve("postgres://local.example/a"); cfg.Host != "local.example" {
+		t.Fatal("explicit local override did not select PostgreSQL")
+	}
+	write(`{"database":{"kind":"postgres","connectionString":"postgres://configured:pw@source.example/app","poolConfig":{"host":"unused","user":"unused","database":"unused","password":"unused","ssl":true,"connectionTimeoutMillis":125}}}`)
+	cfg := resolve("")
+	if cfg.Host != "source.example" || cfg.Database != "app" || cfg.User != "configured" || cfg.Password != "pw" || cfg.TLSConfig == nil || cfg.TLSConfig.ServerName != "source.example" || cfg.TLSConfig.InsecureSkipVerify || len(cfg.Fallbacks) != 0 || cfg.ConnectTimeout != 125*time.Millisecond {
+		t.Fatal("source URL, TLS or fractional-second timeout was lost")
+	}
+	override := resolve("postgres://local.example/other?sslmode=disable")
+	if override.Host != "local.example" || override.Database != "other" || override.TLSConfig != nil {
+		t.Fatal("local URL or URL SSL settings did not take precedence")
+	}
+	t.Setenv("PGSSLMODE", "verify-full")
+	write(`{"database":{"kind":"postgres","poolConfig":{"max":14}}}`)
+	if cfg := resolve(""); cfg.TLSConfig == nil || cfg.TLSConfig.InsecureSkipVerify || len(cfg.Fallbacks) != 0 {
+		t.Fatal("implicit SSL default downgraded existing pgx verification policy")
+	}
+	write(`{"database":{"kind":"postgres","poolConfig":{"ssl":false}}}`)
+	if cfg := resolve(""); cfg.TLSConfig != nil || len(cfg.Fallbacks) != 0 {
+		t.Fatal("explicit ssl=false ignored")
+	}
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("DATABASE_PRIVATE_URL", "")
+	write(`{"database":{"kind":"postgres","poolConfig":{"host":"host-a,host-b","port":5444,"user":"pool","password":"p&?","database":"pool_db","ssl":{"servername":"pg.example"}}}}`)
+	cfg = resolve("")
+	if cfg.Host != "host-a" || cfg.Port != 5444 || cfg.User != "pool" || cfg.Password != "p&?" || cfg.Database != "pool_db" || cfg.TLSConfig.ServerName != "pg.example" || len(cfg.Fallbacks) != 1 || cfg.Fallbacks[0].Host != "host-b" || cfg.Fallbacks[0].TLSConfig.ServerName != "pg.example" {
+		t.Fatal("invalid pool-only multi-host configuration")
+	}
+}
+
+func TestPostgresDriverInput(t *testing.T) {
+	for _, p := range []PostgresPoolConfig{
+		{"connectionString": "postgres://redaction-marker@x:bad/db"},
+		{"ssl": map[string]any{"ca": "redaction-marker"}},
+		{"ssl": map[string]any{"cert": "redaction-marker"}},
+		{"ssl": map[string]any{"rejectUnauthorized": "false"}},
+		{"ssl": map[string]any{"ciphers": "redaction-marker"}},
+		{"connectionTimeoutMillis": json.Number("-1")}, {"connectionTimeoutMillis": 0.5},
+		{"connectionTimeoutMillis": json.Number("100000000000000")},
+	} {
+		_, err := p.ConnectionConfig("")
+		if err == nil || strings.Contains(err.Error(), "redaction-marker") {
+			t.Fatal("invalid configuration accepted or credential leaked")
+		}
+	}
+}
+
+func TestPostgresHandshakeTimeout(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	cfg, err := (PostgresPoolConfig{"connectionString": "postgres://test@" + l.Addr().String() + "/db?sslmode=disable", "connectionTimeoutMillis": 125}).ConnectionConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	conn, err := pgx.ConnectConfig(ctx, cfg.ConnConfig)
+	if err == nil {
+		conn.Close(ctx)
+		t.Fatal("unexpected handshake success")
+	}
+	if ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected driver deadline before caller deadline: %v", err)
+	}
+}

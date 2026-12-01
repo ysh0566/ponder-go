@@ -43,7 +43,7 @@ type ManagedRunner struct {
 }
 
 func OpenManagedPostgres(ctx context.Context, o ManagedOptions) (*ManagedRunner, error) {
-	if err := o.Historical.configurePostgresPool(); err != nil {
+	if err := o.Historical.configurePostgres(); err != nil {
 		return nil, err
 	}
 	return openManaged(ctx, o, indexing.OpenManagedOwnedPostgres)

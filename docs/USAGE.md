@@ -19,9 +19,33 @@
 
 多条链按全局顺序更新同一份业务数据时，可以选单库 Omnichain，也可以用双库 Omnichain 并启用 `RuntimeOptions.Live`。多条链使用 `Live = nil` 回填已最终确认的区间，也可以提前启动，等待区间最终确认。[双库多链实时配置](#双库-omnichain-在多条链上持续追块) · [跨链排序示例](#按全局顺序索引多条链) · [提前启动](#等待双库-omnichain-的区间最终确认) · [运行器检查](../historical/live_runtime.go)
 
+### 从项目配置连接 PostgreSQL
+
+单库 Go 模板与独立业务库、同步库示例均支持以下 `ponder.json`。已有链和来源声明的项目可以只合并 `database` 部分。示例依赖运行主机信任数据库服务器的证书，并通过环境提供登录密码。
+
+```json
+{
+  "database": {
+    "kind": "postgres",
+    "connectionString": "postgres://indexer@pg.example.com/index",
+    "poolConfig": {
+      "max": 30,
+      "ssl": true,
+      "connectionTimeoutMillis": 2500
+    }
+  }
+}
+```
+
+`dev`、`start` 与独立 `serve` 都先读项目中的连接串。省略连接串时，程序依次读取 `DATABASE_PRIVATE_URL` 和 `DATABASE_URL`。也可在 `poolConfig` 中指定 `host`、`port`、`database`、`user` 和 `password`。单库模板的显式 `PONDER_LOCAL_DATABASE_URL` 优先于项目连接串。只设置本地覆盖目录 `PONDER_PGLITE_DIR` 时，该模板使用 PGlite。独立 `serve` 可以使用仅含数据库配置的文件，也可以仅从环境中取得 PostgreSQL URL。
+
+`ssl: true` 要求 TCP 连接通过 TLS 校验主机名和受信任的证书链。使用私有 CA 或双向认证时，将 `ssl` 设为对象。`ca` 接受 PEM 文本或 PEM 字符串数组，`cert` 和 `key` 接受配对的 PEM 文本，`servername` 可显式指定证书中的服务器名。程序也识别布尔值 `rejectUnauthorized`。存有密码或私钥的项目文件应按凭据保存。URL 指定的 `sslmode` 或证书路径优先于 JSON TLS 对象。省略 `ssl` 时，Go 驱动沿用 URL 及 `PGSSLMODE` 的连接策略。
+
+`connectionTimeoutMillis` 同时限制建立连接和等待空闲池连接的时间。已经取得连接的 SQL 及事务使用调用方的 context。配置为 `0` 时关闭此项超时。查询、部署锁和独立通知连接使用同一套登录及 TLS 设置。自行打开数据库时，可将 `pgx.ParseConfig` 返回的配置传入 `store.PostgresConnectionSettings{ConnConfig: cfg}`，然后用 `store.OpenPostgresConfig` 打开。[连接配置与超时验证](../parity/runs/native-postgres-project-settings/RESULT.md)
+
 ### 配置 PostgreSQL 连接预算
 
-在项目根目录的 `ponder.json` 中配置 `database.poolConfig.max`。如果已有这个文件，将 `database` 合并到已有配置中。生成的 Go 模板与独立多链示例都从数据库 URL 环境变量连接 PostgreSQL。
+在项目根目录的 `ponder.json` 中配置 `database.poolConfig.max`。如果已有这个文件，将 `database` 合并到已有配置中。生成的 Go 模板与独立多链示例都支持项目连接配置或数据库 URL 环境变量。
 
 ```json
 {

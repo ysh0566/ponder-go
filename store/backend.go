@@ -14,9 +14,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/ysh0566/ponder-go/bridge"
 	"github.com/ysh0566/ponder-go/internal/pgpool"
 	"github.com/ysh0566/ponder-go/metrics"
@@ -43,19 +44,21 @@ type Backend interface {
 	Dialect() string
 }
 type pgBackend struct {
-	pool          string
-	db            *sql.DB
-	url           string
-	notifyMu      sync.Mutex
-	listeners     map[*pgNotifications]struct{}
-	closed        bool
-	pinConnection *pgx.Conn
-	pinSession    *deploymentSession
-	pinned        map[string]bool
+	pool           string
+	db             *sql.DB
+	connection     *pgx.ConnConfig
+	acquireTimeout time.Duration
+	notifyMu       sync.Mutex
+	listeners      map[*pgNotifications]struct{}
+	closed         bool
+	pinConnection  *pgx.Conn
+	pinSession     *deploymentSession
+	pinned         map[string]bool
 }
 type pgTx struct {
-	tx   *sql.Tx
-	pool string
+	tx      *sql.Tx
+	pool    string
+	release func()
 }
 
 // PostgresPoolOptions selects the query capacity for a deployment budget.
@@ -70,24 +73,41 @@ func OpenPostgres(ctx context.Context, url string) (Backend, error) {
 }
 
 func OpenPostgresWithPool(ctx context.Context, url string, options PostgresPoolOptions) (Backend, error) {
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		return nil, errors.New("invalid PostgreSQL connection settings")
+	}
+	return OpenPostgresConfig(ctx, &PostgresConnectionSettings{ConnConfig: cfg}, options)
+}
+
+// PostgresConnectionSettings configures the connection and pool wait independently.
+type PostgresConnectionSettings = pgpool.Connection
+
+// OpenPostgresConfig uses a configuration prepared by pgx.ParseConfig or the
+// Go project configuration builder for SQL, deployment locks and listeners.
+func OpenPostgresConfig(ctx context.Context, cfg *PostgresConnectionSettings, options PostgresPoolOptions) (Backend, error) {
+	if cfg == nil || cfg.ConnConfig == nil {
+		return nil, errors.New("PostgreSQL connection configuration required")
+	}
 	limit, err := pgpool.QueryLimit(options.Max, options.Serve)
 	if err != nil {
 		return nil, err
 	}
-	return openPostgres(ctx, url, "default", limit)
+	return openPostgres(ctx, cfg, "default", limit)
 }
 
-func openPostgres(ctx context.Context, url, pool string, limit int) (Backend, error) {
-	db, e := sql.Open("pgx", url)
-	if e != nil {
-		return nil, e
+func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int) (Backend, error) {
+	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 {
+		return nil, errors.New("invalid PostgreSQL connection settings")
 	}
+	cfg := settings.ConnConfig.Copy()
+	db := stdlib.OpenDB(*cfg)
 	db.SetMaxOpenConns(limit)
-	if e = db.PingContext(ctx); e != nil {
+	if e := db.PingContext(ctx); e != nil {
 		db.Close()
 		return nil, e
 	}
-	return &pgBackend{db: db, pool: pool, url: url, listeners: map[*pgNotifications]struct{}{}}, nil
+	return &pgBackend{db: db, pool: pool, connection: cfg, acquireTimeout: settings.AcquireTimeout, listeners: map[*pgNotifications]struct{}{}}, nil
 }
 func (p *pgBackend) Dialect() string { return "postgres" }
 func (p *pgBackend) Close() error {
@@ -108,15 +128,63 @@ func (p *pgBackend) Close() error {
 	}
 	return p.db.Close()
 }
+func (p *pgBackend) acquire(ctx context.Context) (*sql.Conn, error) {
+	if p.acquireTimeout == 0 {
+		return p.db.Conn(ctx)
+	}
+	wait, cancel := context.WithTimeout(ctx, p.acquireTimeout)
+	defer cancel()
+	return p.db.Conn(wait)
+}
+
 func (p *pgBackend) Begin(ctx context.Context) (Transaction, error) {
-	tx, e := p.db.BeginTx(ctx, nil)
-	return &pgTx{tx: tx, pool: p.pool}, e
+	if p.acquireTimeout == 0 {
+		tx, err := p.db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		return &pgTx{tx: tx, pool: p.pool}, nil
+	}
+	conn, err := p.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	// database/sql rolls a transaction back when ctx ends. Return our
+	// checked-out connection even if the caller then abandons its handle.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	return &pgTx{tx: tx, pool: p.pool, release: func() {
+		if stop() {
+			conn.Close()
+		}
+	}}, nil
 }
-func (p *pgBackend) Query(c context.Context, s string, a ...any) (Result, error) {
-	return pgQuery(c, p.db, p.pool, s, a...)
+
+func (p *pgBackend) Query(ctx context.Context, statement string, args ...any) (Result, error) {
+	if p.acquireTimeout == 0 {
+		return pgQuery(ctx, p.db, p.pool, statement, args...)
+	}
+	conn, err := p.acquire(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer conn.Close()
+	return pgQuery(ctx, conn, p.pool, statement, args...)
 }
-func (p *pgBackend) Exec(c context.Context, s string, a ...any) error {
-	return pgExec(c, p.db, p.pool, s, a...)
+func (p *pgBackend) Exec(ctx context.Context, statement string, args ...any) error {
+	if p.acquireTimeout == 0 {
+		return pgExec(ctx, p.db, p.pool, statement, args...)
+	}
+	conn, err := p.acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return pgExec(ctx, conn, p.pool, statement, args...)
 }
 func (p *pgTx) Query(c context.Context, s string, a ...any) (Result, error) {
 	return pgQuery(c, p.tx, p.pool, s, a...)
@@ -124,8 +192,18 @@ func (p *pgTx) Query(c context.Context, s string, a ...any) (Result, error) {
 func (p *pgTx) Exec(c context.Context, s string, a ...any) error {
 	return pgExec(c, p.tx, p.pool, s, a...)
 }
-func (p *pgTx) Commit(context.Context) error   { return p.tx.Commit() }
-func (p *pgTx) Rollback(context.Context) error { return p.tx.Rollback() }
+func (p *pgTx) Commit(context.Context) error {
+	if p.release != nil {
+		defer p.release()
+	}
+	return p.tx.Commit()
+}
+func (p *pgTx) Rollback(context.Context) error {
+	if p.release != nil {
+		defer p.release()
+	}
+	return p.tx.Rollback()
+}
 
 type sqlQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)

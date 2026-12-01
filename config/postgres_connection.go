@@ -1,0 +1,203 @@
+package config
+
+import (
+	"cmp"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"math"
+	"net"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/ysh0566/ponder-go/internal/pgpool"
+)
+
+// PostgresConnectionSettings holds a pgx transport and the configured pool wait timeout.
+type PostgresConnectionSettings = pgpool.Connection
+
+// PostgresConnection returns the compiled project's connection settings, or nil for PGlite.
+// An explicit storage URL replaces the configured connection target.
+func (build *SourceIndexingBuild) PostgresConnection(storageURL string) (*PostgresConnectionSettings, error) {
+	return build.postgresPool().ConnectionConfig(storageURL)
+}
+
+// ConnectionConfig prepares the same settings for pooled queries, lease checks
+// and dedicated sessions. The returned config contains credentials.
+func (pool PostgresPoolConfig) ConnectionConfig(storageURL string) (*PostgresConnectionSettings, error) {
+	if pool == nil && storageURL == "" {
+		return nil, nil
+	}
+	configured, _ := pool["connectionString"].(string)
+	dsn := cmp.Or(storageURL, configured)
+	ssl := pool["ssl"]
+	if dsn == "" || strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(cmp.Or(dsn, "postgres://"))
+		if err != nil {
+			return nil, errors.New("invalid PostgreSQL connection URL")
+		}
+		// URL.String() would serialize a hostless URL as postgres:?query.
+		u.OmitHost = false
+		if u.Host == "" && u.Path == "" {
+			u.Path = "/"
+		}
+		q, err := url.ParseQuery(u.RawQuery)
+		if err != nil {
+			return nil, errors.New("invalid PostgreSQL connection URL options")
+		}
+		if storageURL == "" {
+			if err := addPoolAddress(q, u, pool); err != nil {
+				return nil, err
+			}
+		}
+		if q.Has("sslmode") || q.Has("sslrootcert") || q.Has("sslcert") || q.Has("sslkey") {
+			// Certificate paths in the URL replace the pool SSL object.
+			if !q.Has("sslmode") {
+				q.Set("sslmode", "verify-full")
+			}
+			ssl = nil
+		} else if ssl != nil {
+			// Generate one transport per host. pgx's default "prefer" also
+			// adds a plaintext fallback, inappropriate for required TLS.
+			q.Set("sslmode", "disable")
+		}
+		u.RawQuery = q.Encode()
+		dsn = u.String()
+	} else if ssl != nil {
+		if enabled, ok := ssl.(bool); ok && !enabled {
+			// A later keyword in a native pgx DSN can still select TLS.
+			dsn = "sslmode=disable " + dsn
+			ssl = nil
+		} else {
+			return nil, errors.New("poolConfig.ssl requires a PostgreSQL URL or separate pool connection fields")
+		}
+	}
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		// The driver error can contain the original DSN or a sensitive parameter.
+		return nil, errors.New("invalid PostgreSQL connection settings")
+	}
+	if ssl != nil {
+		tlsConfig, err := postgresTLS(ssl)
+		if err != nil {
+			return nil, err
+		}
+		cfg.TLSConfig = tlsForHost(tlsConfig, cfg.Host, cfg.Port)
+		for _, host := range cfg.Fallbacks {
+			host.TLSConfig = tlsForHost(tlsConfig, host.Host, host.Port)
+		}
+	}
+	settings := &PostgresConnectionSettings{ConnConfig: cfg}
+	if raw := pool["connectionTimeoutMillis"]; raw != nil {
+		ms, err := sourceUint(raw)
+		if n, ok := raw.(int); ok && n >= 0 {
+			ms, err = uint64(n), nil
+		}
+		if err != nil || ms > math.MaxInt64/uint64(time.Millisecond) {
+			return nil, errors.New("poolConfig.connectionTimeoutMillis requires a nonnegative integer in range")
+		}
+		settings.AcquireTimeout = time.Duration(ms) * time.Millisecond
+		cfg.ConnectTimeout = settings.AcquireTimeout
+		// ParseConfig can install a second timeout in DialFunc from the URL.
+		dialer := &net.Dialer{}
+		cfg.DialFunc = dialer.DialContext
+	}
+	return settings, nil
+}
+
+func addPoolAddress(q url.Values, u *url.URL, pool PostgresPoolConfig) error {
+	_, hasPassword := u.User.Password()
+	for _, item := range []struct {
+		key   string
+		inURL bool
+	}{
+		{"host", u.Hostname() != ""}, {"port", u.Port() != ""}, {"database", strings.Trim(u.Path, "/") != "" || q.Has("dbname")},
+		{"user", u.User.Username() != ""}, {"password", hasPassword},
+	} {
+		v := pool[item.key]
+		if v == nil || item.inURL || q.Has(item.key) {
+			continue
+		}
+		text, ok := v.(string)
+		if item.key == "port" {
+			text, ok = fmt.Sprint(v), true
+		}
+		if !ok {
+			return fmt.Errorf("invalid PostgreSQL poolConfig.%s", item.key)
+		}
+		q.Set(item.key, text)
+	}
+	return nil
+}
+
+func tlsForHost(base *tls.Config, host string, port uint16) *tls.Config {
+	network, _ := pgconn.NetworkAddress(host, port)
+	if base == nil || network == "unix" {
+		return nil
+	}
+	cfg := base.Clone()
+	cfg.ServerName = cmp.Or(cfg.ServerName, host)
+	return cfg
+}
+
+func postgresTLS(value any) (*tls.Config, error) {
+	cfg := &tls.Config{}
+	switch ssl := value.(type) {
+	case bool:
+		if !ssl {
+			return nil, nil
+		}
+	case map[string]any:
+		for key := range ssl {
+			switch key {
+			case "ca", "cert", "key", "rejectUnauthorized", "servername":
+			default:
+				return nil, fmt.Errorf("unsupported PostgreSQL poolConfig.ssl field %q", key)
+			}
+		}
+		if v := ssl["rejectUnauthorized"]; v != nil {
+			verify, ok := v.(bool)
+			if !ok {
+				return nil, errors.New("poolConfig.ssl.rejectUnauthorized requires a boolean")
+			}
+			cfg.InsecureSkipVerify = !verify
+		}
+		for _, key := range []string{"cert", "key", "servername"} {
+			if v := ssl[key]; v != nil {
+				if _, ok := v.(string); !ok {
+					return nil, fmt.Errorf("poolConfig.ssl.%s requires a string", key)
+				}
+			}
+		}
+		cfg.ServerName, _ = ssl["servername"].(string)
+		if ca := ssl["ca"]; ca != nil {
+			certs, many := ca.([]any)
+			if !many {
+				certs = []any{ca}
+			}
+			cfg.RootCAs = x509.NewCertPool()
+			for _, v := range certs {
+				pem, ok := v.(string)
+				if !ok || !cfg.RootCAs.AppendCertsFromPEM([]byte(pem)) {
+					return nil, errors.New("poolConfig.ssl.ca requires PEM certificates")
+				}
+			}
+		}
+		if ssl["cert"] != nil || ssl["key"] != nil {
+			cert, _ := ssl["cert"].(string)
+			key, _ := ssl["key"].(string)
+			pair, err := tls.X509KeyPair([]byte(cert), []byte(key))
+			if err != nil {
+				return nil, errors.New("invalid PostgreSQL client certificate or private key")
+			}
+			cfg.Certificates = []tls.Certificate{pair}
+		}
+	default:
+		return nil, errors.New("poolConfig.ssl requires a boolean or TLS options object")
+	}
+	return cfg, nil
+}

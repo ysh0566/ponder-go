@@ -48,7 +48,6 @@ func run(ctx context.Context) (err error) {
 		Schema: schema.Schema{Tables: []schema.Table{{Name: "indexed_block", Columns: []schema.Column{
 			{Name: "id", Type: "text", Primary: true}, {Name: "chain", Type: "text", NotNull: true},
 		}}}},
-		PostgresURL: cmp.Or(os.Getenv("DATABASE_PRIVATE_URL"), os.Getenv("DATABASE_URL")),
 	}
 	buildID := "managed-blocks-v1"
 	views := os.Getenv("DATABASE_VIEWS_SCHEMA")
@@ -84,7 +83,11 @@ func run(ctx context.Context) (err error) {
 		return err
 	}
 	open := historical.OpenRuntimePostgres
-	if storage.PostgresURL == "" {
+	storage.PostgresConfig, err = build.PostgresConnection("")
+	if err != nil {
+		return err
+	}
+	if storage.PostgresConfig == nil {
 		root := filepath.Join(cmp.Or(os.Getenv("PONDER_PGLITE_DIR"), ".ponder"), namespace)
 		storage.BusinessDirectory, storage.SyncDirectory = filepath.Join(root, "business"), filepath.Join(root, "sync")
 		open = historical.OpenRuntimePGlite
@@ -107,14 +110,22 @@ func run(ctx context.Context) (err error) {
 }
 
 func serveExisting(ctx context.Context, storage store.IndependentStorageOptions) (err error) {
-	if storage.PostgresURL == "" {
-		return fmt.Errorf("set DATABASE_URL or DATABASE_PRIVATE_URL to a PostgreSQL connection for ponder serve")
-	}
-	max, err := config.ReadPostgresPoolMax("ponder.json")
+	project, err := config.ReadProjectDatabase("ponder.json", "")
 	if err != nil {
 		return err
 	}
-	db, err := store.OpenPostgresWithPool(ctx, storage.PostgresURL, store.PostgresPoolOptions{Max: max, Serve: true})
+	if project.Kind != "postgres" {
+		return fmt.Errorf("configure a PostgreSQL connection for ponder serve")
+	}
+	connection, err := project.PoolConfig.ConnectionConfig("")
+	if err != nil {
+		return err
+	}
+	max, err := project.PoolConfig.MaxConnections()
+	if err != nil {
+		return err
+	}
+	db, err := store.OpenPostgresConfig(ctx, connection, store.PostgresPoolOptions{Max: max, Serve: true})
 	if err != nil {
 		return err
 	}

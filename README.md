@@ -32,7 +32,7 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 Go 项目可以通过 `database.poolConfig.max` 调整 PostgreSQL 连接预算。预算设为 14 时，写入进程的每个普通查询池有 4 个名额，独立 `serve` 查询进程有 12 个。[配置示例](docs/USAGE.md#配置-postgresql-连接预算) · [连接占满与释放实测](parity/runs/native-postgres-pool-budget/RESULT.md)
 
-**还有一项数据库配置差异。** 来源配置会保留 `poolConfig.ssl`、`connectionTimeoutMillis` 等驱动选项。生成的 Go 应用目前从环境变量取得连接 URL，并从 URL 配置 TLS 和连接超时。只在 JSON 中设置连接串、TLS 或连接超时还不能完成这些配置。[数据库配置](docs/SOURCE_CONFIGURATION.md#数据库配置)
+Go 写入进程和独立 `serve` 支持在项目的 `ponder.json` 中设置 PostgreSQL 连接串、TLS 客户端证书和连接超时。使用环境变量提供连接串的项目可以沿用现有配置。JSON TLS 对象支持 CA、证书、私钥、服务器名和证书验证开关。需要其他 Go TLS 设置时，可以传入自行配置的 pgx 连接。项目 JSON 中的 `idleTimeoutMillis` 仍待接入空闲连接回收。[数据库配置范围](docs/SOURCE_CONFIGURATION.md#数据库配置) · [PostgreSQL 连接配置](docs/USAGE.md#从项目配置连接-postgresql) · [双向 TLS 实测](parity/runs/native-postgres-project-settings/RESULT.md)
 
 **PGlite 有一个已确认的运行限制。** 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
 

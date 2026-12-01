@@ -119,7 +119,7 @@ type RuntimeRunner struct {
 }
 
 func OpenRuntimePostgres(ctx context.Context, o RuntimeOptions) (*RuntimeRunner, error) {
-	if err := o.Historical.configurePostgresPool(); err != nil {
+	if err := o.Historical.configurePostgres(); err != nil {
 		return nil, err
 	}
 	return openRuntime(ctx, o, store.OpenManagedLiveRuntimePostgres)

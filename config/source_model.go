@@ -29,8 +29,9 @@ type SourceBuildOptions struct {
 
 // SourceConfigBuild retains actual native clients and canonical chain metadata.
 type SourceConfigBuild struct {
-	value *sourceConfigBuild
-	Pre   *SourcePreBuild
+	defaultPostgresSSL bool
+	value              *sourceConfigBuild
+	Pre                *SourcePreBuild
 }
 
 type SourceIndexingFunction struct {
@@ -154,7 +155,7 @@ func loadSourceCatalog() (map[string]*sourceObject, error) {
 }
 
 func BuildSourceConfig(config *SourceConfiguration, options SourceBuildOptions) (*SourceConfigBuild, error) {
-	pre, err := BuildSourcePre(config, options.PonderDir)
+	pre, defaultSSL, err := buildSourcePre(config, options.PonderDir, "")
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +168,7 @@ func BuildSourceConfig(config *SourceConfiguration, options SourceBuildOptions) 
 	if err != nil {
 		return nil, err
 	}
-	return &SourceConfigBuild{value: result, Pre: pre}, nil
+	return &SourceConfigBuild{defaultPostgresSSL: defaultSSL, value: result, Pre: pre}, nil
 }
 
 func (build *SourceConfigBuild) RPCClients() []*rpc.Client {
