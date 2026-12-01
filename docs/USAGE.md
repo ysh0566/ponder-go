@@ -830,6 +830,8 @@ handlers := map[string]runtime.Handler{
 
 例如，日志的索引值为 7、数据值为 11 时，第一个回调会收到 `left=7, right=11`，第二个会收到 `left=11, right=7`。其中一个回调失败后重启，已经提交的回调会被跳过。若两个回调向同一张表各写一行，可用 `c.Event.Name` 和 `c.Event.ID` 作为联合主键，因为同一条链上记录的事件 ID 相同。函数选择器碰撞时，每个已注册的合约 CALL 回调也按自己的 ABI 解码；需在合约配置中启用 `IncludeCallTraces`。
 
+两条链可以用同一组合约名和 ABI 注册这些回调。在默认多链或 Omnichain 模式下，如果链 A 切换到分叉节点，链 B 即使区块哈希不变，依赖 A 的回调也会重放。例子中 B 读取 A 的第二个 `Marked` 回调，分叉前读到 `11/7`，恢复后读到 `13/7`。同一检查点上的两个 CALL 回调也可分别恢复。[两条链的回放与重启](../parity/runs/native-cross-chain-abi-replay/RESULT.md)
+
 如果此前运行的部署包含这种共享 topic 的事件声明，请使用新命名空间从合约起始块重新索引，以补齐旧索引遗漏的回调。[测试与重放示例](../parity/runs/native-callback-overlap/RESULT.md)
 
 单库 Go 索引器也会分别记录同一笔带原生币的 CALL 命中的两个回调。例如，交易既调用了工厂子合约的 `Child.run()`，又触发账户来源的 `Wallet:transfer:to`，两个回调会共享同一个链上检查点。如果 CALL 的业务写入已经提交，而数据库在转账写入提交前中断，重新打开同一个部署后，索引器会保留 CALL 的写入并重试转账。默认多链、Isolated 和 Omnichain 均已在两种数据库上验证。[逐个回调的恢复结果](../parity/runs/native-mixed-callback-restart/RESULT.md)
