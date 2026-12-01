@@ -25,3 +25,21 @@ For the upstream sync-store comparison, run the following selection on each data
 node_modules/.bin/vitest run --maxWorkers=1 src/sync-store/index.test.ts \
   -t 'ChildAddresses|getIntervals.*(factory_log rows exist|when factory identity changes)|insertIntervals.*preserves fragments'
 ```
+
+## Verified results
+
+Go revision `61c96da631e450359ba11e0294e1dd4647ef7b13` passed the following selections.
+
+| Go selection | Ordinary | Race detector |
+| --- | ---: | ---: |
+| Runtime factory checks, including cached birth heights and RPC block identity | 33 | 33 |
+| Seeded two-chain backfill, two orderings on PostgreSQL and PGlite | 4 | 4 |
+| Existing finalized Omnichain import on both databases | 2 | 2 |
+| Existing bounded factory registration at finality on both databases | 2 | 2 |
+| **Passed cases** | **41** | **41** |
+
+All 53 packages passed `go build -p 1 ./...` and `go vet -p 1 ./...`. The pinned source sync-store selection passed eight cases on PostgreSQL and eight on PGlite. Each selection excluded 30 other source cases by name.
+
+Four local negative controls checked the assertions. Trusting just one parent, ignoring the configured discovery end, accepting registrations from before the configured discovery start, or accepting logs from a different block caused the corresponding tests to fail. Disabling the log identity check also failed the removed-log case.
+
+The initial concurrent PGlite Omnichain race run encountered a host memory kill. The isolated rerun passed on the reported revision. The complete ordinary and race module runs are tracked separately from these feature results.
