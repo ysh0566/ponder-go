@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,10 +38,30 @@ func testLiveFinalizedLogCache(t *testing.T, backend, order string) {
 		return node.call("eth_getBlockByNumber", fmt.Sprintf("0x%x", n), false).(map[string]any)["hash"].(string)
 	}
 	first, second := blockHash(1), blockHash(2)
+	balanceAt := func(n uint64) string {
+		return node.call("eth_getBalance", node.sender, fmt.Sprintf("0x%x", n)).(string)
+	}
+	expectedBalances := map[uint64]string{1: balanceAt(1)}
+	var balanceReads [5]atomic.Int64
 	ancestor := node.call("evm_snapshot")
 	var prefixReads atomic.Int64
 	client := rpc.New(node.url)
 	record := func(ctx context.Context, method string, params any) (json.RawMessage, error) {
+		if method == "eth_getBalance" {
+			raw, err := json.Marshal(params)
+			if err != nil {
+				return nil, err
+			}
+			var request []string
+			if err := json.Unmarshal(raw, &request); err != nil || len(request) != 2 {
+				return nil, fmt.Errorf("unexpected balance parameters %s", raw)
+			}
+			height, err := uintQuantity(request[1])
+			if err != nil || height >= uint64(len(balanceReads)) {
+				return nil, fmt.Errorf("unexpected balance height %s", request[1])
+			}
+			balanceReads[height].Add(1)
+		}
 		if method == "eth_getLogs" {
 			raw, err := json.Marshal(params)
 			if err != nil {
@@ -86,6 +107,16 @@ func testLiveFinalizedLogCache(t *testing.T, backend, order string) {
 			if err != nil {
 				return err
 			}
+			balance, err := a.Context.Client.GetBalance(ctx, node.sender)
+			if err != nil || fmt.Sprintf("0x%x", balance) != expectedBalances[n] {
+				return fmt.Errorf("balance at %d: got %v, want %s, error %v", n, balance, expectedBalances[n], err)
+			}
+			if n == 4 {
+				previous, err := a.Context.Client.GetBalance(ctx, node.sender, indexing.BalanceOptions{BlockNumber: big.NewInt(3)})
+				if err != nil || fmt.Sprintf("0x%x", previous) != expectedBalances[3] {
+					return fmt.Errorf("balance on replacement block 3: got %v, want %s, error %v", previous, expectedBalances[3], err)
+				}
+			}
 			hash, err := factoryTransactionProperty(a, "block", "hash")
 			if err != nil {
 				return err
@@ -116,6 +147,7 @@ func testLiveFinalizedLogCache(t *testing.T, backend, order string) {
 	}
 	node.pings(t, 3, "", factoryChild)
 	original := blockHash(3)
+	expectedBalances[3] = balanceAt(3)
 	targetOptions := options("live", order, 1, "")
 	var target *RuntimeRunner
 	var replaced bool
@@ -151,6 +183,11 @@ func testLiveFinalizedLogCache(t *testing.T, backend, order string) {
 		node.mine(3)
 		node.pings(t, 4, "", factoryChild)
 		replacement = blockHash(4)
+		newBalance := balanceAt(3)
+		if newBalance == expectedBalances[3] {
+			return fmt.Errorf("the fork failed to change the sender balance at height 3")
+		}
+		expectedBalances[3], expectedBalances[4] = newBalance, balanceAt(4)
 		for n := 5; n <= 7; n++ {
 			node.mine(n)
 		}
@@ -161,6 +198,12 @@ func testLiveFinalizedLogCache(t *testing.T, backend, order string) {
 	target = runtimeOpen(t, backend, targetOptions)
 	if err := target.SeedFinalizedLogs(ctx, donor, 101); err != nil {
 		t.Fatal(err)
+	}
+	if err := target.SeedFinalizedRPCResults(ctx, donor, 101); err != nil {
+		t.Fatal(err)
+	}
+	if balanceReads[1].Swap(0) == 0 {
+		t.Fatal("cold donor did not query the sender balance at height 1")
 	}
 	if err := donor.Close(ctx); err != nil {
 		t.Fatal(err)
@@ -178,6 +221,9 @@ func testLiveFinalizedLogCache(t *testing.T, backend, order string) {
 	c, err := target.Control(ctx)
 	if err != nil || c.Reorgs != 1 || !store.ManagedLiveReachedBlock(c, 101, 5) {
 		t.Fatalf("final control reorgs=%d cursors=%+v: %v", c.Reorgs, c.Cursors, err)
+	}
+	if one, three, four := balanceReads[1].Load(), balanceReads[3].Load(), balanceReads[4].Load(); one != 0 || three < 2 || four == 0 {
+		t.Fatalf("warm balance reads at heights 1, 3 and 4: %d, %d, %d", one, three, four)
 	}
 	actual, err := read(ctx)
 	if err != nil || !maps.Equal(actual, map[string]string{"1": first, "4": replacement}) || prefixReads.Load() != 0 {

@@ -1504,7 +1504,25 @@ func rebuild(ctx context.Context, previous, next *historical.RuntimeRunner, chai
 }
 ```
 
-要预热多条链，在第一次调用 `Run` 前对每个链 ID 调用一次 `SeedFinalizedLogs`。复制时两个运行器都应空闲。请选择由自己管理、链数据来源可信的旧部署。新部署通过自己的 RPC 核对旧部署首次打开时记录的最终确认区块，只复用该高度以内、两套区间重叠且匹配过滤条件的缓存。例如，旧部署在链 A 同步了高度 1 至 3，在链 B 只同步了高度 1。新部署在两条链上都回填 1 至 3 时，链 A 的静态日志直接从库中读取，链 B 还会通过 RPC 获取高度 2 和 3 的日志。运行器仍会核验规范链的区块头，区块回调也会照常执行。若旧库只保留了日志行，缺少可证明查询完整的覆盖区间，目标会向 RPC 重新获取该段日志。工厂地址发现、调用轨迹及回调发起的 RPC 读取沿用各自的获取流程。旧部署的业务行、进度和恢复记录均保存在原库。日志数据与覆盖区间在目标同步库的同一事务中提交，重复预热同一区间是安全的。[默认多链和 Isolated 实测](../parity/runs/native-bounded-log-cache/RESULT.md) · [Omnichain 双库测试](../historical/finalized_log_cache_test.go)
+要预热多条链，在第一次调用 `Run` 前对每个链 ID 调用一次 `SeedFinalizedLogs`。复制时两个运行器都应空闲。请选择由自己管理、链数据来源可信的旧部署。新部署通过自己的 RPC 核对旧部署首次打开时记录的最终确认区块，只复用该高度以内、两套区间重叠且匹配过滤条件的缓存。例如，旧部署在链 A 同步了高度 1 至 3，在链 B 只同步了高度 1。新部署在两条链上都回填 1 至 3 时，链 A 的静态日志直接从库中读取，链 B 还会通过 RPC 获取高度 2 和 3 的日志。运行器仍会核验规范链的区块头，区块回调也会照常执行。若旧库只保留了日志行，缺少可证明查询完整的覆盖区间，目标会向 RPC 重新获取该段日志。工厂地址发现与事件源的调用轨迹沿用各自的获取流程。回调查链结果可以单独预热。旧部署的业务行、进度和恢复记录均保存在原库。日志数据与覆盖区间在目标同步库的同一事务中提交，重复预热同一区间是安全的。[默认多链和 Isolated 实测](../parity/runs/native-bounded-log-cache/RESULT.md) · [Omnichain 双库测试](../historical/finalized_log_cache_test.go)
+
+#### 为新部署复用已确认的回调 RPC 结果
+
+双库 Go 索引器的处理函数通过 `args.Context.Client.GetBalance` 或 `ReadContract` 读取事件所在区块时，新部署可以从旧部署复制已缓存的响应，然后用自己的处理函数重建业务表。只有区块回调的项目也可以使用这个入口。
+
+```go
+func rebuildWithRPC(ctx context.Context, previous, next *historical.RuntimeRunner, chainID uint64) error {
+    if err := next.SeedFinalizedRPCResults(ctx, previous, chainID); err != nil {
+        return err
+    }
+    _, err := next.Run(ctx)
+    return err
+}
+```
+
+在新部署第一次调用 `Run` 之前，按需为每条链调用一次。从自己管理、链数据可信的旧部署导入。两个运行器都须空闲，并为该链启用 RPC 缓存。新部署用自己的节点核验旧部署首次打开时记录的最终确认区块。复制范围按 RPC 请求自身记录的区块号计算。只有正区块号且不超过该确认高度的响应才会复制。创世块（高度 0）的响应在同步库中没有记录高度，也会重新查询。`latest`、缺少高度的记录及更高区块的读请求会在新部署首次使用时走原有查询流程。例如，旧部署打开时已确认到高度 2，新部署可复用高度 1 和 2 的余额，并向节点读取高度 3 的余额。
+
+同一条链可以在 `Run` 前分别调用 `SeedFinalizedLogs` 和 `SeedFinalizedRPCResults`。两次调用各自提交。重复导入相同响应是安全的。目标已有同一请求的不同结果时，本次 RPC 导入会回滚并返回错误。[区块回调与双链验证](../historical/finalized_rpc_cache_test.go) · [分叉余额验证](../historical/finalized_log_cache_live_test.go)
 
 #### 分次回填双库 Omnichain
 
