@@ -130,7 +130,7 @@ For finalized historical backfill, a new managed writer can use `RuntimeRunner.S
 
 Full benchmark preparation still requires covering the workloads’ entire source ranges. [Two-chain replay](../parity/runs/native-bounded-log-cache/RESULT.md) [Usage and scope](USAGE.md#为新部署复用已确认的静态日志缓存) [Managed store bootstrap](../store/managed_live_domains_bootstrap.go) · [Missing-business tests](../store/managed_live_domains_integrity_database_test.go)
 
-The upstream runner warms the sync cache, starts a fresh business schema and measures startup through the first HTTP 200 response from `/ready`. Comparable Go and upstream measurements on these inclusive source ranges remain pending. [Cache preparation](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/src/create-app.ts) · [Timing](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/src/index.ts)
+The upstream runner warms the sync cache, starts a fresh business schema and measures startup through the first HTTP 200 response from `/ready`. Comparable Go and upstream measurements on these inclusive source ranges remain pending. An eight-block rETH replay with warmed log coverage made zero log requests and 35 block-by-number requests, including 18 with full transactions. [Measured warm reads](../parity/runs/native-reth-warm-block-reads/RESULT.md) [Cache preparation](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/src/create-app.ts) · [Timing](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/src/index.ts)
 
 | Application | Chain | First block | Last block |
 | --- | --- | ---: | ---: |
