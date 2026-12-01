@@ -1,0 +1,585 @@
+{
+  "project": {
+    "ordering": "multichain",
+    "chains": {
+      "mainnet": {
+        "id": 1,
+        "rpc": "http://compact.invalid/mainnet",
+        "cacheRpcRequests": false,
+        "reorgWindow": 1
+      },
+      "optimism": {
+        "id": 10,
+        "rpc": "http://compact.invalid/optimism",
+        "cacheRpcRequests": false,
+        "reorgWindow": 0
+      },
+      "unichain": {
+        "id": 130,
+        "rpc": "http://compact.invalid/unichain",
+        "cacheRpcRequests": false,
+        "reorgWindow": 0
+      },
+      "base": {
+        "id": 8453,
+        "rpc": "http://compact.invalid/base",
+        "cacheRpcRequests": false,
+        "reorgWindow": 0
+      }
+    },
+    "contracts": {
+      "TheCompact": {
+        "address": "0x00000000000018DF021Ff2467dF97ff846E09f48",
+        "abi": [
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": false,
+                "internalType": "uint96",
+                "name": "allocatorId",
+                "type": "uint96"
+              },
+              {
+                "indexed": false,
+                "internalType": "address",
+                "name": "allocator",
+                "type": "address"
+              }
+            ],
+            "name": "AllocatorRegistered",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "owner",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "uint256",
+                "name": "id",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "name": "Approval",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "sponsor",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "allocator",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "arbiter",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "bytes32",
+                "name": "claimHash",
+                "type": "bytes32"
+              }
+            ],
+            "name": "Claim",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "sponsor",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "bytes32",
+                "name": "claimHash",
+                "type": "bytes32"
+              },
+              {
+                "indexed": false,
+                "internalType": "bytes32",
+                "name": "typehash",
+                "type": "bytes32"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "expires",
+                "type": "uint256"
+              }
+            ],
+            "name": "CompactRegistered",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "account",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "uint256",
+                "name": "id",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "bool",
+                "name": "activating",
+                "type": "bool"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "withdrawableAt",
+                "type": "uint256"
+              }
+            ],
+            "name": "ForcedWithdrawalStatusUpdated",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "owner",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "operator",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "bool",
+                "name": "approved",
+                "type": "bool"
+              }
+            ],
+            "name": "OperatorSet",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": false,
+                "internalType": "address",
+                "name": "by",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "from",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "to",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "uint256",
+                "name": "id",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "name": "Transfer",
+            "type": "event"
+          }
+        ],
+        "chain": {
+          "mainnet": {
+            "startBlock": 21131308,
+            "endBlock": 21131316
+          },
+          "optimism": {
+            "startBlock": 128228029,
+            "endBlock": 128228029
+          },
+          "unichain": {
+            "startBlock": 8736917,
+            "endBlock": 8736917
+          },
+          "base": {
+            "startBlock": 22734115,
+            "endBlock": 22734115
+          }
+        }
+      }
+    }
+  },
+  "heads": {
+    "1": {
+      "hash": "0xcdde4f9cfb17ccc84876c350f311beb678bdef3346afb3f81d20faebaf461ec7",
+      "parentHash": "0xd93d23ea44beb798f0c35ae77bc3ce67030a21d9981ebf4dcc0c4fe2dcb59e07",
+      "checkpoint": "173092871900000000000000010000000021131315999999999999999999999999999999999"
+    },
+    "10": {
+      "hash": "0x840d60b882ddc984ba06b6ac3f52d66fa06d270e27cb7fc1bfcb2b12007de903",
+      "parentHash": "0x5399c93e0c01bf8d44597d447aecd48eb1925c6a7e2941b6551e772532a984f3",
+      "checkpoint": "173205483500000000000000100000000128228029999999999999999999999999999999999"
+    },
+    "130": {
+      "hash": "0x33127dba57092c646ab083d254bafd3c670df6908096c616171a060e9e7cb472",
+      "parentHash": "0xfc63122254b5c1d12704b698eab74423a17a5e5034ef024083186b96224482cc",
+      "checkpoint": "173948527600000000000001300000000008736917999999999999999999999999999999999"
+    },
+    "8453": {
+      "hash": "0xc4a80e805bf0f91ba5123d151cfde272f479508547d20c790cb2ce4fc1e6a165",
+      "parentHash": "0x708d99171e8f13d6766ef3d4de88eca9ba83f8e46e88460d06fd422baa031b8e",
+      "checkpoint": "173225757700000000000084530000000022734115999999999999999999999999999999999"
+    }
+  },
+  "finish": {
+    "1": {
+      "hash": "0xa1b0b5cc7fb8f0550042815eff37ce647f3633c960974b682e16718e8f72f971",
+      "parentHash": "0xcdde4f9cfb17ccc84876c350f311beb678bdef3346afb3f81d20faebaf461ec7",
+      "checkpoint": "173092873100000000000000010000000021131316999999999999999999999999999999999"
+    },
+    "10": {
+      "hash": "0x840d60b882ddc984ba06b6ac3f52d66fa06d270e27cb7fc1bfcb2b12007de903",
+      "parentHash": "0x5399c93e0c01bf8d44597d447aecd48eb1925c6a7e2941b6551e772532a984f3",
+      "checkpoint": "173205483500000000000000100000000128228029999999999999999999999999999999999"
+    },
+    "130": {
+      "hash": "0x33127dba57092c646ab083d254bafd3c670df6908096c616171a060e9e7cb472",
+      "parentHash": "0xfc63122254b5c1d12704b698eab74423a17a5e5034ef024083186b96224482cc",
+      "checkpoint": "173948527600000000000001300000000008736917999999999999999999999999999999999"
+    },
+    "8453": {
+      "hash": "0xc4a80e805bf0f91ba5123d151cfde272f479508547d20c790cb2ce4fc1e6a165",
+      "parentHash": "0x708d99171e8f13d6766ef3d4de88eca9ba83f8e46e88460d06fd422baa031b8e",
+      "checkpoint": "173225757700000000000084530000000022734115999999999999999999999999999999999"
+    }
+  },
+  "siblingHash": "0xfa7f173a6ad22360601a8e2a4ec9d47993e49abd1eb72323172c66d184415847",
+  "canonical": {
+    "account": [
+      {
+        "address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1"
+      }
+    ],
+    "allocator": [
+      {
+        "address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da"
+      },
+      {
+        "address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1"
+      },
+      {
+        "address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc"
+      }
+    ],
+    "allocator_registration": [
+      {
+        "allocator_address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da",
+        "chain_id": "130",
+        "registered_at": "1739485276"
+      },
+      {
+        "allocator_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "chain_id": "1",
+        "registered_at": "1730928635"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "chain_id": "10",
+        "registered_at": "1732054835"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "chain_id": "8453",
+        "registered_at": "1732257577"
+      }
+    ],
+    "deposited_token": [
+      {
+        "chain_id": "1",
+        "token_address": "0x0000000000000000000000000000000000000000",
+        "first_seen_at": "1730928719",
+        "total_supply": "10000000000000000",
+        "name": "Ether",
+        "symbol": "ETH",
+        "decimals": "18"
+      }
+    ],
+    "resource_lock": [
+      {
+        "lock_id": "21786436819914608908212656341824591317420268878283544900672692017070052737024",
+        "chain_id": "1",
+        "token_address": "0x0000000000000000000000000000000000000000",
+        "allocator_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "reset_period": "600",
+        "is_multichain": "true",
+        "minted_at": "1730928719",
+        "total_supply": "10000000000000000",
+        "name": "Compact Ether",
+        "symbol": "🤝-ETH",
+        "decimals": "18"
+      }
+    ],
+    "account_token_balance": [
+      {
+        "account_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "token_address": "0x0000000000000000000000000000000000000000",
+        "chain_id": "1",
+        "balance": "10000000000000000",
+        "last_updated_at": "1730928719"
+      }
+    ],
+    "account_resource_lock_balance": [
+      {
+        "account_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "resource_lock": "21786436819914608908212656341824591317420268878283544900672692017070052737024",
+        "chain_id": "1",
+        "token_address": "0x0000000000000000000000000000000000000000",
+        "balance": "10000000000000000",
+        "withdrawal_status": "0",
+        "withdrawable_at": "0",
+        "last_updated_at": "1730928719"
+      }
+    ],
+    "account_delta": [
+      {
+        "id": "173092871900000000000000010000000021131315000000000000017250000000000000339-to",
+        "address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "counterparty": "0x0000000000000000000000000000000000000000",
+        "token_address": "0x0000000000000000000000000000000000000000",
+        "resource_lock": "21786436819914608908212656341824591317420268878283544900672692017070052737024",
+        "chain_id": "1",
+        "delta": "10000000000000000",
+        "block_number": "21131315",
+        "block_timestamp": "1730928719"
+      }
+    ],
+    "claim": [],
+    "registered_compact": [],
+    "allocatorLookup": [
+      {
+        "allocator_id": "1223867955028248789127899354",
+        "chain_id": "130",
+        "allocator_address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da"
+      },
+      {
+        "allocator_id": "51604518251214371107320561",
+        "chain_id": "1",
+        "allocator_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1"
+      },
+      {
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "10",
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc"
+      },
+      {
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "8453",
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc"
+      }
+    ],
+    "allocatorChainId": [
+      {
+        "allocator_address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da",
+        "allocator_id": "1223867955028248789127899354",
+        "chain_id": "130",
+        "first_seen_at": "1739485276"
+      },
+      {
+        "allocator_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "allocator_id": "51604518251214371107320561",
+        "chain_id": "1",
+        "first_seen_at": "1730928635"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "10",
+        "first_seen_at": "1732054835"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "8453",
+        "first_seen_at": "1732257577"
+      }
+    ]
+  },
+  "empty": {
+    "account": [],
+    "allocator": [
+      {
+        "address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da"
+      },
+      {
+        "address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1"
+      },
+      {
+        "address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc"
+      }
+    ],
+    "allocator_registration": [
+      {
+        "allocator_address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da",
+        "chain_id": "130",
+        "registered_at": "1739485276"
+      },
+      {
+        "allocator_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "chain_id": "1",
+        "registered_at": "1730928635"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "chain_id": "10",
+        "registered_at": "1732054835"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "chain_id": "8453",
+        "registered_at": "1732257577"
+      }
+    ],
+    "deposited_token": [],
+    "resource_lock": [],
+    "account_token_balance": [],
+    "account_resource_lock_balance": [],
+    "account_delta": [],
+    "claim": [],
+    "registered_compact": [],
+    "allocatorLookup": [
+      {
+        "allocator_id": "1223867955028248789127899354",
+        "chain_id": "130",
+        "allocator_address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da"
+      },
+      {
+        "allocator_id": "51604518251214371107320561",
+        "chain_id": "1",
+        "allocator_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1"
+      },
+      {
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "10",
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc"
+      },
+      {
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "8453",
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc"
+      }
+    ],
+    "allocatorChainId": [
+      {
+        "allocator_address": "0x0000000000de9000d0f45c1ec8aa74ae5239a8da",
+        "allocator_id": "1223867955028248789127899354",
+        "chain_id": "130",
+        "first_seen_at": "1739485276"
+      },
+      {
+        "allocator_address": "0x0734d56da60852a03e2aafae8a36ffd8c12b32f1",
+        "allocator_id": "51604518251214371107320561",
+        "chain_id": "1",
+        "first_seen_at": "1730928635"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "10",
+        "first_seen_at": "1732054835"
+      },
+      {
+        "allocator_address": "0x899ee89dbe7e74dae12e20cc255cec0d59b5d4fc",
+        "allocator_id": "55765469257802026776384764",
+        "chain_id": "8453",
+        "first_seen_at": "1732257577"
+      }
+    ]
+  },
+  "callbacks": {
+    "mainnet": [
+      [
+        "173092863500000000000000010000000021131308000000000000004050000000000000168",
+        "AllocatorRegistered"
+      ],
+      [
+        "173092871900000000000000010000000021131315000000000000017250000000000000339",
+        "Transfer"
+      ]
+    ],
+    "optimism": [
+      [
+        "173205483500000000000000100000000128228029000000000000001350000000000000030",
+        "AllocatorRegistered"
+      ]
+    ],
+    "unichain": [
+      [
+        "173948527600000000000001300000000008736917000000000000000450000000000000002",
+        "AllocatorRegistered"
+      ]
+    ],
+    "base": [
+      [
+        "173225757700000000000084530000000022734115000000000000003350000000000000146",
+        "AllocatorRegistered"
+      ]
+    ]
+  },
+  "restored": {
+    "mainnet": [
+      [
+        "173092871900000000000000010000000021131315000000000000017250000000000000339",
+        "Transfer"
+      ]
+    ]
+  }
+}

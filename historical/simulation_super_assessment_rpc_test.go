@@ -191,7 +191,7 @@ func superRPCServer(t *testing.T, archive string, plan superRPCPlan, blocks map[
 			}
 		}
 	})
-	return serveAssessmentRPC(t, func(name, key string) (json.RawMessage, error) {
+	return serveArchivedRPC(t, func(name, key string) (json.RawMessage, error) {
 		if rec := requests[name][key]; rec != nil {
 			return rec.read()
 		}

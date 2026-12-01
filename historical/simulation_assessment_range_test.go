@@ -79,7 +79,7 @@ func TestSimulationAssessmentRPCRange(t *testing.T) {
 				}
 			}
 		})
-		return serveAssessmentRPC(t, func(name, key string) (json.RawMessage, error) {
+		return serveArchivedRPC(t, func(name, key string) (json.RawMessage, error) {
 			entry := requests[name][key]
 			if entry == nil && strings.HasPrefix(key, "eth_getLogs[") {
 				return assessmentRangeLogs(requests[name], strings.TrimPrefix(key, "eth_getLogs"))

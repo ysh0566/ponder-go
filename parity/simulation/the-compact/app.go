@@ -1,6 +1,7 @@
 //go:build simulation
 
-package runtime
+// Package compact contains the native application exercised by the simulation tests.
+package compact
 
 import (
 	"context"
@@ -8,10 +9,13 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"slices"
 	"strings"
 
 	"github.com/ysh0566/ponder-go/abi"
+	"github.com/ysh0566/ponder-go/config"
 	"github.com/ysh0566/ponder-go/indexing"
+	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
 )
 
@@ -25,6 +29,18 @@ type compactEvent struct {
 	chain         uint64
 	height, stamp *big.Int
 	id            string
+}
+
+func Functions(record func(string, string, string)) ([]config.SourceIndexingFunction, error) {
+	tokenABI, err := abi.Parse(`[{"type":"function","name":"name","inputs":[],"outputs":[{"name":"","type":"string"}]},{"type":"function","name":"symbol","inputs":[],"outputs":[{"name":"","type":"string"}]},{"type":"function","name":"decimals","inputs":[],"outputs":[{"name":"","type":"uint8"}]}]`)
+	if err != nil {
+		return nil, err
+	}
+	var functions []config.SourceIndexingFunction
+	for _, name := range []string{"AllocatorRegistered", "Transfer", "ForcedWithdrawalStatusUpdated", "Claim", "CompactRegistered", "Approval", "OperatorSet"} {
+		functions = append(functions, config.SourceIndexingFunction{Name: "TheCompact:" + name, Fn: compactHandler(name, tokenABI, record)})
+	}
+	return functions, nil
 }
 
 func compactHandler(name string, tokenABI abi.ABI, record func(string, string, string)) indexing.Handler {
@@ -242,4 +258,21 @@ func (e compactEvent) balance(who, other string, id *big.Int, token string, delt
 		suffix = "-to"
 	}
 	return e.insert("account_delta", store.Row{"id": e.id + suffix, "address": who, "counterparty": other, "tokenAddress": token, "resourceLock": id, "chainId": e.chain, "delta": delta, "blockNumber": e.height, "blockTimestamp": e.stamp})
+}
+
+// RowsQuery returns every column in primary-key order using PostgreSQL text representations.
+func RowsQuery(namespace string, table schema.Table) string {
+	keys := slices.Clone(table.PrimaryKey)
+	var fields, ordering []string
+	for _, col := range table.Columns {
+		field := schema.Quote(col.Name)
+		fields = append(fields, field+"::text AS "+field)
+		if col.Primary {
+			keys = append(keys, col.Name)
+		}
+	}
+	for _, key := range keys {
+		ordering = append(ordering, schema.Quote(key)+`::text COLLATE "C"`)
+	}
+	return "SELECT " + strings.Join(fields, ", ") + " FROM " + schema.Quote(namespace) + "." + schema.Quote(table.Name) + " ORDER BY " + strings.Join(ordering, ", ")
 }
