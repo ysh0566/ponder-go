@@ -14,7 +14,9 @@
 
 ## 复现
 
-从 Go 仓库根目录运行。将 `PONDER_TEST_POSTGRES` 指向全新、本机回环地址上的 PostgreSQL 数据库 `ponder_test`，保留 PostgreSQL 默认会话参数。上游命令使用已安装依赖的固定版相邻仓库。
+用本报告发布时的修订 `fe21b8fb` 复现历史行为。后续版本已支持 JSON 设置和按角色选择默认时限。[当前验证](../native-postgres-statement-timeout/RESULT.md)
+
+从该修订的 Go 仓库根目录运行。将 `PONDER_TEST_POSTGRES` 指向全新、本机回环地址上的 PostgreSQL 数据库 `ponder_test`，保留 PostgreSQL 默认会话参数。上游命令使用已安装依赖的固定版相邻仓库。
 
 ```sh
 go run ./parity/runs/native-postgres-statement-timeout-audit/testdata

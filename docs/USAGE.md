@@ -48,18 +48,26 @@
 
 ### 限制 PostgreSQL 语句执行时间
 
-要给索引器新建的 PostgreSQL 会话设置 30 秒的默认语句执行上限，在 PostgreSQL 连接 URL 中加入 `statement_timeout=30000`。这个参数的整数单位是毫秒。已有查询参数时用 `&` 追加。在 Go 项目中可以这样配置。
+在项目的 `ponder.json` 中设置 `database.poolConfig.statement_timeout`，单位为毫秒。下面的配置让 PostgreSQL 在一条语句超过 15 秒时将其中止。相同设置适用于业务写入、同步库、独立 `serve` 和写入进程内的 HTTP 只读 SQL。
 
 ```json
 {
   "database": {
     "kind": "postgres",
-    "connectionString": "postgres://indexer@pg.example.com/index?sslmode=verify-full&statement_timeout=30000"
+    "connectionString": "postgres://indexer@pg.example.com/index?sslmode=verify-full",
+    "poolConfig": { "statement_timeout": 15000 }
   }
 }
 ```
 
-这个设置会传给使用该 URL 的新连接。服务端中止超时语句时返回 SQLSTATE `57014`。省略时，Go 连接沿用数据库或角色的设置。可在对应会话执行 `SHOW statement_timeout` 核对。项目 JSON 中的 `poolConfig.statement_timeout` 目前不会设置这个上限。`connectionTimeoutMillis` 控制建立或等待连接的时间，`idleTimeoutMillis` 控制已归还连接的保留时间。[写入和查询池实测](../parity/runs/native-postgres-statement-timeout-audit/RESULT.md)
+| 配置 | PostgreSQL 实际执行时限 |
+| --- | --- |
+| 省略该项 | 项目写入会话为 2 分钟。独立查询会话和写入进程内的 HTTP 只读 SQL 为 30 秒。 |
+| 正整数 | 按指定的毫秒数执行，最大为 `2147483647`。 |
+| JSON 值 `0` 或 `false` | 沿用数据库、角色或启动选项设定的时限。 |
+| 连接 URL 含 `statement_timeout` | URL 的值优先。已有查询参数时可追加 `&statement_timeout=30000`。URL 中的 `statement_timeout=0` 显式关闭服务器语句时限。 |
+
+重启进程后，新连接会使用更新后的配置。可在数据库会话执行 `SHOW statement_timeout` 查看当前时限。服务器中止语句会返回 SQLSTATE `57014`。调用方的 context 可以设置更短的时限。`connectionTimeoutMillis` 单独控制建立或等待连接的时间。[数据库会话与 HTTP 查询实测](../parity/runs/native-postgres-statement-timeout/RESULT.md)
 
 ### 配置 PostgreSQL 连接预算
 

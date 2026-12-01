@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,6 +93,24 @@ func (pool PostgresPoolConfig) ConnectionConfig(storageURL string) (*PostgresCon
 		}
 	}
 	settings := &PostgresConnectionSettings{ConnConfig: cfg}
+	if pool != nil {
+		value, present := pool["statement_timeout"]
+		settings.StatementTimeoutPolicy = pgpool.RoleStatementTimeout
+		if present {
+			settings.StatementTimeoutPolicy = pgpool.SessionStatementTimeout
+		}
+		// As in node-postgres, false, null and numeric zero leave the
+		// timeout to the server. An explicit connection-string value wins.
+		if value != nil && value != false {
+			timeout, err := poolMilliseconds("statement_timeout", value)
+			if err != nil || timeout.Milliseconds() > math.MaxInt32 {
+				return nil, fmt.Errorf("poolConfig.statement_timeout requires false or an integer from 0 to %d milliseconds", math.MaxInt32)
+			}
+			if _, set := cfg.RuntimeParams["statement_timeout"]; !set && timeout > 0 {
+				cfg.RuntimeParams["statement_timeout"] = strconv.FormatInt(timeout.Milliseconds(), 10)
+			}
+		}
+	}
 	if raw := pool["connectionTimeoutMillis"]; raw != nil {
 		settings.AcquireTimeout, err = poolMilliseconds("connectionTimeoutMillis", raw)
 		if err != nil {

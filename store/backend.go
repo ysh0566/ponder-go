@@ -44,16 +44,17 @@ type Backend interface {
 	Dialect() string
 }
 type pgBackend struct {
-	pool           string
-	db             *sql.DB
-	connection     *pgx.ConnConfig
-	acquireTimeout time.Duration
-	notifyMu       sync.Mutex
-	listeners      map[*pgNotifications]struct{}
-	closed         bool
-	pinConnection  *pgx.Conn
-	pinSession     *deploymentSession
-	pinned         map[string]bool
+	pool                       string
+	db                         *sql.DB
+	connection                 *pgx.ConnConfig
+	acquireTimeout             time.Duration
+	readOnlyTransactionTimeout time.Duration
+	notifyMu                   sync.Mutex
+	listeners                  map[*pgNotifications]struct{}
+	closed                     bool
+	pinConnection              *pgx.Conn
+	pinSession                 *deploymentSession
+	pinned                     map[string]bool
 }
 type pgTx struct {
 	tx      *sql.Tx
@@ -93,14 +94,32 @@ func OpenPostgresConfig(ctx context.Context, cfg *PostgresConnectionSettings, op
 	if err != nil {
 		return nil, err
 	}
-	return openPostgres(ctx, cfg, "default", limit)
+	return openPostgres(ctx, cfg, "default", limit, options.Serve)
 }
 
-func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int) (Backend, error) {
+func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int, serve bool) (Backend, error) {
 	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 || (settings.IdleTimeout != nil && *settings.IdleTimeout < 0) {
 		return nil, errors.New("invalid PostgreSQL connection settings")
 	}
 	cfg := settings.ConnConfig.Copy()
+	var readOnlyTimeout time.Duration
+	switch settings.StatementTimeoutPolicy {
+	case pgpool.DriverStatementTimeout:
+		readOnlyTimeout = directReadStatementTimeout
+	case pgpool.RoleStatementTimeout:
+		if _, explicit := cfg.RuntimeParams["statement_timeout"]; !explicit {
+			if cfg.RuntimeParams == nil {
+				cfg.RuntimeParams = make(map[string]string)
+			}
+			if serve {
+				cfg.RuntimeParams["statement_timeout"] = "30000"
+			} else {
+				cfg.RuntimeParams["statement_timeout"] = "120000"
+				// The HTTP reader borrows a writer connection in this process.
+				readOnlyTimeout = 30 * time.Second
+			}
+		}
+	}
 	db := stdlib.OpenDB(*cfg)
 	db.SetMaxOpenConns(limit)
 	if settings.IdleTimeout != nil {
@@ -111,7 +130,11 @@ func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, poo
 		db.Close()
 		return nil, e
 	}
-	return &pgBackend{db: db, pool: pool, connection: cfg, acquireTimeout: settings.AcquireTimeout, listeners: map[*pgNotifications]struct{}{}}, nil
+	return &pgBackend{
+		db: db, pool: pool, connection: cfg, acquireTimeout: settings.AcquireTimeout,
+		readOnlyTransactionTimeout: readOnlyTimeout,
+		listeners:                  map[*pgNotifications]struct{}{},
+	}, nil
 }
 func (p *pgBackend) Dialect() string { return "postgres" }
 func (p *pgBackend) Close() error {
