@@ -24,7 +24,7 @@ type SourceHistoricalSync struct {
 	estimatedRange uint64
 	confirmedRange *uint64
 	// Finalized SQL coverage and registrations, fixed for this acquisition epoch.
-	finalizedLogIntervals    map[string][]store.SourceInterval
+	finalizedEventIntervals  map[string][]store.SourceInterval
 	finalizedFactoryPrefixes map[string]store.SourceInterval
 	finalizedFactoryBirths   map[uint64][]managedFactoryBirth
 }

@@ -21,13 +21,17 @@ type PreparedManagedSourceBlock struct {
 	expected         filter.Object
 	data             sourceHistoricalAcquisition
 	factories        []store.SourceFactoryChildren
-	logIntervals     []store.SourceFilterInterval
+	eventIntervals   []store.SourceFilterInterval
 	factoryIntervals []store.SourceFactoryInterval
-	useStoredLogs    bool
+	useStoredEvents  bool
+}
+
+func managedEventInterval(f filter.Object) bool {
+	return filter.IsManagedTraceFilter(f) || (f["type"] == "log" && len(filter.GetFilterFactories(f)) == 0)
 }
 
 // NewManagedHistoricalBlockSync prepares the per-chain synchronizer used by the
-// managed block runner. Load confirmed SQL log and factory coverage once per
+// managed block runner. Load confirmed SQL event and factory coverage once per
 // epoch, before concurrent block acquisition.
 func NewManagedHistoricalBlockSync(ctx context.Context, chain uint64, requester rpc.Requester, children *SourceHistoricalChildren, options SourceHistoricalOptions, filters []filter.Object, reader SourceIntervalReader) (*SourceHistoricalSync, error) {
 	syncer, err := NewSourceHistoricalSync(chain, requester, nil, children, options)
@@ -40,7 +44,7 @@ func NewManagedHistoricalBlockSync(ctx context.Context, chain uint64, requester 
 	var sources []filter.Object
 	for _, f := range filters {
 		hasFactory := len(filter.GetFilterFactories(f)) != 0
-		if (!hasFactory && f["type"] == "log") || (hasFactory && canReadChildren) {
+		if (!hasFactory && (f["type"] == "log" || filter.IsManagedTraceFilter(f))) || (hasFactory && canReadChildren) {
 			sources = append(sources, f)
 		}
 	}
@@ -51,7 +55,7 @@ func NewManagedHistoricalBlockSync(ctx context.Context, chain uint64, requester 
 	if err != nil {
 		return nil, err
 	}
-	syncer.finalizedLogIntervals = make(map[string][]store.SourceInterval)
+	syncer.finalizedEventIntervals = make(map[string][]store.SourceInterval)
 	syncer.finalizedFactoryPrefixes = make(map[string]store.SourceInterval)
 	syncer.finalizedFactoryBirths = make(map[uint64][]managedFactoryBirth)
 	for _, entry := range coverage {
@@ -59,9 +63,9 @@ func NewManagedHistoricalBlockSync(ctx context.Context, chain uint64, requester 
 			if err := syncer.loadFinalizedFactory(ctx, entry, registrations); err != nil {
 				return nil, err
 			}
-		} else if entry.Key["type"] == "log" && len(filter.GetFilterFactories(entry.Key)) == 0 {
+		} else if managedEventInterval(entry.Key) {
 			for _, part := range entry.Values {
-				syncer.finalizedLogIntervals[filter.EncodeFragment(part.Fragment)] = part.Intervals
+				syncer.finalizedEventIntervals[filter.EncodeFragment(part.Fragment)] = part.Intervals
 			}
 		}
 	}
@@ -119,7 +123,7 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	if err != nil {
 		return nil, err
 	}
-	if syncer.finalizedLogIntervals != nil {
+	if syncer.finalizedEventIntervals != nil {
 		for _, entry := range cached {
 			if _, factory := entry.Key["childAddressLocation"]; factory {
 				id, _ := entry.Key["id"].(string)
@@ -130,11 +134,11 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 				}
 				continue
 			}
-			if entry.Key["type"] != "log" || len(filter.GetFilterFactories(entry.Key)) != 0 {
+			if !managedEventInterval(entry.Key) {
 				continue
 			}
 			for i, part := range entry.Values {
-				entry.Values[i].Intervals = syncer.finalizedLogIntervals[filter.EncodeFragment(part.Fragment)]
+				entry.Values[i].Intervals = syncer.finalizedEventIntervals[filter.EncodeFragment(part.Fragment)]
 			}
 		}
 	}
@@ -151,7 +155,23 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	if err != nil {
 		return nil, err
 	}
-	data, err := fetchSourceHistoricalAcquisition(ctx, syncer.base.requester, syncer.base.actions, children, filters, number, prepared.logs, &rpc.ActionOptions{EthGetLogsBlockRange: syncer.base.options.EthGetLogsBlockRange, Logger: syncer.base.options.Logger}, true)
+	// SQL supplies rows for covered trace filters. Only the missing trace
+	// fragments need a callTracer request. Decode still uses all callbacks.
+	acquire := filters
+	if syncer.finalizedEventIntervals != nil {
+		acquire = make([]filter.Object, 0, len(filters))
+		for _, f := range filters {
+			if !filter.IsManagedTraceFilter(f) {
+				acquire = append(acquire, f)
+			}
+		}
+		for _, item := range required {
+			if filter.IsManagedTraceFilter(item.Filter) {
+				acquire = append(acquire, item.Filter)
+			}
+		}
+	}
+	data, err := fetchSourceHistoricalAcquisition(ctx, syncer.base.requester, syncer.base.actions, children, acquire, number, prepared.logs, &rpc.ActionOptions{EthGetLogsBlockRange: syncer.base.options.EthGetLogsBlockRange, Logger: syncer.base.options.Logger}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -161,12 +181,12 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	if err = managedSourceHeaderEqual(data.RawBlock, expected); err != nil {
 		return nil, err
 	}
-	p := &PreparedManagedSourceBlock{chain: chain, callbacks: callbacks, session: session, children: children, id: id, number: number, expected: expected, data: data, factories: prepared.children, useStoredLogs: len(syncer.finalizedLogIntervals) != 0}
-	if syncer.finalizedLogIntervals != nil {
+	p := &PreparedManagedSourceBlock{chain: chain, callbacks: callbacks, session: session, children: children, id: id, number: number, expected: expected, data: data, factories: prepared.children, useStoredEvents: len(syncer.finalizedEventIntervals) != 0}
+	if syncer.finalizedEventIntervals != nil {
 		p.factoryIntervals = factories
 		for _, item := range required {
-			if item.Filter["type"] == "log" && len(filter.GetFilterFactories(item.Filter)) == 0 {
-				p.logIntervals = append(p.logIntervals, item)
+			if managedEventInterval(item.Filter) {
+				p.eventIntervals = append(p.eventIntervals, item)
 			}
 		}
 	}
@@ -235,8 +255,8 @@ func (p *PreparedManagedSourceBlock) PersistAndDecodeWithLimit(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
-	if len(p.logIntervals) != 0 || len(p.factoryIntervals) != 0 {
-		if err := s.InsertIntervals(ctx, p.id, p.logIntervals, p.factoryIntervals); err != nil {
+	if len(p.eventIntervals) != 0 || len(p.factoryIntervals) != 0 {
+		if err := s.InsertIntervals(ctx, p.id, p.eventIntervals, p.factoryIntervals); err != nil {
 			return nil, err
 		}
 	}
@@ -257,8 +277,8 @@ func (p *PreparedManagedSourceBlock) DecodeInMemory() ([]protocol.Object, error)
 
 // DecodeInMemoryContext attributes event building and decoding to a historical run.
 func (p *PreparedManagedSourceBlock) DecodeInMemoryContext(ctx context.Context) ([]protocol.Object, error) {
-	if p.useStoredLogs {
-		return nil, fmt.Errorf("finalized log cache requires SQL event extraction")
+	if p.useStoredEvents {
+		return nil, fmt.Errorf("finalized event cache requires SQL event extraction")
 	}
 	return p.decode(metrics.Historical(ctx), p.data.SourceEventData)
 }

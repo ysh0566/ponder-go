@@ -30,12 +30,11 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 本清单覆盖用 Go 编写、运行和查询新索引器的功能，数据库按当前格式验收。用 Go 新写索引器，普通入口 `runtime.NewIndexer` 已支持默认多链、Isolated 和 Omnichain 的历史回填、持续追块和重组恢复。使用编译后的 Go 来源配置时可选 `runtime.NewIndexerFromSource`。两个入口都使用 `runtime.Handler`。[运行模式矩阵](docs/RUNTIME_SUPPORT.md) · [选择运行入口](docs/USAGE.md#选择-go-索引器的运行入口)
 
-合约 CALL 和原生转账已经可以索引。新部署回填这些事件时仍需向节点重读调用轨迹（trace），已确认轨迹的跨部署缓存复用尚待实现。另有一项 PGlite 引擎限制。在 Go 和 Ponder 0.18.2 上，相同的 CPU 密集写入都超过了已设置的 SQL 时限并执行完毕。下表也列出了恢复、参考应用、性能、服务商和全量回归的验收进度。
+双库 Go 索引器已支持在新部署的历史回填中复用已确认的合约 CALL 和原生转账。当前有一项已复现的 PGlite 引擎限制。其余待办是故障恢复、参考应用、性能、服务商行为和发布验收。[调用轨迹预热示例](docs/USAGE.md#为新部署复用已确认的调用轨迹)
 
 | 类别 | 项目 | 已验证到哪里，还差什么 |
 | --- | --- | --- |
 | 引擎限制 | PGlite 长查询 | 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。在相同的 25 毫秒时限下，原生 PostgreSQL 中止了测试写入，Go 和上游的 PGlite 0.2.13 都执行完毕。[同一条 SQL 的对照结果](parity/runs/native-engine-timeout/RESULT.md) · [PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md) |
-| 缓存复用 | 新部署从旧部署预热 | 默认多链、Isolated 和 Omnichain 的双库索引器均可在历史回填时复用已确认的静态合约日志，之后可持续追块。新部署也可独立复用回调按区块号读取的已确认 RPC 结果，例如余额和合约调用。双库的三种排序还可在已确认的历史回填中复用工厂子地址注册记录。默认多链和 Isolated 从工厂起始高度复用所有父地址都已扫过的连续区间。从历史游标恢复或重建实时分支时，可复用旧部署先前按相同区块哈希和过滤条件查询过的工厂日志，空结果也能复用。运行器仍向节点核对区块及父链，新分支的日志和事件源的调用轨迹仍会查询节点。[恢复时复用工厂日志](docs/USAGE.md#恢复时复用按区块哈希查询的工厂日志) · [复用工厂注册记录](docs/USAGE.md#为已确认的历史回填复用工厂子地址) · [复用回调查链结果](docs/USAGE.md#为新部署复用已确认的回调-rpc-结果) · [复用范围与示例](docs/USAGE.md#为新部署复用已确认的静态日志缓存) |
 | 恢复验收 | 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
 | 应用验收 | 参考应用 | 8 个应用均已在 PostgreSQL 和 PGlite 上完成固定历史区间的逐表对账。8 个应用现均已在两种数据库上验证过至少一种实时分叉与重启场景。`super-assessment` 的三链用例在撤销 Base 铸造时保留 Ethereum 的 3 条调用轨迹，重启恢复原链后逐行核对六张表。更多随机种子和故障组合仍待验证。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification) · [三链分叉复现](docs/USAGE.md#复现-super-assessment-的三链分叉与重启) · [BasePaint 分叉复现](docs/USAGE.md#复现-basepaint-首支画笔的分叉与重启) |
 | 性能测量 | 性能 | rETH 基准覆盖 Ethereum 的 4,600,001 个区块，Uniswap V4 基准覆盖四条链的 24,300,004 个区块。两者都只订阅静态合约日志。rETH 已归档全区间 590,113 条匹配日志，Uniswap V4 已抽查四条链共 3,072 个区块。Go 和上游处理函数已在这两个基准的各链终点核对过业务表。仍需补齐 Uniswap 全区间输入，并让两个实现各自预热同步缓存，用相同 PostgreSQL 配置和空业务表实测完整区间从启动到 `/ready` 首次返回 HTTP 200 的耗时。[输入与终点对账](parity/runs/native-benchmark-input-coverage/RESULT.md) · [各链区块范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |
@@ -43,6 +42,8 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 | 发布验收 | 当前版本全量回归 | 新功能有各自的定向验证。当前主线仍需一份覆盖全模块的普通测试和竞态测试结果。[已归档的全量基线](parity/runs/complete-module-regression/RESULT.md) |
 
 ### 已验证的 Go 用法
+
+改写回调并从空业务表重新索引时，默认多链、Isolated 和 Omnichain 都能从旧部署复用已确认的静态日志、合约 CALL、原生转账及工厂注册记录。可按链选择预热。回调中的余额和合约读取也可单独预热。从历史游标或实时分支恢复时，已查询过的工厂日志还可以按相同的区块哈希和过滤条件复用。[调用轨迹](docs/USAGE.md#为新部署复用已确认的调用轨迹) · [静态日志](docs/USAGE.md#为新部署复用已确认的静态日志缓存) · [工厂注册记录](docs/USAGE.md#为已确认的历史回填复用工厂子地址) · [回调 RPC](docs/USAGE.md#为新部署复用已确认的回调-rpc-结果) · [恢复时的工厂日志](docs/USAGE.md#恢复时复用按区块哈希查询的工厂日志)
 
 项目按部署 schema 和用途标记业务、只读和内部连接，同步池使用 `ponder_sync`。可在 `pg_stat_activity` 查看，或通过 URL 指定名称。写连接的空闲事务时限为 1 小时，只读查询默认最多等锁 500 毫秒，`work_mem` 为 512 MB。Go 默认继承 PostgreSQL 的提交策略。要对齐上游写连接的默认值，可在 Go 项目的连接 URL 中指定 `synchronous_commit=off`。[设置写入提交策略](docs/USAGE.md#设置-postgresql-写入提交策略) · [查看连接用途](docs/USAGE.md#在-postgresql-中查看索引器连接) · [会话时限](docs/USAGE.md#设置-postgresql-锁等待和事务空闲时限)
 

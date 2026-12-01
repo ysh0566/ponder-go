@@ -28,27 +28,34 @@ func (d *ManagedLiveDomains) SeedFinalizedFactoryDiscovery(ctx context.Context, 
 			return err
 		}
 		defer target.Rollback(context.Background())
-		seen := map[string]bool{}
-		for _, factory := range factories {
-			if id, ok := logOnlyQuantity(factory["chainId"]); !ok || id != chain {
-				return fmt.Errorf("factory chain differs from requested chain %d", chain)
-			}
-			start, end, err := logSourceBounds(factory)
-			if err != nil {
-				return err
-			}
-			for _, fragment := range filter.FactoryFragmentIDs(factory) {
-				if !seen[fragment] && start <= min(end, finalized) {
-					err := copyFactoryPrefix(ctx, source, target, donor.storage.syncCache, d.storage.syncCache, fragment, chain, start, min(end, finalized))
-					if err != nil {
-						return err
-					}
-					seen[fragment] = true
-				}
-			}
+		if err := copyFinalizedFactoryPrefixes(ctx, source, target, donor.storage.syncCache, d.storage.syncCache, factories, chain, finalized); err != nil {
+			return err
 		}
 		return target.Commit(ctx)
 	})
+}
+
+func copyFinalizedFactoryPrefixes(ctx context.Context, source, target Transaction, src, dst *ProtocolCache, factories []filter.Object, chain, finalized uint64) error {
+	seen := map[string]bool{}
+	for _, factory := range factories {
+		if id, ok := logOnlyQuantity(factory["chainId"]); !ok || id != chain {
+			return fmt.Errorf("factory chain differs from requested chain %d", chain)
+		}
+		start, end, err := logSourceBounds(factory)
+		if err != nil {
+			return err
+		}
+		for _, fragment := range filter.FactoryFragmentIDs(factory) {
+			if !seen[fragment] && start <= min(end, finalized) {
+				err := copyFactoryPrefix(ctx, source, target, src, dst, fragment, chain, start, min(end, finalized))
+				if err != nil {
+					return err
+				}
+				seen[fragment] = true
+			}
+		}
+	}
+	return nil
 }
 
 func copyFactoryPrefix(ctx context.Context, source, target Transaction, src, dst *ProtocolCache, fragment string, chain, start, limit uint64) error {

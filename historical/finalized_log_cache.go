@@ -17,6 +17,7 @@ type finalizedCacheKind uint8
 
 const (
 	finalizedLogs finalizedCacheKind = iota
+	finalizedTraces
 	finalizedRPCResults
 	finalizedFactoryDiscovery
 )
@@ -26,6 +27,12 @@ const (
 // retain their own business tables, checkpoints and recovery ledgers.
 func (r *RuntimeRunner) SeedFinalizedLogs(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
 	return r.seedFinalizedCache(ctx, donor, chainID, finalizedLogs)
+}
+
+// SeedFinalizedTraces warms contract CALL and native transfer sources, including
+// factory children, before a new managed deployment begins its historical run.
+func (r *RuntimeRunner) SeedFinalizedTraces(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
+	return r.seedFinalizedCache(ctx, donor, chainID, finalizedTraces)
 }
 
 // SeedFinalizedRPCResults imports block-numbered RPC responses from an idle
@@ -94,9 +101,15 @@ func (r *RuntimeRunner) seedFinalizedCache(ctx context.Context, donor *RuntimeRu
 		var filters []filter.Object
 		for _, cb := range r.build.EventCallbacks[i] {
 			f := cb["filter"].(filter.Object)
-			if f["type"] == "log" && len(filter.GetFilterFactories(f)) == 0 {
+			if (kind == finalizedTraces && filter.IsManagedTraceFilter(f)) || (kind == finalizedLogs && f["type"] == "log" && len(filter.GetFilterFactories(f)) == 0) {
 				filters = append(filters, f)
 			}
+		}
+		if kind == finalizedTraces {
+			if len(filters) == 0 {
+				return fmt.Errorf("chain %d has no contract CALL or native transfer sources", chainID)
+			}
+			return r.domains.SeedFinalizedTraces(ctx, donor.domains, chainID, filters, verify)
 		}
 		if len(filters) == 0 {
 			return fmt.Errorf("chain %d has no static log sources", chainID)

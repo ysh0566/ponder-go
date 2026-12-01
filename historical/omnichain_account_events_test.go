@@ -125,7 +125,7 @@ func TestOmnichainStaticAccountEvents(t *testing.T) {
 					return nil
 				}
 			}
-			build := omniAccountBuild(t, chains, h)
+			build := omniAccountBuild(t, chains, schema.Omnichain, h)
 			fixture := newManagedFiniteFixture(t, backend, build)
 			omnichainGoldenStorage(&fixture)
 			opts := RuntimeOptions{Historical: runtimeFixtureInput(fixture), BuildID: "static-accounts", Requesters: func(context.Context, uint64) ([]rpc.Requester, error) {
@@ -203,9 +203,9 @@ func TestOmnichainStaticAccountEvents(t *testing.T) {
 	}
 }
 
-func omniAccountBuild(t *testing.T, chains map[uint64]omniAccountChain, h func(string) indexing.Handler) *config.SourceIndexingBuild {
+func omniAccountBuild(t *testing.T, chains map[uint64]omniAccountChain, ordering schema.Ordering, h func(string) indexing.Handler) *config.SourceIndexingBuild {
 	t.Helper()
-	raw := fmt.Sprintf(`{"ordering":"omnichain","chains":{"one":{"id":101,"rpc":%q,"reorgWindow":0},"two":{"id":202,"rpc":%q,"reorgWindow":0}},"blocks":{"Head":{"chain":{"one":{},"two":{}},"startBlock":1,"endBlock":2,"interval":1}},"accounts":{"Wallet":{"chain":{"one":{},"two":{}},"address":%q,"startBlock":1,"endBlock":2,"includeTransactionReceipts":true}},"contracts":{"Worker":{"chain":{"one":{},"two":{}},"address":%q,"abi":[{"type":"function","name":"record","inputs":[{"name":"amount","type":"uint256"}],"outputs":[{"type":"uint256","name":"value"}],"stateMutability":"payable"}],"startBlock":1,"endBlock":2,"includeTransactionReceipts":true,"includeCallTraces":true}}}`, chains[101].url, chains[202].url, chains[101].wallet, chains[101].worker)
+	raw := fmt.Sprintf(`{"ordering":%q,"chains":{"one":{"id":101,"rpc":%q,"reorgWindow":0},"two":{"id":202,"rpc":%q,"reorgWindow":0}},"blocks":{"Head":{"chain":{"one":{},"two":{}},"startBlock":1,"endBlock":2,"interval":1}},"accounts":{"Wallet":{"chain":{"one":{},"two":{}},"address":%q,"startBlock":1,"endBlock":2,"includeTransactionReceipts":true}},"contracts":{"Worker":{"chain":{"one":{},"two":{}},"address":%q,"abi":[{"type":"function","name":"record","inputs":[{"name":"amount","type":"uint256"}],"outputs":[{"type":"uint256","name":"value"}],"stateMutability":"payable"}],"startBlock":1,"endBlock":2,"includeTransactionReceipts":true,"includeCallTraces":true}}}`, ordering, chains[101].url, chains[202].url, chains[101].wallet, chains[101].worker)
 	cfg, err := config.ParseSourceConfiguration([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
