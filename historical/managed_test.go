@@ -60,7 +60,8 @@ func newRuntimeExitDirectory(t *testing.T, pattern string) string {
 
 func managedHistoricalDirectory(t *testing.T, root string) string {
 	t.Helper()
-	if strings.HasPrefix(t.Name(), "TestSeedFinalizedRPCResults/") ||
+	if strings.HasPrefix(t.Name(), "TestSeedFinalizedFactoryDiscovery/") ||
+		strings.HasPrefix(t.Name(), "TestSeedFinalizedRPCResults/") ||
 		strings.HasPrefix(t.Name(), "TestSeedFinalizedLogs/") ||
 		strings.HasPrefix(t.Name(), "TestBoundedFinalizedLogCache/") ||
 		strings.HasPrefix(t.Name(), "TestLiveFinalizedLogCache/") ||
