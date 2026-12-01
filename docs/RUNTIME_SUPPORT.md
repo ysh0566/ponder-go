@@ -82,11 +82,25 @@ The ERC-20 mint and factory swap end-to-end cases exercise native handlers on An
 
 The WETH live-fork test replaces a Base block with a seeded empty sibling while Ethereum and Optimism stay on their original branches. It checks both peers’ callbacks in global order, all 86 balances on the empty branch after a cold reopen, and the restored 332 final balances. [Three-chain WETH fork](../parity/runs/native-weth-live-fork/RESULT.md)
 
-The Go mixed-source replay for `super-assessment` matches all 32,536 rows across six tables for one published seed. Its seven active callbacks cover 1,104 distinct chain/block pairs. The Optimism account filter yields no callbacks. Its branch contributes no checkpoint row. A full replay from raw RPC responses through the Go writer to those six tables remains open. [Super-assessment results](../parity/runs/native-super-assessment-history/RESULT.md)
+The Go mixed-source replay for `super-assessment` matches all 32,536 rows across six tables for one published seed. Its seven active callbacks cover 1,104 distinct chain/block pairs. The Optimism account filter yields no callbacks. Its branch contributes no checkpoint row. The managed finalized Go writer also reproduced the six tables from recorded full blocks, 66,489 transaction traces and the required logs and receipts. Both engines preserved the exact durable end checkpoint for every chain. Other seeds, live forks and application restart schedules remain open. [Full RPC replay](../parity/runs/native-super-assessment-rpc/RESULT.md) [Super-assessment results](../parity/runs/native-super-assessment-history/RESULT.md)
 
 The Compact's Go handlers matched 951 ordered callbacks across Ethereum, Optimism, Unichain and Base. All 1,215 rows in twelve business tables matched the original handler on PostgreSQL and PGlite, including historical token metadata read at first use. The comparison begins with canonical historical logs. [The Compact results](../parity/runs/native-the-compact-history/RESULT.md)
 
 All eight reference applications now have fixed-history comparisons on PostgreSQL and PGlite. BasePaint's native handlers reproduced the original app's setup, 96,641 ordered log callbacks, 2,789 distinct historical contract reads and 74,704 rows in eight tables. Additional randomized failures and live forks remain open. [BasePaint results](../parity/runs/native-basepaint-history/RESULT.md)
+
+### Pending application benchmarks
+
+The upstream runner warms the sync cache, starts a fresh business schema and measures startup through the first HTTP 200 response from `/ready`. Comparable Go and upstream measurements on these inclusive source ranges remain pending. [Cache preparation](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/src/create-app.ts) · [Timing](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/src/index.ts)
+
+| Application | Chain | First block | Last block |
+| --- | --- | ---: | ---: |
+| rETH | Ethereum | 18,600,000 | 23,200,000 |
+| Uniswap V4 | Ethereum | 21,700,000 | 22,500,000 |
+| Uniswap V4 | Unichain | 0 | 15,500,000 |
+| Uniswap V4 | Optimism | 131,000,000 | 136,000,000 |
+| Uniswap V4 | Base | 25,500,000 | 28,500,000 |
+
+The Uniswap workload uses Isolated ordering. [Uniswap V4 configuration](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/apps/uniswap/ponder.config.ts) · [rETH configuration](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/apps/reth/ponder.config.ts)
 
 ## Callback RPC methods
 

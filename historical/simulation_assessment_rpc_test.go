@@ -110,8 +110,9 @@ func TestSimulationAssessmentRPC(t *testing.T) {
 }
 
 type assessmentHead struct {
-	Number uint64
-	Hash   string
+	Number    uint64
+	Hash      string
+	Timestamp *uint64
 }
 
 type assessmentRun func(*testing.T, string, *config.SourceConfiguration, *assessment.Application, map[uint64]assessmentHead) finiteFixture
