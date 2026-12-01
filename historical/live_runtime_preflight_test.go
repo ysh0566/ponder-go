@@ -2,11 +2,40 @@ package historical
 
 import (
 	"context"
-	"github.com/ysh0566/ponder-go/indexing"
-	"github.com/ysh0566/ponder-go/store"
+	"net"
 	"strings"
 	"testing"
+
+	"github.com/ysh0566/ponder-go/indexing"
+	"github.com/ysh0566/ponder-go/store"
 )
+
+// The connection string must parse so a rejected plan reaches its own
+// validation. Any attempt to open storage fails the test.
+func unopenedPostgresURL(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			t.Error("invalid runtime plan opened a PostgreSQL connection")
+			conn.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		listener.Close()
+		<-done
+	})
+	return "postgres://test@" + listener.Addr().String() + "/test?sslmode=disable"
+}
 
 func TestRuntimePreflightRejectsUnsupported(t *testing.T) {
 	for _, kind := range []string{"experimental_isolated", "omnichain", "setup", "start_zero", "invalid_cache_policy", "future_end", "uncached_future_end", "source_future_end"} {
@@ -39,7 +68,7 @@ func TestRuntimePreflightRejectsUnsupported(t *testing.T) {
 				reason = "exceeds acquired latest"
 			}
 			epochs := []uint64{}
-			_, err := OpenRuntimePostgres(context.Background(), RuntimeOptions{SourceCheckpoints: kind == "source_future_end", Historical: Options{Build: b, Owned: indexing.OwnedOptions{Storage: store.IndependentStorageOptions{PostgresURL: "this must never reach the database", BusinessNamespace: "invalid_before_ddl", SyncNamespace: "invalid_before_ddl_sync"}}}, BuildID: "preflight-v1", OpenID: "preflight", Requesters: runtimeFactory(p, &epochs)})
+			_, err := OpenRuntimePostgres(context.Background(), RuntimeOptions{SourceCheckpoints: kind == "source_future_end", Historical: Options{Build: b, Owned: indexing.OwnedOptions{Storage: store.IndependentStorageOptions{PostgresURL: unopenedPostgresURL(t), BusinessNamespace: "invalid_before_ddl", SyncNamespace: "invalid_before_ddl_sync"}}}, BuildID: "preflight-v1", OpenID: "preflight", Requesters: runtimeFactory(p, &epochs)})
 			if err == nil || !strings.Contains(err.Error(), reason) {
 				t.Fatalf("unsupported %s reached storage or silently defaulted: %v", kind, err)
 			}

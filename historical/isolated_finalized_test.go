@@ -257,7 +257,7 @@ func TestRuntimeIsolatedPreflight(t *testing.T) {
 			var epochs []uint64
 			o := RuntimeOptions{BuildID: "preflight", OpenID: "admission", Requesters: runtimeFactory(p, &epochs),
 				Historical: Options{Build: b, Owned: indexing.OwnedOptions{Storage: store.IndependentStorageOptions{
-					PostgresURL: "invalid-before-connection", BusinessNamespace: "isolated_business", SyncNamespace: "isolated_sync",
+					PostgresURL: unopenedPostgresURL(t), BusinessNamespace: "isolated_business", SyncNamespace: "isolated_sync",
 				}}}}
 			var reason string
 			switch mode {
