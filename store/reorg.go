@@ -8,7 +8,6 @@ import (
 	"github.com/ysh0566/ponder-go/schema"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Revert uses the first affected operation ID to undo the complete global suffix
@@ -432,7 +431,7 @@ func (s *Store) QueryReadOnlyInNamespace(ctx context.Context, namespace, sql str
 	return queryReadOnlyInNamespace(ctx, s.Backend, namespace, sql, args...)
 }
 
-const directReadStatementTimeout = 5 * time.Second
+const directReadSettingsSQL = "SET LOCAL statement_timeout = 5000"
 
 func queryReadOnlyInNamespace(ctx context.Context, backend Backend, namespace, sql string, args ...any) (Result, error) {
 	if !schema.Identifier(namespace) || len(namespace) > 63 {
@@ -456,12 +455,12 @@ func queryReadOnlyInNamespace(ctx context.Context, backend Backend, namespace, s
 	if e = tx.Exec(ctx, "SET LOCAL search_path TO "+schema.Quote(namespace)+",pg_catalog"); e != nil {
 		return Result{}, e
 	}
-	timeout := directReadStatementTimeout
+	settings := directReadSettingsSQL
 	if pg, ok := readBackend(backend).(*pgBackend); ok {
-		timeout = pg.readOnlyTransactionTimeout
+		settings = pg.readOnlySettingsSQL
 	}
-	if timeout > 0 {
-		if e = tx.Exec(ctx, fmt.Sprintf("SET LOCAL statement_timeout=%d", timeout.Milliseconds())); e != nil {
+	if settings != "" {
+		if e = tx.Exec(ctx, settings); e != nil {
 			return Result{}, e
 		}
 	}
