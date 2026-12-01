@@ -173,6 +173,11 @@ func IsBlockFilterMatched(filter, block Object) bool {
 	n := num(get(block, "number"))
 	return IsBlockInFilter(filter, n) && math.Mod(n-num(get(filter, "offset")), num(get(filter, "interval"))) == 0
 }
+
+// IsManagedTraceFilter identifies the trace-backed event sources supported by a managed writer.
+func IsManagedTraceFilter(f Object) bool {
+	return f["type"] == "transfer" || (f["type"] == "trace" && f["callType"] == "CALL")
+}
 func GetFilterFactories(filter Object) []Object {
 	out := []Object{}
 	keys := []string{"fromAddress", "toAddress"}

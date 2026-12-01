@@ -14,10 +14,29 @@ import (
 // new managed deployment. Both owners must be idle. Verify must check the
 // donor's original finalized header against the recipient's canonical chain.
 func (d *ManagedLiveDomains) SeedFinalizedLogs(ctx context.Context, donor *ManagedLiveDomains, chain uint64, filters []filter.Object, verify func(context.Context, ManagedLiveHead) error) error {
+	return d.seedFinalizedEvents(ctx, donor, chain, filters, verify, false)
+}
+
+// SeedFinalizedTraces imports finalized CALL and native transfer coverage with its
+// trace rows, blocks, transactions, receipts and factory discovery prefixes.
+func (d *ManagedLiveDomains) SeedFinalizedTraces(ctx context.Context, donor *ManagedLiveDomains, chain uint64, filters []filter.Object, verify func(context.Context, ManagedLiveHead) error) error {
+	return d.seedFinalizedEvents(ctx, donor, chain, filters, verify, true)
+}
+
+func (d *ManagedLiveDomains) seedFinalizedEvents(ctx context.Context, donor *ManagedLiveDomains, chain uint64, filters []filter.Object, verify func(context.Context, ManagedLiveHead) error, traces bool) error {
 	return d.withFinalizedCache(ctx, donor, chain, verify, func(finalized uint64) error {
 		ids := map[string]bool{}
+		var factories []filter.Object
 		for _, f := range filters {
-			if f["type"] != "log" || len(filter.GetFilterFactories(f)) != 0 {
+			if id, ok := logOnlyQuantity(f["chainId"]); !ok || id != chain {
+				return fmt.Errorf("event filter chain differs from requested chain %d", chain)
+			}
+			if traces {
+				if !filter.IsManagedTraceFilter(f) {
+					return fmt.Errorf("only managed CALL and transfer filters can be seeded")
+				}
+				factories = append(factories, filter.GetFilterFactories(f)...)
+			} else if f["type"] != "log" || len(filter.GetFilterFactories(f)) != 0 {
 				return fmt.Errorf("only static log filters can be seeded")
 			}
 			fragments, err := filter.GetFragments(f)
@@ -35,7 +54,7 @@ func (d *ManagedLiveDomains) SeedFinalizedLogs(ctx context.Context, donor *Manag
 		if len(ids) == 0 || from > to {
 			return nil
 		}
-		return d.copyFinalizedLogs(ctx, donor, chain, from, to, ids)
+		return d.copyFinalizedEvents(ctx, donor, chain, from, to, ids, factories, traces)
 	})
 }
 
@@ -109,7 +128,7 @@ func (d *ManagedLiveDomains) withFinalizedCache(ctx context.Context, donor *Mana
 	return copyThrough(fromHead.BlockNumber)
 }
 
-func (d *ManagedLiveDomains) copyFinalizedLogs(ctx context.Context, donor *ManagedLiveDomains, chain, from, to uint64, ids map[string]bool) error {
+func (d *ManagedLiveDomains) copyFinalizedEvents(ctx context.Context, donor *ManagedLiveDomains, chain, from, to uint64, ids map[string]bool, factories []filter.Object, traces bool) error {
 	source, err := donor.storage.syncBackend.Begin(ctx)
 	if err != nil {
 		return err
@@ -149,13 +168,19 @@ func (d *ManagedLiveDomains) copyFinalizedLogs(ctx context.Context, donor *Manag
 		return err
 	}
 	defer target.Rollback(context.Background())
-	// Each covered log may refer to its block, transaction and receipt. Keep the
-	// original SQL values, including exact numeric and nested receipt fields.
-	for _, table := range []struct{ name, height, keys string }{
+	if err := copyFinalizedFactoryPrefixes(ctx, source, target, src, dst, factories, chain, to); err != nil {
+		return err
+	}
+	type protocolTable struct{ name, height, keys string }
+	event := protocolTable{"logs", "block_number", "chain_id,block_number,log_index"}
+	if traces {
+		event = protocolTable{"traces", "block_number", "chain_id,block_number,transaction_index,trace_address"}
+	}
+	for _, table := range []protocolTable{
 		{"blocks", "number", "chain_id,number"},
 		{"transactions", "block_number", "chain_id,block_number,transaction_index"},
 		{"transaction_receipts", "block_number", "chain_id,block_number,transaction_index"},
-		{"logs", "block_number", "chain_id,block_number,log_index"},
+		event,
 	} {
 		query := "DECLARE seed_rows NO SCROLL CURSOR FOR SELECT row_to_json(t)::text AS raw FROM " + src.table(table.name) + " AS t WHERE chain_id=$1 AND " + table.height + " BETWEEN $2 AND $3 AND " + table.height + "::numeric <@ $4::nummultirange"
 		if err = source.Exec(ctx, query, chain, from, to, spans["heights"]); err != nil {

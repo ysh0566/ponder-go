@@ -1506,6 +1506,26 @@ func rebuild(ctx context.Context, previous, next *historical.RuntimeRunner, chai
 
 要预热多条链，在第一次调用 `Run` 前对每个链 ID 调用一次 `SeedFinalizedLogs`。复制时两个运行器都应空闲。请选择由自己管理、链数据来源可信的旧部署。新部署通过自己的 RPC 核对旧部署首次打开时记录的最终确认区块，只复用该高度以内、两套区间重叠且匹配过滤条件的缓存。例如，旧部署在链 A 同步了高度 1 至 3，在链 B 只同步了高度 1。新部署在两条链上都回填 1 至 3 时，链 A 的静态日志直接从库中读取，链 B 还会通过 RPC 获取高度 2 和 3 的日志。运行器仍会核验规范链的区块头，区块回调也会照常执行。若旧库只保留了日志行，缺少可证明查询完整的覆盖区间，目标会向 RPC 重新获取该段日志。工厂地址发现与事件源的调用轨迹沿用各自的获取流程。回调查链结果可以单独预热。旧部署的业务行、进度和恢复记录均保存在原库。日志数据与覆盖区间在目标同步库的同一事务中提交，重复预热同一区间是安全的。[默认多链和 Isolated 实测](../parity/runs/native-bounded-log-cache/RESULT.md) · [Omnichain 双库测试](../historical/finalized_log_cache_test.go)
 
+#### 为新部署复用已确认的调用轨迹
+
+改写合约函数或账户转账的 Go 回调后，可以让新部署用旧部署已经取得的调用轨迹重建业务表。双库运行器的默认多链、Isolated 和 Omnichain 都支持这个入口，适用于静态地址和工厂发现的子地址。
+
+```go
+func rebuildWithTraces(ctx context.Context, previous, next *historical.RuntimeRunner, chainIDs []uint64) error {
+    for _, id := range chainIDs {
+        if err := next.SeedFinalizedTraces(ctx, previous, id); err != nil {
+            return err
+        }
+    }
+    _, err := next.Run(ctx)
+    return err
+}
+```
+
+按上一节的方式打开两个空闲的运行器，为要复用的链启用缓存，并在新部署第一次调用 `Run` 前按链导入。新部署用自己的节点核对旧部署首次打开时的最终确认区块。只有两个部署的高度范围重叠、且缓存能够满足过滤条件和交易回执要求时，回填才会跳过该区块的 `debug_traceBlockByNumber`。已确认的空结果同样有效。缺失的区间、需要更完整回执的来源及实时新区块仍向节点取数。区块头仍由新部署核验。
+
+导入的轨迹、关联交易和回执、覆盖区间以及适用的工厂注册记录在同一事务中提交。重复导入相同数据是安全的，发现同一主键的数据冲突时会回滚本次导入。新部署执行自己的 Go 回调，重新生成业务表。回调自身发出的 RPC 请求可使用下一节的入口单独预热。[双链与冲突回滚测试](../historical/finalized_trace_cache_test.go)
+
 #### 为新部署复用已确认的回调 RPC 结果
 
 双库 Go 索引器的处理函数通过 `args.Context.Client.GetBalance` 或 `ReadContract` 读取事件所在区块时，新部署可以从旧部署复制已缓存的响应，然后用自己的处理函数重建业务表。只有区块回调的项目也可以使用这个入口。
