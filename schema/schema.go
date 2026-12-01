@@ -29,6 +29,10 @@ type Column struct {
 	Property            string                 `json:"property,omitempty"`
 	Type                string                 `json:"type"`
 	Mode                string                 `json:"mode,omitempty"`
+	Length              *int                   `json:"length,omitempty"`
+	Precision           *int                   `json:"precision,omitempty"`
+	Scale               *int                   `json:"scale,omitempty"`
+	WithTimezone        bool                   `json:"withTimezone,omitempty"`
 	GoCodec             *GoColumnCodec         `json:"goCodec,omitempty"`
 	Primary             bool                   `json:"primary,omitempty"`
 	NotNull             bool                   `json:"notNull,omitempty"`
@@ -245,7 +249,7 @@ func (s Schema) Validate(order Ordering) error {
 					}
 				}
 			}
-			if _, e := s.SQLType(c.Type, ""); e != nil {
+			if _, e := s.columnSQLType(c, "", true); e != nil {
 				return e
 			}
 		}
@@ -332,7 +336,7 @@ func (s Schema) Validate(order Ordering) error {
 				if c.Unique || c.Generated || c.Identity || c.RawDefault || strings.Contains(strings.ToLower(c.Type), "serial") {
 					return fmt.Errorf("unsupported view column %s.%s", v.Name, field.Name)
 				}
-				if _, e := s.SQLType(c.Type, ""); e != nil {
+				if _, e := s.columnSQLType(*c, "", true); e != nil {
 					return e
 				}
 			}
@@ -360,7 +364,7 @@ func (s Schema) SQLType(t, namespace string) (string, error) {
 func (s Schema) TableDDL(t Table, namespace string) string {
 	parts := []string{}
 	for _, c := range t.Columns {
-		typ, _ := s.SQLType(c.Type, namespace)
+		typ, _ := s.columnSQLType(c, namespace, true)
 		col := Quote(c.Name) + " " + typ
 		if c.NotNull {
 			col += " NOT NULL"
@@ -387,7 +391,7 @@ func (s Schema) TableDDL(t Table, namespace string) string {
 func (t Table) DDL(namespace string) string {
 	parts := []string{}
 	for _, c := range t.Columns {
-		typ, _ := SQLType(c.Type)
+		typ, _ := (Schema{}).columnSQLType(c, namespace, true)
 		col := Quote(c.Name) + " " + typ
 		if c.NotNull {
 			col += " NOT NULL"

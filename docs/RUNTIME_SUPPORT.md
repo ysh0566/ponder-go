@@ -40,17 +40,17 @@ The dual-store live writer can resume after a database process exits while repla
 
 ## Native schema declarations
 
-The following differences affect new Go indexers on a fresh database. The check used Ponder 0.18.2's schema builder and Go commit `078f6464`, then inspected PostgreSQL 14.24's catalog after creating each schema. The Go input used `schema.Schema`, JSON decoding and `store.New`. [Go column and index declarations](../schema/schema.go) · [Go index creation](../store/store.go) · [Pinned upstream schema builder](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/build/schema.ts)
+The original comparison used the schema builder from Ponder 0.18.2 and PostgreSQL 14.24. The Go column tests below inspect the catalog on PostgreSQL and PGlite, write through Go callbacks, revert a block and query the persisted rows after reopening. [Usage](USAGE.md#声明字符长度数值精度和时区) · [Column verification](../parity/runs/native-column-options/RESULT.md)
 
-| Declaration | Ponder 0.18.2 on PostgreSQL | Go result |
+| Declaration | Ponder 0.18.2 on PostgreSQL | Current Go behavior |
 | --- | --- | --- |
-| Fixed precision and scale | `numeric(12,4)` stored `12.34567` as `12.3457` | `numeric` with extra `precision` and `scale` JSON keys created unconstrained `numeric`. |
-| Length and time zone | `varchar(32)` and `timestamp(3) with time zone` | The base types produced unbounded `character varying` and `timestamp without time zone`. |
-| Nested arrays | `integer[][]` stored and returned `[[1,2],[3,4]]`. | The declaration `integer[][]` failed type validation. One-dimensional `integer[]` is available. |
-| Index direction and predicate | `btree (amount DESC NULLS LAST) WHERE amount > 0` | The declared columns produced `btree (amount)`, covering all rows. |
-| Index method | `USING hash (label)` | The declared column produced `USING btree (label)`. |
+| Fixed precision and scale | `numeric(12,4)` stored `12.34567` as `12.3457`. | The same declaration and value produce the same result. Out-of-range values fail the write. |
+| Length and time zone | The catalog reported `varchar(32)` and `timestamp(3) with time zone`. | Character length and temporal precision appear in the catalog. Zoned timestamps preserve the instant through writes, queries and reorgs. |
+| Nested arrays | `integer[][]` stored and returned `[[1,2],[3,4]]`. | The declaration `integer[][]` fails type validation. One-dimensional `integer[]` is available. |
+| Index direction and predicate | `btree (amount DESC NULLS LAST) WHERE amount > 0` | The declared columns produce `btree (amount)`, covering all rows. |
+| Index method | `USING hash (label)` | The declared column produces `USING btree (label)`. |
 
-Go accepts supported base type names and column lists. Spelling a complete SQL type such as `numeric(12,4)` as the type name fails validation. Extra JSON properties such as `scale` and `where` can be silently dropped. For an existing deployment, inspect `format_type(atttypid, atttypmod)` in `pg_attribute` and `indexdef` in `pg_indexes` to see the actual definitions. [Go SQL types and table creation](../schema/schema.go) · [Supported native column tests](../graphql/native_column_types_test.go)
+Declare the base type in `type` and put column options in their own fields. Go validates these options for table and view columns. Secondary indexes currently accept column lists, and extra JSON fields such as `where` can be dropped. Inspect `format_type(atttypid, atttypmod)` in `pg_attribute` and `indexdef` in `pg_indexes` to see the definitions. [Go column definitions](../schema/column_type.go) · [Index creation](../store/store.go)
 
 ## Native regression checks
 

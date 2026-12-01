@@ -105,7 +105,7 @@ func (q *queryParams) value(col schema.Column, v any) (string, error) {
 }
 
 func (q *queryParams) typedValue(col schema.Column, v any) (string, error) {
-	typ, err := q.model.SQLType(col.Type, "")
+	typ, err := q.model.ParameterType(col, "")
 	if err != nil {
 		return "", err
 	}

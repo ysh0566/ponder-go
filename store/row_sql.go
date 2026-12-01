@@ -79,23 +79,9 @@ func (s *Store) directParameter(column schema.Column, value any, args *[]any) (s
 // json[b]_populate_record helpers decode the entire row and reject that value.
 // Text-format parameters keep integer precision and work with both drivers.
 func (s *Store) columnParameter(column schema.Column, value any, args *[]any) (string, error) {
-	typ, e := schema.SQLType(column.Type)
+	typ, e := s.Schema.ParameterType(column, s.Namespace)
 	if e != nil {
-		base := strings.TrimSuffix(column.Type, "[]")
-		found := false
-		for _, enum := range s.Schema.Enums {
-			if enum.Name == base {
-				typ = schema.Quote(s.Namespace) + "." + schema.Quote(base)
-				if strings.HasSuffix(column.Type, "[]") {
-					typ += "[]"
-				}
-				found = true
-				break
-			}
-		}
-		if !found {
-			return "", e
-		}
+		return "", e
 	}
 	if literal, ok := value.(string); ok {
 		switch strings.TrimSuffix(column.Type, "[]") {
