@@ -36,8 +36,9 @@ Go 写入进程和独立 `serve` 支持在项目的 `ponder.json` 中设置 Post
 
 **PGlite 有一个已确认的运行限制。** 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
 
-| 待验收项 | 已验证到哪里，还差什么 |
+| 项目 | 已验证到哪里，还差什么 |
 | --- | --- |
+| PostgreSQL 项目配置 | Go 写入和查询进程可以从连接 URL 设置 SQL 执行超时。项目 JSON 中的 `poolConfig.statement_timeout` 尚未生效，`min`（保留的最少连接数）与 `maxLifetimeSeconds`（连接总寿命）也未接入。固定上游的写入池和只读池分别默认在 2 分钟和 30 秒后中止语句，Go 项目沿用 PostgreSQL 会话设置。[配置示例](docs/USAGE.md#限制-postgresql-语句执行时间) · [实测](parity/runs/native-postgres-statement-timeout-audit/RESULT.md) |
 | 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
 | 参考应用 | 8 个应用已在两种数据库上完成固定区间逐表对账。ERC-20 已验证五块回滚，三链 WETH 已验证跨链回调重放。Uniswap V3 Flash 已在本地节点完成两块分叉、RPC 读取失败重试及替换分支上的重启。BasePaint、assessment、super-assessment、The Compact 和 Uniswap V4 仍缺这类组合验证。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification) · [Flash 分叉与重启](parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md) · [ERC-20 五块回滚](parity/runs/native-erc20-deep-fork/RESULT.md) · [WETH 三链恢复](parity/runs/native-weth-live-fork/RESULT.md) |
 | 性能 | rETH 的 Ethereum 长区间和 Uniswap V4 的四链区间均缺少同条件实测。两边需分别预热同步缓存，使用相同链数据、相同 PostgreSQL 配置和空业务表，比较从启动到 `/ready` 首次返回 HTTP 200 的耗时。[各链区块范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |
