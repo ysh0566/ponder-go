@@ -29,3 +29,16 @@ go vet ./parity/runs/native-project-pool-options-audit/testdata
 ```
 
 The ordinary and race Go probes produced the table above and verified the URL settings through PostgreSQL. Both upstream role checks passed. This comparison adds evidence to the native Go support matrix. The upstream test ledger retains its existing counts.
+
+## synchronous_commit on native Go projects
+
+On Go revision `7fea5518` with PostgreSQL 14.24, the project writer and standalone reader reported the following values from `current_setting('synchronous_commit')`. With `poolConfig.maxUses` set to one, the next checkout had a new backend PID and the same setting. The managed dual-store writer reported the same value on its business, sync and control connections.
+
+| Disposable database default | Named connection URL parameter | Value on every checked connection |
+| --- | --- | --- |
+| `on` | omitted | `on` |
+| `on` | `synchronous_commit=off` | `off` |
+| `off` | omitted | `off` |
+| `off` | `synchronous_commit=on` | `on` |
+
+To repeat the writer and reader observations, use the Go probe from the reproduction section. On the disposable loopback instance, set the test database default with `ALTER DATABASE ponder_test SET synchronous_commit TO on` or `off`, open new sessions, and run the probe with the corresponding URL in `PONDER_TEST_POSTGRES`. The probe prints `sync` and the backend PID for each checkout. The pinned upstream role checks on a database with its default set to `on` observed `off` for the writer and `on` for the standalone reader. [Go configuration](../../../docs/USAGE.md#设置-postgresql-写入提交策略)

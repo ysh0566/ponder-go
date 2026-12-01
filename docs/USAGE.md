@@ -108,6 +108,11 @@ Go 项目会按连接用途设置以下默认值。写入进程的 HTTP 只读�
 
 等锁超过时限会收到 SQLSTATE `55P03`。若语句执行时限更短，则先收到 `57014`。[数据库角色与实际等锁验证](../parity/runs/native-postgres-session-defaults/RESULT.md)
 
+### 设置 PostgreSQL 写入提交策略
+
+Go 索引器默认继承 PostgreSQL 会话的 `synchronous_commit`。要与 Ponder 0.18.2 的写入进程比较回填耗时，可在 Go 项目的写入连接 URL 中加入 `synchronous_commit=off`。例如，本地测试库可使用 `postgresql://localhost/ponder_test?sslmode=disable&synchronous_commit=off`。要让这个项目使用同步提交，可将值设为 `on`。重启索引器后，新连接会应用这个值。
+
+`off` 允许 PostgreSQL 在 WAL 写入持久存储前确认提交。数据库或主机在这段时间内崩溃时，最近已确认的事务可能丢失。可通过该连接执行 `SHOW synchronous_commit` 查看实际值。双库项目的业务、同步与控制连接都会使用 URL 中指定的值。独立运行的 `ponder serve` 使用自己的连接 URL。[PostgreSQL 实测](../parity/runs/native-project-pool-options-audit/RESULT.md#synchronous_commit-on-native-go-projects)
 
 ### 在 PostgreSQL 中查看索引器连接
 
