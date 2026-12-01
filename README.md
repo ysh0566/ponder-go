@@ -35,7 +35,7 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 Go 建表已支持字符长度、数值精度和带时区的时间戳。例如，`numeric(12,4)` 会把 `12.34567` 存为 `12.3457`。[Go 列定义示例](docs/USAGE.md#声明字符长度数值精度和时区)
 
 - **业务表列**。Go 可以读写一维数组，但给 `integer[]` 声明默认值 `[1,2]` 会导致建表失败。二维数组 `integer[][]` 无法通过校验。`interval` 可指定小数秒精度，尚缺 `DAY TO SECOND` 这样的字段范围。[建表对照](docs/RUNTIME_SUPPORT.md#native-schema-declarations)
-- **数据库索引**。目前可声明具名的普通或唯一 B-tree 索引，支持多列。仍缺降序与空值位置、`WHERE` 部分索引、哈希索引、表达式索引、自动命名和 `fillfactor` 等存储参数。部分选项写入 `schema.json` 会被忽略。例如给唯一索引加 `where: "id > 10"`，Go 仍会在全表强制唯一，连条件之外的重复值也会拒绝。[两种数据库的实测结果](docs/RUNTIME_SUPPORT.md#native-schema-declarations)
+- **数据库索引**。可以声明具名的普通或唯一 B-tree 索引，支持多列和 `where` 条件。例如，把唯一索引限定为 `id > 10` 后，条件之外的行可以有相同的值。仍缺降序与空值位置、哈希索引、表达式索引、自动命名和 `fillfactor` 等存储参数。[声明条件索引](docs/USAGE.md#只对部分行建立索引) · [建表对照](docs/RUNTIME_SUPPORT.md#native-schema-declarations)
 
 **已确认的运行限制是 PGlite 无法立即停止正在执行的长 SQL。** Go 调用方可以用 `context` 取消排队请求，也可以在只读查询或显式事务发送语句后提前返回。引擎会继续计算，直到语句结束并完成事务清理。固定上游使用的 PGlite 0.2.13 在相同类型的 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
 

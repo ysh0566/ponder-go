@@ -92,14 +92,21 @@
       "id": "schema",
       "status": "verified_subset",
       "implementation_files": [
-        "schema/schema.go"
+        "schema/schema.go",
+        "store/store.go",
+        "store/managed_finite_activation.go"
       ],
       "upstream_sources": [
         "packages/core/src/build/schema.ts",
         "packages/core/src/drizzle/onchain.ts"
       ],
-      "evidence": [],
-      "remaining": "All 24 build/schema source cases mapped and oracle-verified. Complete public type/default/constraint semantics and compile fixtures remain."
+      "evidence": [
+        "parity/runs/native-partial-indexes/RESULT.md"
+      ],
+      "remaining": "All 24 build/schema source cases mapped and oracle-verified. Complete public type/default/constraint semantics and compile fixtures remain.",
+      "native_test_files": [
+        "store/partial_index_test.go"
+      ]
     },
     {
       "id": "abi",

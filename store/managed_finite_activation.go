@@ -174,15 +174,7 @@ func (m *ManagedFinite) activationStages() []managedActivationStage {
 				if err := tx.Exec(ctx, "SET LOCAL statement_timeout='3600000ms'"); err != nil {
 					return err
 				}
-				cols := []string{}
-				for _, c := range i.Columns {
-					cols = append(cols, schema.Quote(c))
-				}
-				unique := ""
-				if i.Unique {
-					unique = "UNIQUE "
-				}
-				return tx.Exec(ctx, "CREATE "+unique+"INDEX "+schema.Quote(i.Name)+" ON "+m.s.table(t.Name)+" ("+strings.Join(cols, ",")+")")
+				return m.s.createIndex(ctx, tx, t.Name, i, false)
 			}, catalog: func(ctx context.Context, q Querier) (any, error) { return m.indexCatalog(ctx, q, t, i) }})
 		}
 	}
@@ -222,7 +214,7 @@ func (m *ManagedFinite) indexCatalog(ctx context.Context, q Querier, t schema.Ta
 	if e = json.Unmarshal([]byte(fmt.Sprint(row["columns"])), &cols); e != nil {
 		return nil, e
 	}
-	if row["table_schema"] != m.s.Namespace || row["method"] != "btree" || row["no_include"] != true || row["default_order"] != true || row["default_opclass"] != true || row["default_collation"] != true || row["table_name"] != t.Name || row["unique"] != i.Unique || row["valid"] != true || row["ready"] != true || row["no_predicate"] != true || row["no_expression"] != true || strings.Join(cols, "\x00") != strings.Join(i.Columns, "\x00") {
+	if row["table_schema"] != m.s.Namespace || row["method"] != "btree" || row["no_include"] != true || row["default_order"] != true || row["default_opclass"] != true || row["default_collation"] != true || row["table_name"] != t.Name || row["unique"] != i.Unique || row["valid"] != true || row["ready"] != true || row["no_predicate"] != (i.Where == "") || row["no_expression"] != true || strings.Join(cols, "\x00") != strings.Join(i.Columns, "\x00") {
 		return nil, fmt.Errorf("managed index definition mismatch: %s", i.Name)
 	}
 	return row, nil

@@ -84,6 +84,7 @@ type Index struct {
 	Name    string   `json:"name"`
 	Columns []string `json:"columns"`
 	Unique  bool     `json:"unique,omitempty"`
+	Where   string   `json:"where,omitempty"` // PostgreSQL predicate for a partial index.
 }
 type Table struct {
 	Name             string            `json:"name"`

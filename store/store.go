@@ -10,6 +10,7 @@ import (
 	"github.com/ysh0566/ponder-go/checkpoint"
 	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/schema"
+	"github.com/ysh0566/ponder-go/sqlquery"
 	"sort"
 	"strconv"
 	"strings"
@@ -275,20 +276,39 @@ func (s *Store) createUserObjects(ctx context.Context, tx Transaction, indexes b
 func (s *Store) createIndexes(ctx context.Context, tx Transaction) error {
 	for _, t := range s.Schema.Tables {
 		for _, idx := range t.Indexes {
-			cols := []string{}
-			for _, c := range idx.Columns {
-				cols = append(cols, schema.Quote(c))
-			}
-			unique := ""
-			if idx.Unique {
-				unique = "UNIQUE "
-			}
-			if e := tx.Exec(ctx, "CREATE "+unique+"INDEX IF NOT EXISTS "+schema.Quote(idx.Name)+" ON "+s.table(t.Name)+" ("+strings.Join(cols, ",")+")"); e != nil {
-				return e
+			if err := s.createIndex(ctx, tx, t.Name, idx, true); err != nil {
+				return err
 			}
 		}
 	}
 	return nil
+}
+
+func (s *Store) createIndex(ctx context.Context, tx Transaction, table string, idx schema.Index, ifNotExists bool) error {
+	cols := make([]string, len(idx.Columns))
+	for i, col := range idx.Columns {
+		cols[i] = schema.Quote(col)
+	}
+	var unique, guard string
+	if idx.Unique {
+		unique = "UNIQUE "
+	}
+	if ifNotExists {
+		guard = "IF NOT EXISTS "
+	}
+	stmt := "CREATE " + unique + "INDEX " + guard + schema.Quote(idx.Name) + " ON " + s.table(table) + " (" + strings.Join(cols, ",") + ")"
+	if idx.Where != "" {
+		if strings.IndexByte(idx.Where, 0) >= 0 {
+			return fmt.Errorf("index %s predicate contains a null byte", idx.Name)
+		}
+		stmt += " WHERE (" + idx.Where + "\n)"
+		// Parse the actual DDL before handing a schema-supplied expression to
+		// either driver. The server checks column names, types and immutability.
+		if _, err := sqlquery.ParseStatement(stmt); err != nil {
+			return fmt.Errorf("index %s predicate: %w", idx.Name, err)
+		}
+	}
+	return tx.Exec(ctx, stmt)
 }
 
 func (s *Store) internal(name string) string {
