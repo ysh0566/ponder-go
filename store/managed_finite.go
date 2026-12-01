@@ -741,7 +741,17 @@ func managedHash(v any) string {
 // mutable schema containers. BuildID remains the caller's code-identity contract.
 func cloneManagedSchema(in schema.Schema) schema.Schema {
 	out := in
+	cloneInt := func(p *int) *int {
+		if p == nil {
+			return nil
+		}
+		n := *p
+		return &n
+	}
 	column := func(c schema.Column) schema.Column {
+		c.Length = cloneInt(c.Length)
+		c.Precision = cloneInt(c.Precision)
+		c.Scale = cloneInt(c.Scale)
 		c.Default = cloneValue(c.Default)
 		c.GeneratedExpression = cloneValue(c.GeneratedExpression)
 		if c.IdentityOptions != nil {

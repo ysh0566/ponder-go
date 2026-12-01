@@ -174,3 +174,44 @@ func TestUpstreamSchema(t *testing.T) {
 		expectBuild(t, Schema{Tables: []Table{a}, Views: []View{v}}, Multichain, false)
 	})
 }
+
+func TestColumnTypeModifiers(t *testing.T) {
+	number := func(n int) *int { return &n }
+	for _, tc := range []struct {
+		column                 Column
+		declaration, parameter string
+	}{
+		{Column{Type: "numeric", Precision: number(12), Scale: number(4)}, "numeric(12,4)", "numeric"},
+		{Column{Type: "numeric[]", Precision: number(9), Scale: number(0)}, "numeric(9,0)[]", "numeric[]"},
+		{Column{Type: "numeric", Precision: number(4)}, "numeric(4)", "numeric"},
+		{Column{Type: "varchar", Length: number(32)}, "varchar(32)", "varchar"},
+		{Column{Type: "char"}, "char", "pg_catalog.bpchar"},
+		{Column{Type: "char[]", Length: number(4)}, "char(4)[]", "pg_catalog.bpchar[]"},
+		{Column{Type: "timestamp", Precision: number(0)}, "timestamp(0)", "timestamp"},
+		{Column{Type: "timestamp[]", Precision: number(3), WithTimezone: true}, "timestamp(3) with time zone[]", "timestamp with time zone[]"},
+		{Column{Type: "time", WithTimezone: true}, "time with time zone", "time with time zone"},
+		{Column{Type: "interval", Precision: number(6)}, "interval(6)", "interval"},
+	} {
+		got, err := (Schema{}).columnSQLType(tc.column, "", true)
+		if err != nil || got != tc.declaration {
+			t.Errorf("%v: declaration %q, want %q: %v", tc.column.Type, got, tc.declaration, err)
+		}
+		got, err = (Schema{}).ParameterType(tc.column, "")
+		if err != nil || got != tc.parameter {
+			t.Errorf("%v: parameter %q, want %q: %v", tc.column.Type, got, tc.parameter, err)
+		}
+	}
+	for _, c := range []Column{
+		{Type: "text", Length: number(4)}, {Type: "varchar", Length: number(0)}, {Type: "char", Length: number(10485761)},
+		{Type: "numeric", Scale: number(2)}, {Type: "numeric", Precision: number(0)}, {Type: "numeric", Precision: number(1001)},
+		{Type: "numeric", Precision: number(8), Scale: number(-1001)}, {Type: "bigint", Precision: number(3)}, {Type: "time", Precision: number(7)},
+		{Type: "numeric", WithTimezone: true}, {Type: "timestamp", Precision: number(0), Scale: number(0)},
+	} {
+		table := account()
+		c.Name = "test"
+		table.Columns = append(table.Columns, c)
+		if err := (Schema{Tables: []Table{table}}).Validate(Multichain); err == nil {
+			t.Errorf("accepted invalid options on %+v", c)
+		}
+	}
+}

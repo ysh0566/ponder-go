@@ -57,7 +57,15 @@ func TestManagedFiniteOptionsAndSchemaSnapshot(t *testing.T) {
 	n := big.NewInt(17)
 	called := false
 	in := schema.Schema{Tables: []schema.Table{{Name: "x", Columns: []schema.Column{{Name: "id", Type: "bigint", Default: n, DefaultFn: func() any { called = true; return 1 }}}, Indexes: []schema.Index{{Name: "idx", Columns: []string{"id"}}}}}}
+	width, precision, scale := 32, 12, 4
+	in.Tables[0].Columns = append(in.Tables[0].Columns,
+		schema.Column{Name: "amount", Type: "numeric", Precision: &precision, Scale: &scale},
+		schema.Column{Name: "label", Type: "varchar", Length: &width})
 	out := cloneManagedSchema(in)
+	width, precision, scale = 1, 1, 0
+	if cols := out.Tables[0].Columns; *cols[1].Precision != 12 || *cols[1].Scale != 4 || *cols[2].Length != 32 {
+		t.Fatal("column constraints changed after the managed schema was opened")
+	}
 	in.Tables[0].Columns[0].Name = "changed"
 	in.Tables[0].Indexes[0].Columns[0] = "changed"
 	n.SetInt64(99)

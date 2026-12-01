@@ -1,8 +1,10 @@
 package store
 
 import (
-	"github.com/ysh0566/ponder-go/schema"
 	"testing"
+	"time"
+
+	"github.com/ysh0566/ponder-go/schema"
 )
 
 func TestUpstreamCopyText(t *testing.T) {
@@ -21,5 +23,19 @@ func TestUpstreamCopyText(t *testing.T) {
 	}
 	if actual != "\\\\x5c4e090a0d\tok" {
 		t.Fatalf("source toBe multicolumn COPY text: %q", actual)
+	}
+}
+
+func TestCopyTimestampPrecision(t *testing.T) {
+	precision := 3
+	table := schema.Table{Columns: []schema.Column{
+		{Name: "seen", Type: "timestamp", Precision: &precision},
+		{Name: "observations", Type: "timestamp[]", WithTimezone: true},
+	}}
+	stamp := time.Date(2026, 1, 1, 1, 2, 3, 456700000, time.FixedZone("offset", 7200))
+	text, err := GetCopyText(table, []Row{{"seen": stamp, "observations": []*time.Time{&stamp, nil}}})
+	const want = "2025-12-31T23:02:03.4567Z\t{\"2025-12-31T23:02:03.4567Z\",NULL}"
+	if err != nil || text != want {
+		t.Fatalf("timestamp COPY text %q, want %q: %v", text, want, err)
 	}
 }

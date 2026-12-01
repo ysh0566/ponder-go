@@ -682,6 +682,23 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 ## 列类型与 GraphQL 表示
 
+### 声明字符长度、数值精度和时区
+
+在 `schema.json` 的列定义中使用 `length`、`precision`、`scale` 和 `withTimezone`。例如，下面是一张报价表的四列。
+
+```json
+[
+  {"name": "id", "type": "integer", "primary": true},
+  {"name": "amount", "type": "numeric", "precision": 12, "scale": 4},
+  {"name": "symbol", "type": "varchar", "length": 32},
+  {"name": "seen", "type": "timestamp", "precision": 3, "withTimezone": true}
+]
+```
+
+用 Go 构造同一列时可写 `schema.Column{Name: "amount", Type: "numeric", Precision: &precision, Scale: &scale}`，其中 `precision, scale := 12, 4`。在回调里用字符串写入精确十进制数。上述定义将 `"12.34567"` 存为 `12.3457`；超出精度范围的数或超过长度的字符串会使数据库写入失败。GraphQL 的比较值保留传入精度，例如 `amount_gt: "12.34569"` 能匹配这一行。
+
+`length` 适用于 `char` 和 `varchar`。`numeric` 的 `precision` 为 1 至 1000，省略 `scale` 时小数位数为零。负数或大于精度的 `scale` 需要 PostgreSQL 15 或更新的引擎。`timestamp`、`time` 和 `interval` 的 `precision` 为 0 至 6；`timestamp` 和 `time` 还可以设置 `withTimezone`。在数组列上，这些选项作用于元素。改变已部署列的选项后，需要在新的业务命名空间重建索引。[两种数据库的写入、查询和回滚验证](../parity/runs/native-column-options/RESULT.md)
+
 ### 在 Go 模型中使用数据库枚举
 
 例如，在 `schema.json` 中声明 `trade_type`，让交易表的 `kind` 列使用它。

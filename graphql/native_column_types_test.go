@@ -1,7 +1,10 @@
 package graphql
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +158,114 @@ func TestGeometricColumns(t *testing.T) {
 			items = page["items"].([]any)
 			if len(items) != 1 || items[0].(map[string]any)["id"] != "b" || items[0].(map[string]any)["axis"] != nil {
 				t.Fatal(page)
+			}
+		})
+	}
+}
+
+// Exercise declaration, assignment, query and undo through the ordinary Go APIs.
+func TestNativeColumnOptions(t *testing.T) {
+	var model schema.Schema
+	err := json.Unmarshal([]byte(`{"tables":[{"name":"quote","columns":[
+		{"name":"id","type":"integer","primary":true},
+		{"name":"amount","type":"numeric","precision":12,"scale":4},
+		{"name":"label","type":"varchar","length":4},
+		{"name":"codes","type":"char[]","length":3},
+		{"name":"seen","type":"timestamp","precision":3,"withTimezone":true},
+		{"name":"clock","type":"time","precision":0,"withTimezone":true}
+	]}]}`), &model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dialect := range []string{"postgres", "pglite"} {
+		t.Run(dialect, func(t *testing.T) {
+			ctx := t.Context()
+			backend := testBackend(t, dialect)
+			ns := fmt.Sprintf("ponder_go_modifiers_%x", time.Now().UnixNano())
+			db, err := store.New(ctx, backend, model, ns, schema.Multichain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTypes := map[string]string{"id": "integer", "amount": "numeric(12,4)", "label": "character varying(4)", "codes": "character(3)[]", "seen": "timestamp(3) with time zone", "clock": "time(0) with time zone"}
+			r, err := backend.Query(ctx, "SELECT attname, format_type(atttypid,atttypmod) AS typ FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0", ns+".quote")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range r.Rows {
+				name := row["attname"].(string)
+				if want, ok := wantTypes[name]; ok {
+					if row["typ"] != want {
+						t.Fatalf("%s type %v, want %s", name, row["typ"], want)
+					}
+					delete(wantTypes, name)
+				}
+			}
+			if len(wantTypes) > 0 {
+				t.Fatalf("missing catalog entries %v", wantTypes)
+			}
+			first := store.Event{ID: "create", Checkpoint: checkpoint.Block(1, 1, 1, true)}
+			next := store.Event{ID: "change", Checkpoint: checkpoint.Block(2, 1, 2, true)}
+			when := time.Date(2026, 1, 1, 1, 2, 3, 456700000, time.FixedZone("offset", 7200))
+			if err := db.Apply(ctx, first, func(w *store.Writer) error {
+				_, err := w.Indexing().InsertOne(ctx, "quote", store.Row{"id": 1, "amount": "12.34567", "label": "good", "codes": []string{"ab", "xyz"}, "seen": when, "clock": "12:30:02.9+02"}, store.Conflict{})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, invalid := range []struct {
+				field   string
+				value   any
+				message string
+			}{
+				{"label", "exceeds", "value too long"},
+				{"codes", []string{"abcd"}, "value too long"},
+				{"amount", "100000000.0000", "numeric field overflow"},
+			} {
+				err := db.Apply(ctx, next, func(w *store.Writer) error {
+					_, err := w.Indexing().Update(ctx, "quote", store.Row{"id": 1}, store.Row{invalid.field: invalid.value})
+					return err
+				})
+				if err == nil || !strings.Contains(err.Error(), invalid.message) {
+					t.Fatalf("%s: expected %q for out-of-range value, got %v", invalid.field, invalid.message, err)
+				}
+			}
+			if err := db.Apply(ctx, next, func(w *store.Writer) error {
+				_, err := w.Indexing().Update(ctx, "quote", store.Row{"id": 1}, store.Row{"amount": "99", "codes": []string{"x"}, "seen": when.Add(time.Hour)})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Revert(ctx, first.Checkpoint); err != nil {
+				t.Fatal(err)
+			}
+			changed := schema.Schema{Tables: slices.Clone(model.Tables)}
+			changed.Tables[0].Columns = slices.Clone(model.Tables[0].Columns)
+			otherPrecision := 10
+			changed.Tables[0].Columns[1].Precision = &otherPrecision
+			var mismatch *store.MigrationError
+			if _, err := store.OpenExisting(ctx, backend, changed, ns, schema.Multichain); !errors.As(err, &mismatch) {
+				t.Fatalf("reopen with different precision: %v", err)
+			}
+			reader, err := store.OpenExisting(ctx, backend, model, ns, schema.Multichain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server, err := New(reader, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			query := `{quotes(where:{seen:"2026-01-01T01:02:03.457+02:00",amount_gt:"12.34569",codes_has:"xyz"}){items{id amount label codes clock}}}`
+			result := server.Execute(ctx, Request{Query: query})
+			if result.HasErrors() {
+				t.Fatal(result.Errors)
+			}
+			rows := result.Data.(map[string]any)["quotes"].(map[string]any)["items"].([]any)
+			if len(rows) != 1 {
+				t.Fatal(result.Data)
+			}
+			row := rows[0].(map[string]any)
+			if row["amount"] != "12.3457" || row["label"] != "good" || fmt.Sprint(row["codes"]) != "[ab  xyz]" || row["clock"] != "12:30:03+02" {
+				t.Fatalf("incorrect restored row %v", row)
 			}
 		})
 	}
