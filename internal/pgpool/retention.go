@@ -15,17 +15,20 @@ import (
 
 // OpenDB uses database/sql for capacity, cancellation and transaction ownership.
 func (c *Connection) OpenDB(config *pgx.ConnConfig, limit int) *sql.DB {
-	var db *sql.DB
-	if c.Min > 0 && c.Min < limit && c.IdleTimeout != nil && *c.IdleTimeout > 0 {
-		// database/sql applies its idle timeout to every idle connection. For
-		// this policy the connector owns idle sessions and their individual timers.
-		db = sql.OpenDB(&retainingConnector{
-			Connector: stdlib.GetConnector(*config), minimum: c.Min,
-			idleTimeout: *c.IdleTimeout, lifetime: c.MaxLifetime,
-		})
+	connector := stdlib.GetConnector(*config)
+	retainIdle := c.Min > 0 && c.Min < limit && c.IdleTimeout != nil && *c.IdleTimeout > 0
+	if retainIdle || c.MaxUses > 0 {
+		pool := &retainingConnector{Connector: connector, maxUses: c.MaxUses}
+		if retainIdle {
+			pool.minimum, pool.idleTimeout, pool.lifetime = c.Min, *c.IdleTimeout, c.MaxLifetime
+		}
+		connector = pool
+	}
+	db := sql.OpenDB(connector)
+	if retainIdle {
+		// The connector owns idle sessions and their individual timers.
 		db.SetMaxIdleConns(0)
 	} else {
-		db = stdlib.OpenDB(*config)
 		if c.IdleTimeout != nil || c.Min > 0 {
 			db.SetMaxIdleConns(limit)
 		}
@@ -41,6 +44,7 @@ func (c *Connection) OpenDB(config *pgx.ConnConfig, limit int) *sql.DB {
 type retainingConnector struct {
 	driver.Connector
 	minimum     int
+	maxUses     int
 	idleTimeout time.Duration
 	lifetime    time.Duration
 
@@ -54,6 +58,7 @@ type retainedConn struct {
 	*stdlib.Conn
 	pool     *retainingConnector
 	deadline time.Time
+	uses     int
 	reusable bool
 
 	idle  *list.Element
@@ -132,13 +137,18 @@ func (c *retainedConn) ResetSession(ctx context.Context) error {
 // driver reports ErrBadConn, in which case Close must discard that session.
 func (c *retainedConn) IsValid() bool {
 	c.reusable = !c.Conn.Conn().IsClosed() && !c.expired()
+	if c.pool.maxUses > 0 {
+		c.uses++
+		c.reusable = c.reusable && c.uses < c.pool.maxUses
+	}
 	return c.reusable
 }
 
 func (c *retainedConn) Close() error {
 	p := c.pool
 	p.mu.Lock()
-	if p.closed || !c.reusable || c.expired() {
+	// When database/sql owns idle retention, Close always releases the socket.
+	if p.idleTimeout == 0 || p.closed || !c.reusable || c.expired() {
 		p.total--
 		p.mu.Unlock()
 		return c.Conn.Close()

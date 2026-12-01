@@ -12,7 +12,7 @@ M28 的完整模块验收通过：Go/race各1852、0失败/skip，PG198/PGlite19
 - 自动选择后端时，依次读取 `DATABASE_PRIVATE_URL` 和 `DATABASE_URL`。显式选择 PostgreSQL 时，连接串优先于这两个环境变量，也可以仅提供 `poolConfig`。
 - PostgreSQL 的 `poolConfig.max` 默认值为 30。双库运行器读取编译后的值，生成的 Go 项目在打开数据库时读取项目根目录的 `ponder.json`。Go 驱动从连接 URL 读取 TLS 和超时设置（例如 `sslmode=verify-full`、`connect_timeout=5`）。Go 模板与双库运行器可直接使用 `database.connectionString`、`poolConfig.ssl` 和 `poolConfig.connectionTimeoutMillis`。SQL 池、部署锁和通知会话复用同一套传输设置。需要诊断连接目标时可用 `pre.DatabaseConfig.PoolConfig.DatabaseName()` 获取主机、端口和数据库名。[设置连接预算](USAGE.md#配置-postgresql-连接预算)
 
-`poolConfig.idleTimeoutMillis` 控制连接归还后可以闲置多久，默认 10 秒，设为 0 可关闭空闲回收。`min` 是归还连接时用于判断是否开始空闲计时的池大小阈值。`maxLifetimeSeconds` 控制物理会话的总寿命，按秒计，默认 0。已到期的在用连接可以继续执行事务，归还时关闭。等待取得连接的时间由 `connectionTimeoutMillis` 控制。[保留和轮换示例](USAGE.md#保留和轮换-postgresql-连接)
+`poolConfig.idleTimeoutMillis` 控制连接归还后可以闲置多久，默认 10 秒，设为 0 可关闭空闲回收。`min` 是归还连接时用于判断是否开始空闲计时的池大小阈值。`maxLifetimeSeconds` 控制物理会话的总寿命，按秒计，默认 0。已到期的在用连接可以继续执行事务，归还时关闭。`maxUses` 控制物理连接的归还次数上限，默认 0 表示可以不限次使用。按次数轮换和按寿命轮换可同时启用。等待取得连接的时间由 `connectionTimeoutMillis` 控制。[保留和轮换示例](USAGE.md#保留和轮换-postgresql-连接)
 
 项目中的 `poolConfig.statement_timeout` 可设置 PostgreSQL 的语句执行时限。默认写入为 2 分钟，HTTP 只读 SQL 为 30 秒。连接 URL 的同名参数优先于 JSON 值。[配置与继承规则](USAGE.md#限制-postgresql-语句执行时间)
 

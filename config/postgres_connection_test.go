@@ -171,24 +171,26 @@ func TestPostgresStatementTimeoutBounds(t *testing.T) {
 
 func TestPostgresPoolRetentionSettings(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		pool PostgresPoolConfig
-		min  int
-		age  time.Duration
+		name    string
+		pool    PostgresPoolConfig
+		min     int
+		age     time.Duration
+		maxUses int
 	}{
-		{"defaults", PostgresPoolConfig{}, 0, 0},
-		{"disabled", PostgresPoolConfig{"min": 0, "maxLifetimeSeconds": 0}, 0, 0},
-		{"fractional seconds", PostgresPoolConfig{"min": json.Number("3"), "maxLifetimeSeconds": json.Number("0.125")}, 3, 125 * time.Millisecond},
-		{"Go integers", PostgresPoolConfig{"min": 40, "maxLifetimeSeconds": 90}, 40, 90 * time.Second},
+		{"defaults", PostgresPoolConfig{}, 0, 0, 0},
+		{"disabled", PostgresPoolConfig{"min": 0, "maxLifetimeSeconds": 0, "maxUses": 0}, 0, 0, 0},
+		{"fractional seconds", PostgresPoolConfig{"min": json.Number("3"), "maxLifetimeSeconds": json.Number("0.125"), "maxUses": json.Number("2")}, 3, 125 * time.Millisecond, 2},
+		{"Go integers", PostgresPoolConfig{"min": 40, "maxLifetimeSeconds": 90, "maxUses": 3}, 40, 90 * time.Second, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := tc.pool.ConnectionConfig("postgres://localhost/test")
-			if err != nil || cfg.Min != tc.min || cfg.MaxLifetime != tc.age {
-				t.Fatalf("min=%d age=%v expected, error=%v", tc.min, tc.age, err)
+			if err != nil || cfg.Min != tc.min || cfg.MaxLifetime != tc.age || cfg.MaxUses != tc.maxUses {
+				t.Fatalf("expected min=%d age=%v maxUses=%d, error=%v", tc.min, tc.age, tc.maxUses, err)
 			}
 		})
 	}
 	for field, values := range map[string][]any{
+		"maxUses":            {-1, 1.5, json.Number("9007199254740992"), "private-marker", true},
 		"min":                {-1, 0.25, json.Number("9007199254740992"), "private-marker", true},
 		"maxLifetimeSeconds": {-1, json.Number("0.0000000001"), json.Number("9223372037"), "private-marker", true},
 	} {

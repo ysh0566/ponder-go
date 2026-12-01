@@ -58,7 +58,8 @@
       "max": 32,
       "min": 2,
       "idleTimeoutMillis": 30000,
-      "maxLifetimeSeconds": 900
+      "maxLifetimeSeconds": 900,
+      "maxUses": 5000
     }
   }
 }
@@ -67,6 +68,8 @@
 `min` 默认为 0。池按需建立连接。假设已有 3 条连接，先归还 1 条并等它回收，再归还剩余 2 条，这 2 条会保留。如果 3 条一起归还，三条都可能因空闲而回收。每个池的实际容量仍由 `max` 和进程角色决定。
 
 `maxLifetimeSeconds` 以秒计，支持小数。省略或设为 0 会关闭按总寿命轮换。寿命从建立会话开始计算，即使池内连接数已经降到 `min`，也会回收已到期的空闲连接。已借出的连接可以完成事务，归还后再关闭。业务库和同步库为部署锁长期借用的会话可以一直持有到释放锁。Go 存储 API 对应的字段是 `Min` 和 `MaxLifetime`，后者使用 `time.Duration`。[PostgreSQL 会话验证](../parity/runs/native-postgres-pool-retention/RESULT.md)
+
+`maxUses` 接受非负整数，表示一条物理连接可以归还给池的次数。省略或设为 0 时可不限次使用。上面的例子允许每条连接使用至多 5,000 次，同时保留 900 秒的总寿命上限。每次借出后可以执行多条 SQL。同一事务可以一直使用该连接，直到提交或回滚。Go 项目打开数据库时的连通性检查也会借用并归还一次连接。达到上限时会关闭会话，即使池内连接数已低于 `min`。Go 存储 API 对应字段为 `MaxUses`。[写入池、查询池和部署锁验证](../parity/runs/native-postgres-max-uses/RESULT.md)
 
 ### 限制 PostgreSQL 语句执行时间
 

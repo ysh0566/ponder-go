@@ -97,7 +97,7 @@ func OpenPostgresConfig(ctx context.Context, cfg *PostgresConnectionSettings, op
 }
 
 func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int, serve bool) (Backend, error) {
-	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 || (settings.IdleTimeout != nil && *settings.IdleTimeout < 0) || settings.Min < 0 || settings.MaxLifetime < 0 {
+	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 || (settings.IdleTimeout != nil && *settings.IdleTimeout < 0) || settings.Min < 0 || settings.MaxUses < 0 || settings.MaxLifetime < 0 {
 		return nil, errors.New("invalid PostgreSQL connection settings")
 	}
 	cfg := settings.ConnConfig.Copy()
