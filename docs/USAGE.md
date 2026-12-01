@@ -1483,6 +1483,24 @@ options.Live = &historical.RuntimeLiveOptions{
 
 `Control` 返回的 `OrderedCheckpoint` 指向最近提交的区块，`OrderedSafeCheckpoint` 指向可以清理撤销记录的最后一个区块。分叉时通过 `CoordinateReorg` 提交共同祖先和孤块。恢复后根据各链的 `Cursors` 重新取得替换及重放区块，按全局顺序提交，直到 `ReplayTargets` 清空。使用高层运行器时，这些步骤由 `Run` 自动执行。[两条链写同一业务行、中断和两次重启的完整示例](../store/managed_live_omnichain_continuous_test.go)
 
+#### 为新部署复用已确认的静态日志缓存
+
+改写 Go 回调后，可以复用旧部署已经同步的静态合约日志，让新回调从空业务表开始执行。这个入口用于双库 Omnichain 的最终确认回填。将新部署配置为 `ordering: "omnichain"`，将 `RuntimeOptions.Live` 留空，并在两套配置中为要复用的链启用缓存。
+
+先停止旧写入进程，用旧部署原有的配置、`BuildID` 和一枚新的 `OpenID` 重开旧库。新部署使用自己的业务和同步命名空间。在 PGlite 上，每个部署还需要自己的一对数据目录。以下函数接收已通过 `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGlite` 打开的两个运行器，调用方负责关闭它们。
+
+```go
+func rebuild(ctx context.Context, previous, next *historical.RuntimeRunner, chainID uint64) error {
+    if err := next.SeedFinalizedLogs(ctx, previous, chainID); err != nil {
+        return err
+    }
+    _, err := next.Run(ctx)
+    return err
+}
+```
+
+要预热多条链，在第一次调用 `Run` 前对每个链 ID 调用一次 `SeedFinalizedLogs`。复制时两个运行器都应空闲。请选择由自己管理、链数据来源可信的旧部署。新部署通过自己的 RPC 核对旧部署首次打开时记录的最终确认区块，只复用该高度以内、两套区间重叠且匹配过滤条件的缓存。缓存缺失的区间和其他链由 `Run` 正常回填。工厂地址发现、调用轨迹及回调发起的 RPC 读取沿用各自的获取流程。旧部署的业务行、进度和恢复记录均保存在原库。日志数据与覆盖区间在目标同步库的同一事务中提交，重复预热同一区间是安全的。[双库测试](../historical/finalized_log_cache_test.go)
+
 #### 分次回填双库 Omnichain
 
 区间较长时，可让一次运行提交各链共同确认的部分。等每条链的起点在本链最终确认后，设置 `OmnichainFinalizedPrefix`。需要长期索引的来源可以省略 `endBlock`，同一个项目可以保留其他来源的结束高度。配置了 `setup` 的作业还须等它使用的区块落在各链共同确认的位置以内。各链区块时间相同时，运行器按链 ID 排序。
