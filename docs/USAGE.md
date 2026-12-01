@@ -1787,6 +1787,8 @@ curl --fail-with-body -sS --max-time 25 "$PONDER_RPC_URL_8453" --json '{
 
 选择回填节点时，可用同样的方法检查自己计划索引的高度。此次实测中，两个公开 Base 节点都返回了正确的链 ID 和区块头，但这笔交易的回执为 `null`，上述单区块检查也返回了 `false`。两个归档来源在第 26,500,000–26,500,999 块逐字段核对了 602 条匹配日志。[归档数据与节点结果](../parity/runs/native-benchmark-input-coverage/RESULT.md#base-historical-node-control)
 
+使用自动日志分页时，Go 客户端能读取 dRPC 和 Tatum 在 Base 上返回的区块数量上限。例如网关给出 100 个区块的上限时，256 个连续区块将分成 100、100、56 三页。同一个客户端后续查询会复用这个上限。显式设置固定分页大小时，客户端按配置请求。[分页回归用例](../rpc/provider_errors_test.go)
+
 ### 为同一条链配置多个 RPC 节点
 
 在 Go 配置中将同一条链的 RPC 地址放入 `config.Chain.RPC`。下面的 `firstURL` 和 `secondURL` 指向链 ID 均为 101、创世区块相同的两个节点。

@@ -118,3 +118,40 @@ func TestUpstreamProviderRangeErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestBaseArchiveLogRangePagination(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"dRPC", &HTTPStatusError{StatusCode: http.StatusBadRequest, Details: json.RawMessage(`{"code":35,"message":"ranges over 100 blocks are not supported on free plan"}`)}},
+		{"Tatum", &Error{Code: -16412, Message: "Requested range is over limit of 100"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &actionMock{answer: func(request ActionRequest) (any, error) {
+				bounds := actionRanges([]ActionRequest{request})[0]
+				if bounds[1]-bounds[0]+1 > 100 {
+					return nil, tc.err
+				}
+				return []any{actionLog(fmt.Sprintf("0x%x", bounds[1]))}, nil
+			}}
+			actions := NewActions(mock)
+			query := map[string]any{"fromBlock": "0x2a", "toBlock": "0x129"}
+			want := [][2]uint64{{42, 141}, {142, 241}, {242, 297}}
+			for attempt := 0; attempt < 2; attempt++ {
+				mock.calls = nil
+				pages, err := drainPages(actions.GetLogsWithPagination(t.Context(), query, nil))
+				if err != nil || !reflect.DeepEqual(pageRanges(pages), want) {
+					t.Fatalf("attempt %d: pages %v, err %v", attempt, pageRanges(pages), err)
+				}
+				expected := want
+				if attempt == 0 {
+					expected = append([][2]uint64{{42, 297}}, want...)
+				}
+				if got := actionRanges(mock.calls); !reflect.DeepEqual(got, expected) {
+					t.Fatalf("attempt %d: requests %v, want %v", attempt, got, expected)
+				}
+			}
+		})
+	}
+}

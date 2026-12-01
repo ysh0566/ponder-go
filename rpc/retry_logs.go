@@ -62,6 +62,8 @@ var logsRetryRules = []logsRetryRule{
 	rule(`up to a ([\d,.]+) block range`, "decimal", 1, 0),
 	rule(`maximum \[from, to\] blocks distance: (\d+)`, "decimal", 1, 0),
 	rule(`exceed max block range: (\d+)`, "minus_one", 1, 0),
+	rule(`ranges over (\d+) blocks are not supported on free plan`, "minus_one", 1, 0),
+	rule(`Requested range is over limit of (\d+)`, "minus_one", 1, 0),
 }
 var logsRetryFallback = regexp.MustCompile(`logs matched by query exceeds limit of \d+|query returned more than \d+ results|response size should not greater than \d+ bytes|ranges over \d+ blocks are not supported on freetier`)
 var logsRetrySubstrings = []string{"allowed block range threshold exceeded", "exceeded max allowed", "range threshold exceeded", "no backend is currently healthy to serve traffic", "block range too large", "Block range is too large", "backend response too large", "query exceeds max results"}
