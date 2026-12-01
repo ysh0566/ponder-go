@@ -36,16 +36,15 @@ Go 写入进程和独立 `serve` 支持在项目的 `ponder.json` 中设置 Post
 
 Go 项目可通过 `poolConfig.min` 设置连接归还时的空闲回收阈值，通过 `maxLifetimeSeconds` 轮换已到期的会话。已借出的事务可以完成后再释放连接。写入池默认限制每条 SQL 执行 2 分钟，HTTP 只读 SQL 默认 30 秒，均可用 `statement_timeout` 调整。[保留和轮换连接](docs/USAGE.md#保留和轮换-postgresql-连接) · [限制语句执行时间](docs/USAGE.md#限制-postgresql-语句执行时间)
 
-**PGlite 有一个已确认的运行限制。** 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
-
-| 项目 | 已验证到哪里，还差什么 |
-| --- | --- |
-| PostgreSQL 连接与会话 | 项目按部署 schema 和用途标记业务、只读和内部连接，同步池使用 `ponder_sync`。可在 `pg_stat_activity` 查看，或通过 URL 指定名称。写连接的空闲事务时限为 1 小时，只读查询默认最多等锁 500 毫秒，`work_mem` 为 512 MB。写入持久性的默认设置仍有差异。Go 沿用服务器的 `synchronous_commit`，上游写连接使用 `off`。[查看连接用途](docs/USAGE.md#在-postgresql-中查看索引器连接) · [会话时限](docs/USAGE.md#设置-postgresql-锁等待和事务空闲时限) |
-| 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
-| 参考应用 | 8 个应用均已在 PostgreSQL 和 PGlite 上完成固定历史区间的逐表对账。其中 6 个已验证实时分叉与重启，包括 ERC-20、三链 WETH、Uniswap V3 Flash、Uniswap V4、assessment 和 The Compact。The Compact 的测试验证一笔 0.01 ETH 存款在分叉时撤销、恢复后只重放一次。**剩余 BasePaint 和 super-assessment**，需在分叉、RPC 失败和重启的组合场景中核对业务表和检查点。[应用清单与各项验证](docs/RUNTIME_SUPPORT.md#application-verification) · [The Compact 分叉复现](docs/USAGE.md#复现-the-compact-的存款分叉与重启) |
-| 性能 | rETH 的 Ethereum 长区间和 Uniswap V4 的四链区间均缺少同条件实测。两边需分别预热同步缓存，使用相同链数据、相同 PostgreSQL 配置和空业务表，比较从启动到 `/ready` 首次返回 HTTP 200 的耗时。[各链区块范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |
-| 服务商 RPC 行为 | 16 条服务商用例在最近一次实测中仍为失败，断言涉及特定网关何时按区块范围或响应大小拒绝请求。自建节点可验证历史数据，包括 Swell 的 58 条日志。复现商业网关策略还取决于端点和套餐。[逐项实测](parity/runs/provider-policy-assertions/RESULT.md) · [Swell 验收](parity/runs/native-swell-archive/RESULT.md) |
-| 当前版本全量回归 | 新功能有各自的定向验证。当前主线仍需一份覆盖全模块的普通测试和竞态测试结果。[已归档的全量基线](parity/runs/complete-module-regression/RESULT.md) |
+| 类别 | 项目 | 已验证到哪里，还差什么 |
+| --- | --- | --- |
+| 运行限制 | PGlite 长查询 | 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md) |
+| 配置差异 | PostgreSQL 连接与会话 | 项目按部署 schema 和用途标记业务、只读和内部连接，同步池使用 `ponder_sync`。可在 `pg_stat_activity` 查看，或通过 URL 指定名称。写连接的空闲事务时限为 1 小时，只读查询默认最多等锁 500 毫秒，`work_mem` 为 512 MB。写入持久性的默认设置仍有差异。Go 沿用服务器的 `synchronous_commit`，上游写连接使用 `off`。[查看连接用途](docs/USAGE.md#在-postgresql-中查看索引器连接) · [会话时限](docs/USAGE.md#设置-postgresql-锁等待和事务空闲时限) |
+| 恢复验收 | 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
+| 应用验收 | 参考应用 | 8 个应用均已在 PostgreSQL 和 PGlite 上完成固定历史区间的逐表对账。其中 7 个已验证实时分叉与重启，包括 ERC-20、三链 WETH、Uniswap V3 Flash、Uniswap V4、assessment、The Compact 和 BasePaint。BasePaint 首支画笔在分叉后被撤销，恢复原链时只重放一次铸造事件，画笔强度恢复为 5,000。**剩余 super-assessment**，需在分叉、RPC 失败与重启的组合场景中核对六张业务表和各链检查点。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification) · [BasePaint 分叉复现](docs/USAGE.md#复现-basepaint-首支画笔的分叉与重启) · [The Compact 分叉复现](docs/USAGE.md#复现-the-compact-的存款分叉与重启) |
+| 性能测量 | 性能 | rETH 的 Ethereum 长区间和 Uniswap V4 的四链区间均缺少同条件实测。两边需分别预热同步缓存，使用相同链数据、相同 PostgreSQL 配置和空业务表，比较从启动到 `/ready` 首次返回 HTTP 200 的耗时。[各链区块范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |
+| 外部服务验收 | 服务商 RPC 行为 | 16 条服务商用例在最近一次实测中仍为失败，断言涉及特定网关何时按区块范围或响应大小拒绝请求。自建节点可验证历史数据，包括 Swell 的 58 条日志。复现商业网关策略还取决于端点和套餐。[逐项实测](parity/runs/provider-policy-assertions/RESULT.md) · [Swell 验收](parity/runs/native-swell-archive/RESULT.md) |
+| 发布验收 | 当前版本全量回归 | 新功能有各自的定向验证。当前主线仍需一份覆盖全模块的普通测试和竞态测试结果。[已归档的全量基线](parity/runs/complete-module-regression/RESULT.md) |
 
 ### 已验证的 Go 用法
 

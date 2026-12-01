@@ -1,0 +1,298 @@
+{
+  "project": {
+    "ordering": "multichain",
+    "chains": {
+      "base": {
+        "id": 8453,
+        "rpc": "http://basepaint.invalid/base",
+        "cacheRpcRequests": false,
+        "reorgWindow": 1
+      }
+    },
+    "contracts": {
+      "BasePaintBrush": {
+        "chain": "base",
+        "address": "0xD68fe5b53e7E1AbeB5A4d0A6660667791f39263a",
+        "abi": [
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "from",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "to",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "uint256",
+                "name": "tokenId",
+                "type": "uint256"
+              }
+            ],
+            "name": "Transfer",
+            "type": "event"
+          },
+          {
+            "inputs": [
+              {
+                "internalType": "uint256",
+                "name": "",
+                "type": "uint256"
+              }
+            ],
+            "name": "strengths",
+            "outputs": [
+              {
+                "internalType": "uint256",
+                "name": "",
+                "type": "uint256"
+              }
+            ],
+            "stateMutability": "view",
+            "type": "function"
+          }
+        ],
+        "startBlock": 2385594,
+        "endBlock": 2385596
+      },
+      "BasePaint": {
+        "chain": "base",
+        "address": "0xBa5e05cb26b78eDa3A2f8e3b3814726305dcAc83",
+        "abi": [
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "uint256",
+                "name": "day",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "address",
+                "name": "author",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "name": "ArtistWithdraw",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "uint256",
+                "name": "day",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "amount",
+                "type": "uint256"
+              }
+            ],
+            "name": "ArtistsEarned",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "uint256",
+                "name": "day",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "tokenId",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "address",
+                "name": "author",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "bytes",
+                "name": "pixels",
+                "type": "bytes"
+              }
+            ],
+            "name": "Painted",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "timestamp",
+                "type": "uint256"
+              }
+            ],
+            "name": "Started",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "operator",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "from",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "to",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256[]",
+                "name": "ids",
+                "type": "uint256[]"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256[]",
+                "name": "values",
+                "type": "uint256[]"
+              }
+            ],
+            "name": "TransferBatch",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "operator",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "from",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "to",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "id",
+                "type": "uint256"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "value",
+                "type": "uint256"
+              }
+            ],
+            "name": "TransferSingle",
+            "type": "event"
+          },
+          {
+            "inputs": [],
+            "name": "epochDuration",
+            "outputs": [
+              {
+                "internalType": "uint256",
+                "name": "",
+                "type": "uint256"
+              }
+            ],
+            "stateMutability": "view",
+            "type": "function"
+          }
+        ],
+        "startBlock": 2385594,
+        "endBlock": 2385596
+      }
+    }
+  },
+  "canonical": {
+    "global": [
+      "{\"id\":1,\"started_at\":0,\"epoch_duration\":0}"
+    ],
+    "account": [
+      "{\"address\":\"0x1e79b045dc29eae9fdc69673c9dcd7c53e5e159d\",\"total_pixels\":0}"
+    ],
+    "brush": [
+      "{\"id\":1,\"owner_id\":\"0x1e79b045dc29eae9fdc69673c9dcd7c53e5e159d\",\"strength\":5000,\"strength_remaining\":5000,\"last_used_timestamp\":null,\"last_used_day\":null,\"streak\":0}"
+    ],
+    "contribution": [],
+    "usage": [],
+    "stroke": [],
+    "withdrawal": [],
+    "canvas": []
+  },
+  "empty": {
+    "global": [
+      "{\"id\":1,\"started_at\":0,\"epoch_duration\":0}"
+    ],
+    "account": [],
+    "brush": [],
+    "contribution": [],
+    "usage": [],
+    "stroke": [],
+    "withdrawal": [],
+    "canvas": []
+  },
+  "callback": [
+    "BasePaintBrush:Transfer",
+    "169156053700000000000084530000000002385595000000000000000150000000000000000",
+    "0x87279304fd577f504a147034bc7faabcf7abc9923ba5acb64f563221750bab9e"
+  ],
+  "siblingHash": "0xba31f93f8a55ae6d17e1338be7e79c63851c3af94669fdc38c4390a4dba7808e",
+  "heads": {
+    "8453": {
+      "hash": "0x94aa83e4490a32ad76d29b715644e53610c41797ca343edd85ea0960f44f1acc",
+      "parentHash": "0xca9cb9de0aa5b4d1b25778d302819399d9013249264773ce1f8b2db9687903ea",
+      "checkpoint": "169156053700000000000084530000000002385595999999999999999999999999999999999"
+    }
+  },
+  "finish": {
+    "8453": {
+      "hash": "0x7d3a196fd251baeadb014c456ad2cbd7d0fe1b14f341e9805a7002255566bec2",
+      "parentHash": "0x94aa83e4490a32ad76d29b715644e53610c41797ca343edd85ea0960f44f1acc",
+      "checkpoint": "169156053900000000000084530000000002385596999999999999999999999999999999999"
+    }
+  }
+}
