@@ -61,7 +61,15 @@ func TestManagedFiniteOptionsAndSchemaSnapshot(t *testing.T) {
 	in.Tables[0].Columns = append(in.Tables[0].Columns,
 		schema.Column{Name: "amount", Type: "numeric", Precision: &precision, Scale: &scale},
 		schema.Column{Name: "label", Type: "varchar", Length: &width})
+	in.Tables[0].Indexes = append(in.Tables[0].Indexes, schema.Index{
+		Keys: []schema.IndexKey{{Column: "id", Order: "desc"}}, With: schema.IndexStorage{"fillfactor": "75"},
+	})
 	out := cloneManagedSchema(in)
+	in.Tables[0].Indexes[1].Keys[0].Order = "asc"
+	in.Tables[0].Indexes[1].With["fillfactor"] = "90"
+	if idx := out.Tables[0].Indexes[1]; idx.Keys[0].Order != "desc" || idx.With["fillfactor"] != "75" {
+		t.Fatal("managed index options changed with caller's schema")
+	}
 	width, precision, scale = 1, 1, 0
 	if cols := out.Tables[0].Columns; *cols[1].Precision != 12 || *cols[1].Scale != 4 || *cols[2].Length != 32 {
 		t.Fatal("column constraints changed after the managed schema was opened")

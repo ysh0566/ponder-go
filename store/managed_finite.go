@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -772,6 +773,8 @@ func cloneManagedSchema(in schema.Schema) schema.Schema {
 		t.Indexes = append([]schema.Index(nil), t.Indexes...)
 		for k := range t.Indexes {
 			t.Indexes[k].Columns = append([]string(nil), t.Indexes[k].Columns...)
+			t.Indexes[k].Keys = append([]schema.IndexKey(nil), t.Indexes[k].Keys...)
+			t.Indexes[k].With = maps.Clone(t.Indexes[k].With)
 		}
 	}
 	out.Enums = append([]schema.Enum(nil), in.Enums...)

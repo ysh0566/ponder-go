@@ -723,6 +723,37 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 用 Go 构建同一索引可写 `schema.Index{Name: "reading_positive", Columns: []string{"label"}, Unique: true, Where: "id > 10"}`。省略 `unique` 可建普通的条件索引，省略 `where` 会索引全表。表达式使用数据库列名。部署后改变条件，需要用新业务命名空间重新索引。[两种数据库的写入、回滚与重开](../parity/runs/native-partial-indexes/RESULT.md)
 
+### 声明索引方法、排序和表达式
+
+在表的 `Indexes` 中使用 `Columns` 声明普通列索引。需要指定排序或使用 SQL 表达式时，改用按顺序排列的 `Keys`。下面为 `reading` 表声明三个索引。
+
+```go
+indexes := []schema.Index{
+	{Name: "reading_hash", Method: "hash", Columns: []string{"label"}},
+	{
+		Keys: []schema.IndexKey{
+			{Column: "amount", Order: "desc", Nulls: "last"},
+			{Column: "label", Order: "asc", Nulls: "first"},
+		},
+		With: schema.IndexStorage{"fillfactor": "75", "deduplicate_items": "off"},
+	},
+	{
+		Name: "reading_lower", Unique: true, Where: "id > 10",
+		Keys: []schema.IndexKey{{Expression: "lower(label)"}},
+	},
+}
+```
+
+第一个索引使用哈希方法支持 `label` 的等值查找。第二个是复合 B-tree 索引，先按 `amount` 降序排列，空值在末尾，再按 `label` 升序排列，空值在开头。第三个允许第 1 行保存 `ALPHA`、第 11 行保存 `alpha`。此时第 12 行再写入 `ALPHA` 会违反唯一约束。撤销第 11 行后，第 12 行可以写入。
+
+在 `schema.json` 中，同一表达式索引可写成下面的声明。
+
+```json
+{"name":"reading_lower","keys":[{"expression":"lower(label)"}],"unique":true,"where":"id > 10"}
+```
+
+省略 `method` 时使用 `btree`。每个键可选 `order`（`asc` 或 `desc`）和 `nulls`（`first` 或 `last`）。未指定时按数据库默认顺序排列。Go 的 `With` 接受字符串值，JSON 的 `with` 也接受数字和布尔值。可用的方法、列类型和存储参数组合由数据库引擎决定。[原版与两个 Go 后端的对照](../parity/runs/native-index-options/RESULT.md)
+
 ### 自动命名数据库索引
 
 省略 `Name` 时，名称由数据库表名、按声明顺序排列的数据库列名和后缀 `_index` 组成。例如，在 `reading` 表上用 Go 声明下列唯一索引，会得到 `reading_observed_at_height_market_code_index`。
