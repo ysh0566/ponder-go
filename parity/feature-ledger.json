@@ -1169,7 +1169,8 @@
         "parity/runs/native-uniswap-v3-flash-history/RESULT.md",
         "parity/runs/native-super-assessment-history/RESULT.md",
         "parity/runs/native-the-compact-history/RESULT.md",
-        "parity/runs/native-basepaint-history/RESULT.md"
+        "parity/runs/native-basepaint-history/RESULT.md",
+        "parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md"
       ],
       "remaining": "All eight reference applications have fixed-history comparisons on PostgreSQL and PGlite. Additional randomized fault schedules and live forks remain open."
     },
@@ -3854,7 +3855,8 @@
       ],
       "native_test_files": [
         "cmd/ponder/simulation_uniswap_v3_flash_test.go",
-        "parity/simulation/project-uniswap-v3-flash/testdata/replay_test.go"
+        "parity/simulation/project-uniswap-v3-flash/testdata/replay_test.go",
+        "cmd/ponder/simulation_uniswap_v3_flash_fork_test.go"
       ],
       "upstream_sources": [
         "simulation-test/apps/project-uniswap-v3-flash/ponder.config.ts",
@@ -3862,9 +3864,10 @@
         "simulation-test/apps/project-uniswap-v3-flash/src/index.ts"
       ],
       "evidence": [
-        "parity/runs/native-uniswap-v3-flash-history/RESULT.md"
+        "parity/runs/native-uniswap-v3-flash-history/RESULT.md",
+        "parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md"
       ],
-      "remaining": "The two-table comparison covers canonical historical logs and immutable pool reads. Full historical scheduling, restart schedules and live forks for this application remain open."
+      "remaining": "Both engines verify the historical tables and one seeded Anvil two-block fork with an HTTP 503, a cold reopen and factory rediscovery. Full-range production scheduling, additional seeds and process or engine loss during this application replay remain open."
     },
     {
       "id": "native-super-assessment-history",
