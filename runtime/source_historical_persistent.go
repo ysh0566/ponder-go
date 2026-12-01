@@ -13,14 +13,20 @@ import (
 	"github.com/ysh0566/ponder-go/store"
 )
 
+type managedFactoryBirth struct {
+	id, address string
+}
+
 type SourceHistoricalSync struct {
 	base           *SourceInMemoryHistoricalSync
 	chain          uint64
 	logsMu         sync.Mutex
 	estimatedRange uint64
 	confirmedRange *uint64
-	// Immutable snapshot of static log coverage for SQL-backed managed blocks.
-	finalizedLogIntervals map[string][]store.SourceInterval
+	// Finalized SQL coverage and registrations, fixed for this acquisition epoch.
+	finalizedLogIntervals    map[string][]store.SourceInterval
+	finalizedFactoryPrefixes map[string]store.SourceInterval
+	finalizedFactoryBirths   map[uint64][]managedFactoryBirth
 }
 
 // Historical log chunk learning belongs to this synchronizer. Receipt fallback
@@ -182,7 +188,7 @@ func (c *sourceHistoricalFragmentChildren) entries() []store.SourceFactoryChildr
 	return result
 }
 
-func (s *SourceHistoricalSync) syncAddressFactory(ctx context.Context, factory filter.Object, span store.SourceInterval) ([]store.SourceFactoryChildren, error) {
+func (s *SourceHistoricalSync) syncAddressFactory(ctx context.Context, factory filter.Object, span store.SourceInterval, expected filter.Object) ([]store.SourceFactoryChildren, error) {
 	id, _ := factory["id"].(string)
 	if _, ok := s.base.children.Entries(id); !ok {
 		return nil, fmt.Errorf("source factory child map not initialized: %s", id)
@@ -191,6 +197,20 @@ func (s *SourceHistoricalSync) syncAddressFactory(ctx context.Context, factory f
 	logs, err := s.syncLogsDynamic(ctx, query)
 	if err != nil {
 		return nil, err
+	}
+	if expected != nil {
+		height, err := sourceHistoricalNumber(expected["number"])
+		if err != nil {
+			return nil, err
+		}
+		hash, _ := expected["hash"].(string)
+		for _, log := range logs {
+			n, err := sourceHistoricalNumber(log["blockNumber"])
+			gotHash, _ := log["blockHash"].(string)
+			if err != nil || n != height || hash == "" || !strings.EqualFold(gotHash, hash) || log["removed"] != false {
+				return nil, fmt.Errorf("factory discovery log differs from selected block %d", height)
+			}
+		}
 	}
 	children := newSourceHistoricalFragmentChildren()
 	failures, successes := 0, 0
@@ -236,7 +256,7 @@ func (s *SourceHistoricalSync) SyncBlockRangeData(ctx context.Context, span stor
 	if database == nil {
 		return nil, fmt.Errorf("source historical sync store required")
 	}
-	prepared, err := s.prepareBlockRangeData(ctx, span, required, factories)
+	prepared, err := s.prepareBlockRangeData(ctx, span, required, factories, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +266,7 @@ func (s *SourceHistoricalSync) SyncBlockRangeData(ctx context.Context, span stor
 	return prepared.logs, nil
 }
 
-func (s *SourceHistoricalSync) prepareBlockRangeData(ctx context.Context, span store.SourceInterval, required []store.SourceFilterInterval, factories []store.SourceFactoryInterval) (*sourcePreparedHistoricalRange, error) {
+func (s *SourceHistoricalSync) prepareBlockRangeData(ctx context.Context, span store.SourceInterval, required []store.SourceFilterInterval, factories []store.SourceFactoryInterval, expected filter.Object) (*sourcePreparedHistoricalRange, error) {
 	if _, _, err := sourceHistoricalBounds(span); err != nil {
 		return nil, err
 	}
@@ -271,7 +291,7 @@ func (s *SourceHistoricalSync) prepareBlockRangeData(ctx context.Context, span s
 	for _, id := range order {
 		item := merged[id]
 		tasks = append(tasks, func() error {
-			entries, err := s.syncAddressFactory(ctx, item.Factory, item.Interval)
+			entries, err := s.syncAddressFactory(ctx, item.Factory, item.Interval, expected)
 			if err != nil {
 				return err
 			}

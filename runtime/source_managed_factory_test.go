@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ysh0566/ponder-go/filter"
 	"os"
+	"reflect"
 	goruntime "runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ysh0566/ponder-go/filter"
+	"github.com/ysh0566/ponder-go/store"
 )
 
 type managedFactoryProvider struct {
@@ -201,6 +204,94 @@ func TestManagedFactoryPinnedGoldens(t *testing.T) {
 				if filter.FilterFromBlock(f) != want["from"] || filter.FilterToBlock(f) != want["to"] {
 					t.Fatalf("actual pinned effective bounds differ %v", f)
 				}
+			}
+		})
+	}
+}
+
+func TestManagedFactoryCachedBirths(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first []store.SourceInterval
+		end   uint64
+		last  uint64
+	}{
+		{"missing height on one parent", []store.SourceInterval{{2, 3}, {5, 7}}, 7, 3},
+		{"discovery end", []store.SourceInterval{{2, 7}}, 3, 3},
+		{"missing first height", []store.SourceInterval{{3, 7}}, 7, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			syncer := &SourceHistoricalSync{
+				finalizedFactoryPrefixes: make(map[string]store.SourceInterval),
+				finalizedFactoryBirths:   make(map[uint64][]managedFactoryBirth),
+			}
+			factory := managedFactoryFilter()
+			factory["fromBlock"], factory["toBlock"] = uint64(2), tc.end
+			id := factory["id"].(string)
+			reader := &sourceCountingCacheReader{children: []*store.SourceAddressMap{{Entries: []store.SourceChildAddress{
+				{Address: "before", BlockNumber: 1}, {Address: "first", BlockNumber: 2},
+				{Address: "last", BlockNumber: 3}, {Address: "gap", BlockNumber: 4}, {Address: "island", BlockNumber: 5},
+			}}}}
+			entry := store.SourceIntervalEntry{Key: factory, Values: []store.SourceFragmentIntervals{
+				{Intervals: []store.SourceInterval{{2, 7}}}, {Intervals: tc.first},
+			}}
+			for range 2 {
+				if err := syncer.loadFinalizedFactory(t.Context(), entry, reader); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.last == 0 {
+				if reader.reads != 0 || len(syncer.finalizedFactoryPrefixes) != 0 || len(syncer.finalizedFactoryBirths) != 0 {
+					t.Fatalf("accepted incomplete start: %v, %v, %d reads", syncer.finalizedFactoryPrefixes, syncer.finalizedFactoryBirths, reader.reads)
+				}
+				return
+			}
+			if reader.reads != 1 || syncer.finalizedFactoryPrefixes[id] != (store.SourceInterval{2, float64(tc.last)}) {
+				t.Fatalf("factory prefixes %v, address reads %d", syncer.finalizedFactoryPrefixes, reader.reads)
+			}
+			want := map[uint64][]managedFactoryBirth{2: {{id, "first"}}, 3: {{id, "last"}}}
+			if !reflect.DeepEqual(syncer.finalizedFactoryBirths, want) {
+				t.Fatalf("cached births %v, want %v", syncer.finalizedFactoryBirths, want)
+			}
+		})
+	}
+}
+
+func TestManagedFactoryHistoricalLogIdentity(t *testing.T) {
+	block := realtimeControlBlock(2)
+	factory := managedFactoryFilter()
+	id := factory["id"].(string)
+	for _, tc := range []struct {
+		name, field string
+		value       any
+	}{
+		{"other block", "blockHash", realtimeControlBlock(3)["hash"]},
+		{"other height", "blockNumber", "0x3"},
+		{"removed", "removed", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logAt := func(n, index string) filter.Object {
+				return filter.Object{"logIndex": index, "blockNumber": block["number"], "blockHash": block["hash"], "address": factory["address"], "topics": []any{factory["eventSelector"], "0x" + strings.Repeat("0", 24) + strings.Repeat(n, 40)}, "data": "0x", "removed": false}
+			}
+			bad := logAt("b", "0x1")
+			bad[tc.field] = tc.value
+			requester := sourceHistoricalTestRequester(func(_ context.Context, method string, params, out any) error {
+				if method != "eth_getLogs" {
+					return fmt.Errorf("unexpected method %s", method)
+				}
+				return sourceHistoricalTestResult([]filter.Object{logAt("a", "0x0"), bad}, out)
+			})
+			children := NewSourceHistoricalChildren([]SourceFactoryChildren{{ID: id}})
+			s, err := NewSourceHistoricalSync(1, requester, nil, children, SourceHistoricalOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.syncAddressFactory(t.Context(), factory, store.SourceInterval{2, 2}, block)
+			if err == nil || !strings.Contains(err.Error(), "factory discovery log differs") {
+				t.Fatalf("unexpected error %v", err)
+			}
+			if got, _ := children.Entries(id); len(got) != 0 {
+				t.Fatalf("registrations after rejected response: %v", got)
 			}
 		})
 	}

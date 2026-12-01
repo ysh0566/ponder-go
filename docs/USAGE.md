@@ -1524,9 +1524,11 @@ func rebuildWithRPC(ctx context.Context, previous, next *historical.RuntimeRunne
 
 同一条链可以在 `Run` 前分别调用 `SeedFinalizedLogs` 和 `SeedFinalizedRPCResults`。两次调用各自提交。重复导入相同响应是安全的。目标已有同一请求的不同结果时，本次 RPC 导入会回滚并返回错误。[区块回调与双链验证](../historical/finalized_rpc_cache_test.go) · [分叉余额验证](../historical/finalized_log_cache_live_test.go)
 
-#### 为已确认的 Omnichain 回填复用工厂子地址
+<a id="为已确认的-omnichain-回填复用工厂子地址"></a>
 
-新部署使用双库 Omnichain 按已确认区间回填时，如果旧部署已扫描同一条链上的同一工厂，可以在第一次 `Run` 前导入子地址及其首次注册高度。两个运行器都须空闲，并为这条链启用 RPC 缓存。接收方须启用 `FactorySources` 和 `SourceCheckpoints`。按前一节的方式用各部署自己的配置打开两个运行器。
+#### 为已确认的历史回填复用工厂子地址
+
+默认多链、Isolated 和 Omnichain 的双库索引器都可以在第一次 `Run` 前，从已扫描同一工厂的旧部署导入已确认的子地址及其首次注册高度。两个运行器都须空闲，并为这条链启用 RPC 缓存。接收方须启用 `FactorySources` 和 `SourceCheckpoints`。按前一节的方式用各部署自己的配置打开两个运行器。
 
 ```go
 if err := next.SeedFinalizedFactoryDiscovery(ctx, previous, chainID); err != nil {
@@ -1538,7 +1540,9 @@ return err
 
 工厂的链、父地址、事件签名、子地址字段位置和发现区间共同决定哪些记录可复用。新部署会用自己的节点核验旧部署首次打开时的最终确认区块。从工厂配置的起始高度开始，只导入有连续扫描记录的部分，最远到该确认高度和工厂结束高度中的较低者。例如，旧库记录了高度 1、2、4、5 的扫描结果。由于缺少高度 3，新部署只导入高度 1 和 2 的注册，再向节点查询后续发现区间。
 
-导入会同时提交子地址和扫描区间。如果两套库对已扫描区间内的注册记录有分歧，本次导入会回滚。例如，目标库已完整扫过高度 2，却没有记录旧库在高度 2 发现的子地址，这次导入也会报错。成功导入后可以重复调用，也可以关闭新部署，在下次打开时回填。运行器仍会按当前来源配置获取子合约事件并执行 Go 回调。持续追块时，运行器会从规范链重新核对工厂注册。[两条 Anvil 链上的回填验证](../parity/runs/native-finalized-factory-discovery/RESULT.md)
+默认多链和 Isolated 的逐块回填会取所有父地址都已扫描的连续区间。例如，两个父地址分别扫到第 3 块和第 2 块，回填会复用前两块，并向节点查询第 3 块。在第 2 块注册的子地址从第 2 块开始参与事件匹配。对于需要新扫描的区块，返回的工厂日志须属于选定的区块号和哈希，并且仍在规范链上。关闭缓存的链仍向节点查询。[双链回填及重启测试](../historical/finalized_factory_bounded_test.go)
+
+导入会同时提交子地址和扫描区间。如果两套库对已扫描区间内的注册记录有分歧，本次导入会回滚。例如，目标库已完整扫过高度 2，却没有记录旧库在高度 2 发现的子地址，这次导入也会报错。成功导入后可以重复调用，也可以关闭新部署，在下次打开时回填。运行器仍会按当前来源配置获取子合约事件并执行 Go 回调。从已有业务游标恢复时，运行器会按区块哈希重建游标之前的注册记录。实时追块或分叉后重建时，也会向节点核对当前分支。[两条 Anvil 链上的回填验证](../parity/runs/native-finalized-factory-discovery/RESULT.md)
 
 #### 分次回填双库 Omnichain
 

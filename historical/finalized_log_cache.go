@@ -36,7 +36,7 @@ func (r *RuntimeRunner) SeedFinalizedRPCResults(ctx context.Context, donor *Runt
 }
 
 // SeedFinalizedFactoryDiscovery imports verified factory scan prefixes and child
-// birth heights for a finalized Omnichain backfill before its first Run.
+// birth heights for finalized historical acquisition before the first Run.
 func (r *RuntimeRunner) SeedFinalizedFactoryDiscovery(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
 	return r.seedFinalizedCache(ctx, donor, chainID, finalizedFactoryDiscovery)
 }
