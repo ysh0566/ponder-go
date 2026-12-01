@@ -10,7 +10,6 @@ import (
 	"github.com/ysh0566/ponder-go/checkpoint"
 	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/schema"
-	"github.com/ysh0566/ponder-go/sqlquery"
 	"sort"
 	"strconv"
 	"strings"
@@ -282,34 +281,6 @@ func (s *Store) createIndexes(ctx context.Context, tx Transaction) error {
 		}
 	}
 	return nil
-}
-
-func (s *Store) createIndex(ctx context.Context, tx Transaction, table string, idx schema.Index, ifNotExists bool) error {
-	name := idx.NameFor(table)
-	cols := make([]string, len(idx.Columns))
-	for i, col := range idx.Columns {
-		cols[i] = schema.Quote(col)
-	}
-	var unique, guard string
-	if idx.Unique {
-		unique = "UNIQUE "
-	}
-	if ifNotExists {
-		guard = "IF NOT EXISTS "
-	}
-	stmt := "CREATE " + unique + "INDEX " + guard + schema.Quote(name) + " ON " + s.table(table) + " (" + strings.Join(cols, ",") + ")"
-	if idx.Where != "" {
-		if strings.IndexByte(idx.Where, 0) >= 0 {
-			return fmt.Errorf("index %s predicate contains a null byte", name)
-		}
-		stmt += " WHERE (" + idx.Where + "\n)"
-		// Parse the actual DDL before handing a schema-supplied expression to
-		// either driver. The server checks column names, types and immutability.
-		if _, err := sqlquery.ParseStatement(stmt); err != nil {
-			return fmt.Errorf("index %s predicate: %w", name, err)
-		}
-	}
-	return tx.Exec(ctx, stmt)
 }
 
 func (s *Store) internal(name string) string {

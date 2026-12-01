@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -203,7 +204,23 @@ func (m *ManagedFinite) activationStages() []managedActivationStage {
 	return stages
 }
 func (m *ManagedFinite) indexCatalog(ctx context.Context, q Querier, t schema.Table, i schema.Index) (any, error) {
-	r, e := q.Query(ctx, `SELECT tn.nspname AS table_schema,am.amname AS method,ix.indnkeyatts=ix.indnatts AS no_include,NOT EXISTS(SELECT 1 FROM unnest(ix.indoption) opt WHERE opt<>0) AS default_order,NOT EXISTS(SELECT 1 FROM unnest(ix.indclass) op JOIN pg_opclass oc ON oc.oid=op WHERE NOT oc.opcdefault) AS default_opclass,NOT EXISTS(SELECT 1 FROM unnest(ix.indkey,ix.indcollation) AS k(attnum,coll_oid) JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum WHERE k.coll_oid<>a.attcollation) AS default_collation,tab.relname AS table_name,ix.indisunique AS unique,ix.indisvalid AS valid,ix.indisready AS ready,ix.indpred IS NULL AS no_predicate,ix.indexprs IS NULL AS no_expression,pg_get_indexdef(idx.oid) AS definition,array_to_json(ARRAY(SELECT a.attname FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum,ord) JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum ORDER BY k.ord))::text AS columns FROM pg_index ix JOIN pg_class idx ON idx.oid=ix.indexrelid JOIN pg_namespace n ON n.oid=idx.relnamespace JOIN pg_class tab ON tab.oid=ix.indrelid JOIN pg_namespace tn ON tn.oid=tab.relnamespace JOIN pg_am am ON am.oid=idx.relam WHERE n.nspname=$1 AND idx.relname=$2::name`, m.s.Namespace, i.Name)
+	r, e := q.Query(ctx, `
+SELECT tn.nspname AS table_schema, tab.relname AS table_name, am.amname AS method,
+       ix.indnkeyatts = ix.indnatts AS no_include,
+       NOT EXISTS (SELECT 1 FROM unnest(ix.indoption) opt WHERE opt<>0) AS default_order,
+       NOT EXISTS (SELECT 1 FROM unnest(ix.indclass) op JOIN pg_opclass oc ON oc.oid=op WHERE NOT oc.opcdefault) AS default_opclass,
+       NOT EXISTS (SELECT 1 FROM unnest(ix.indkey,ix.indcollation) AS k(attnum,coll_oid)
+                   JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum WHERE k.coll_oid<>a.attcollation) AS default_collation,
+       ix.indisunique AS unique, ix.indisvalid AS valid, ix.indisready AS ready,
+       ix.indpred IS NULL AS no_predicate, ix.indexprs IS NULL AS no_expression,
+       pg_get_indexdef(idx.oid) AS definition,
+       array_to_json(ARRAY(SELECT COALESCE(a.attname::text,'') FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum,ord)
+                           LEFT JOIN pg_attribute a ON a.attrelid=tab.oid AND a.attnum=k.attnum ORDER BY k.ord))::text AS columns,
+       array_to_json(ix.indoption::smallint[])::text AS ordering,
+       (SELECT COALESCE(json_object_agg(option_name,option_value),'{}') FROM pg_options_to_table(idx.reloptions))::text AS storage
+FROM pg_index ix JOIN pg_class idx ON idx.oid=ix.indexrelid JOIN pg_namespace n ON n.oid=idx.relnamespace
+JOIN pg_class tab ON tab.oid=ix.indrelid JOIN pg_namespace tn ON tn.oid=tab.relnamespace JOIN pg_am am ON am.oid=idx.relam
+WHERE n.nspname=$1 AND idx.relname=$2::name`, m.s.Namespace, i.Name)
 	if e != nil {
 		return nil, e
 	}
@@ -215,9 +232,45 @@ func (m *ManagedFinite) indexCatalog(ctx context.Context, q Querier, t schema.Ta
 	if e = json.Unmarshal([]byte(fmt.Sprint(row["columns"])), &cols); e != nil {
 		return nil, e
 	}
-	if row["table_schema"] != m.s.Namespace || row["method"] != "btree" || row["no_include"] != true || row["default_order"] != true || row["default_opclass"] != true || row["default_collation"] != true || row["table_name"] != t.Name || row["unique"] != i.Unique || row["valid"] != true || row["ready"] != true || row["no_predicate"] != (i.Where == "") || row["no_expression"] != true || strings.Join(cols, "\x00") != strings.Join(i.Columns, "\x00") {
-		return nil, fmt.Errorf("managed index definition mismatch: %s", i.Name)
+	var order []int
+	var storage schema.IndexStorage
+	if e = json.Unmarshal([]byte(fmt.Sprint(row["ordering"])), &order); e != nil {
+		return nil, e
 	}
+	if e = json.Unmarshal([]byte(fmt.Sprint(row["storage"])), &storage); e != nil {
+		return nil, e
+	}
+	keys := i.OrderedKeys()
+	mismatch := fmt.Errorf("managed index definition mismatch: %s", i.Name)
+	if row["table_schema"] != m.s.Namespace || row["table_name"] != t.Name || row["method"] != i.AccessMethod() ||
+		row["no_include"] != true || row["default_opclass"] != true || row["unique"] != i.Unique ||
+		row["valid"] != true || row["ready"] != true || row["no_predicate"] != (i.Where == "") ||
+		len(cols) != len(keys) || len(order) != len(keys) || !maps.Equal(storage, i.With) {
+		return nil, mismatch
+	}
+	hasExpression := false
+	for n, k := range keys {
+		descending, nullsFirst := k.Ordering()
+		// pg_index.indoption uses bit 0 for DESC and bit 1 for NULLS FIRST.
+		flags := 0
+		if descending {
+			flags |= 1
+		}
+		if nullsFirst {
+			flags |= 2
+		}
+		if order[n] != flags || (k.Column != "" && cols[n] != k.Column) {
+			return nil, mismatch
+		}
+		hasExpression = hasExpression || k.Expression != ""
+	}
+	if !hasExpression && (row["no_expression"] != true || row["default_collation"] != true) {
+		return nil, mismatch
+	}
+	// The stored catalog receipt already includes the server's full index
+	// definition, including expressions, key ordering and storage parameters.
+	delete(row, "ordering")
+	delete(row, "storage")
 	return row, nil
 }
 func (m *ManagedFinite) triggerCatalog(ctx context.Context, q Querier, table, name, functionNamespace, function string, kind int, args []string) (any, error) {

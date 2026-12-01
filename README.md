@@ -35,7 +35,7 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 Go 建表已支持字符长度、数值精度、带时区的时间戳和 `interval` 的字段范围。例如，`numeric(12,4)` 会把 `12.34567` 存为 `12.3457`。[Go 列定义示例](docs/USAGE.md#声明字符长度数值精度和时区)
 
 - **业务表列**。一维数组可以声明默认值，例如给 `integer[]` 配置 `[1,2]`，回调插入时省略该列就会写入这两个值。多维数组（例如 `integer[][]`）仍无法通过建表校验。[默认值示例](docs/USAGE.md#为一维数组设置默认值) · [建表对照](docs/RUNTIME_SUPPORT.md#native-schema-declarations)
-- **数据库索引**。普通和唯一 B-tree 索引都支持多列和 `where` 条件。省略索引名称时，Go 按声明中的列顺序，将表名和列名组合成索引名称，例如 `reading_label_index`。例如，把唯一索引限定为 `id > 10` 后，条件之外的行可以有相同的值。仍缺降序与空值位置、哈希索引、表达式索引和 `fillfactor` 等存储参数。[声明条件索引](docs/USAGE.md#只对部分行建立索引) · [建表对照](docs/RUNTIME_SUPPORT.md#native-schema-declarations)
+- **数据库索引**。Go 可以声明 B-tree 和哈希索引，为每个键指定排序方向和空值位置，并设置 `fillfactor` 等存储参数。例如，可用 `lower(label)` 对忽略大小写后的值建立唯一索引，再用 `where` 将约束限定为部分行。索引名称可省略。[Go 索引声明示例](docs/USAGE.md#声明索引方法排序和表达式) · [双库验证](parity/runs/native-index-options/RESULT.md)
 
 **已确认的运行限制是 PGlite 无法立即停止正在执行的长 SQL。** Go 调用方可以用 `context` 取消排队请求，也可以在只读查询或显式事务发送语句后提前返回。引擎会继续计算，直到语句结束并完成事务清理。固定上游使用的 PGlite 0.2.13 在相同类型的 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
 

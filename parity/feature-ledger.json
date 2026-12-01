@@ -95,7 +95,9 @@
         "schema/schema.go",
         "store/store.go",
         "store/managed_finite_activation.go",
-        "schema/array_default.go"
+        "schema/array_default.go",
+        "schema/index.go",
+        "store/index.go"
       ],
       "upstream_sources": [
         "packages/core/src/build/schema.ts",
@@ -105,15 +107,18 @@
       "evidence": [
         "parity/runs/native-partial-indexes/RESULT.md",
         "parity/runs/native-array-defaults/RESULT.md",
-        "parity/runs/native-index-names/RESULT.md"
+        "parity/runs/native-index-names/RESULT.md",
+        "parity/runs/native-index-options/RESULT.md"
       ],
-      "remaining": "All 24 build/schema source cases are mapped and oracle-verified. Known Go declaration gaps include multidimensional arrays, index ordering and null placement, hash and expression indexes, and storage parameters.",
+      "remaining": "All 24 build/schema source cases are mapped and oracle-verified. Multidimensional array declarations remain open.",
       "native_test_files": [
         "store/partial_index_test.go",
         "schema/array_default_test.go",
         "store/array_defaults_test.go",
         "schema/index_names_test.go",
-        "store/index_names_test.go"
+        "store/index_names_test.go",
+        "schema/index_options_test.go",
+        "store/index_options_test.go"
       ]
     },
     {

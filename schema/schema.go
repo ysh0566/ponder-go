@@ -103,21 +103,6 @@ func (c *Column) UnmarshalJSON(data []byte) error {
 	return decoder.Decode(&c.Default)
 }
 
-type Index struct {
-	Name    string   `json:"name,omitempty"`
-	Columns []string `json:"columns"`
-	Unique  bool     `json:"unique,omitempty"`
-	Where   string   `json:"where,omitempty"` // PostgreSQL predicate for a partial index.
-}
-
-// NameFor returns the SQL identifier before PostgreSQL applies its 63-byte limit.
-func (i Index) NameFor(table string) string {
-	if i.Name != "" {
-		return i.Name
-	}
-	return table + "_" + strings.Join(i.Columns, "_") + "_index"
-}
-
 type Table struct {
 	Name             string            `json:"name"`
 	ExportName       string            `json:"exportName,omitempty"`
@@ -332,8 +317,8 @@ func (s Schema) Validate(order Ordering) error {
 			}
 		}
 		for _, i := range t.Indexes {
-			if len(i.Columns) == 0 {
-				return fail("index requires at least one column.")
+			if err := i.validate(cols); err != nil {
+				return fail(err.Error())
 			}
 			name := i.NameFor(t.Name)
 			// Identifiers accepted by this schema are ASCII. PostgreSQL stores
@@ -346,11 +331,6 @@ func (s Schema) Validate(order Ordering) error {
 				return fail(fmt.Sprintf("index name %q is used multiple times.", catalogName))
 			}
 			indexes[catalogName] = true
-			for _, col := range i.Columns {
-				if _, ok := cols[col]; !ok {
-					return fail("index references missing column.")
-				}
-			}
 		}
 	}
 	for _, table := range s.Tables {
