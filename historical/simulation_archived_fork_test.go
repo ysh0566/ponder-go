@@ -30,6 +30,7 @@ type archivedForkRun struct {
 	forkID           uint64
 	siblingHash      string
 	failReplayAfter  string // Optional callback to interrupt after its business writes.
+	failReplayID     string // When set, interrupt only this occurrence of the callback.
 	original, finish map[uint64]store.ManagedLiveHead
 	functions        func() []config.SourceIndexingFunction
 	selectCallbacks  func(*config.SourceIndexingBuild) error
@@ -146,6 +147,15 @@ func (f archivedForkRun) run(t *testing.T, backend string) {
 				functions[i].Fn = indexing.Handler(func(ctx context.Context, args *indexing.HandlerArgs) error {
 					if err := handler(ctx, args); err != nil {
 						return err
+					}
+					if f.failReplayID != "" {
+						id, err := args.Event.EventID()
+						if err != nil {
+							return err
+						}
+						if id != f.failReplayID {
+							return nil
+						}
 					}
 					_, err := args.Context.DB.SQL(ctx, "SELECT 1 / 0")
 					return err

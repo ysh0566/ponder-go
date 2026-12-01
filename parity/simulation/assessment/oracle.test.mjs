@@ -52,6 +52,7 @@ async function reference(lengths, recordBlocks = false) {
   assert.deepEqual(Object.keys(archive).sort(), Object.keys(app.chains).sort());
   const handlers = new Map(ponder.fns.map(({ name, fn }) => [name, fn]));
   const streams = {}, blockStreams = {}, liveStreams = {};
+  let interrupted;
   const rows = await referenceTables("assessment", app.ordering, schemaExports, async db => {
     for (const [name, blocks] of Object.entries(archive)) {
       const chain = { name, ...app.chains[name] };
@@ -76,7 +77,13 @@ async function reference(lengths, recordBlocks = false) {
         assert.equal(row.header.number, spec.startBlock + i);
         if (i > 0) assert.equal(row.header.parentHash, blocks[i - 1].header.hash);
         const blockDigest = recordBlocks ? createHash("sha256") : undefined;
-        for (const { event, eventCallback } of blockEvents(row, chain, callbacks)) {
+        const events = blockEvents(row, chain, callbacks);
+        let interruptAt = -1;
+        if (recordBlocks && name === "optimism" && i === 1) {
+          assert.ok(events.length > 2);
+          interruptAt = 1 + Math.floor(seedrandom(seed + ":optimism-replay")() * (events.length - 2));
+        }
+        for (const [j, { event, eventCallback }] of events.entries()) {
           assert.ok(previous < event.id);
           previous = event.id;
           const location = event.log ? event.log.logIndex : JSON.stringify(event.trace.traceAddress);
@@ -86,6 +93,11 @@ async function reference(lengths, recordBlocks = false) {
           if (i > 0) live?.update(identity);
           if (event.log) logs++; else calls++;
           await handlers.get(eventCallback.name)({ event, context });
+          if (j === interruptAt) {
+            const logs = events.slice(0, j + 1).filter(({ event }) => event.log).length;
+            interrupted = { callback: eventCallback.name, eventID: event.id,
+              stream: { logs, calls: j + 1 - logs, sha256: blockDigest.copy().digest("hex") } };
+          }
         }
         if (blockDigest) {
           (blockStreams[name] ??= []).push({ logs: row.logs.length, calls: row.calls.length, sha256: blockDigest.digest("hex") });
@@ -109,7 +121,7 @@ async function reference(lengths, recordBlocks = false) {
       ? { hash, parentHash, checkpoint: encodeCheckpoint(blockToCheckpoint(block, chain.id, "up")) }
       : { number, hash };
   }
-  return { streams, rows, project, heads, ...(recordBlocks && { blockStreams, liveStreams }) };
+  return { streams, rows, project, heads, ...(recordBlocks && { blockStreams, liveStreams, interrupted }) };
 }
 
 function checkFixture(fileName, result) {
@@ -133,6 +145,7 @@ test("assessment state and live Optimism transfer callbacks", async () => {
     siblingHash: "0x" + createHash("sha256").update("assessment-empty-v1:" + canonical.heads[10].hash).digest("hex"),
     finish: { rows: final.rows, heads: final.heads },
     restored: final.blockStreams.optimism[1],
+    interrupted: final.interrupted,
     afterReopen: final.liveStreams,
   });
 });
