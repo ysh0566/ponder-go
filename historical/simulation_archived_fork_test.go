@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ysh0566/ponder-go/config"
+	"github.com/ysh0566/ponder-go/indexing"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
 )
@@ -27,6 +29,7 @@ type archivedForkRun struct {
 	node             *archiveForkRPC
 	forkID           uint64
 	siblingHash      string
+	failReplayAfter  string // Optional callback to interrupt after its business writes.
 	original, finish map[uint64]store.ManagedLiveHead
 	functions        func() []config.SourceIndexingFunction
 	selectCallbacks  func(*config.SourceIndexingBuild) error
@@ -35,8 +38,8 @@ type archivedForkRun struct {
 
 func (f archivedForkRun) run(t *testing.T, backend string) {
 	t.Helper()
-	build := func() *config.SourceIndexingBuild {
-		b, err := config.BuildRuntimeSourceIndexing(t.Context(), f.project, config.SourceBuildOptions{}, f.functions())
+	build := func(functions []config.SourceIndexingFunction) *config.SourceIndexingBuild {
+		b, err := config.BuildRuntimeSourceIndexing(t.Context(), f.project, config.SourceBuildOptions{}, functions)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +50,7 @@ func (f archivedForkRun) run(t *testing.T, backend string) {
 		}
 		return b
 	}
-	fixture := newManagedFiniteFixture(t, backend, build())
+	fixture := newManagedFiniteFixture(t, backend, build(f.functions()))
 	fixture.options.Owned.Storage.Schema = f.model
 	ns := fixture.options.Owned.Storage.BusinessNamespace
 	sibling := maps.Clone(f.original)
@@ -110,26 +113,67 @@ func (f archivedForkRun) run(t *testing.T, backend string) {
 	if err = r.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	managedInspect(t, fixture, func(db store.Backend) {
-		if err := f.check("cold", ns, func(sql string) ([]map[string]any, error) {
-			rows, err := db.Query(ctx, sql)
-			return rows.Rows, err
-		}); err != nil {
+	checkCold := func(stage string, heads map[uint64]store.ManagedLiveHead) {
+		managedInspect(t, fixture, func(db store.Backend) {
+			if err := f.check(stage, ns, func(sql string) ([]map[string]any, error) {
+				rows, err := db.Query(ctx, sql)
+				return rows.Rows, err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			rows := managedRows(t, db, "SELECT payload::text AS payload FROM "+schema.Quote(ns)+"._ponder_go_live_control WHERE key='control'")
+			var control store.ManagedLiveControl
+			if len(rows) != 1 {
+				t.Fatalf("persisted control: %v", rows)
+			}
+			if err := json.Unmarshal([]byte(fmt.Sprint(rows[0]["payload"])), &control); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "interrupted" && (control.Serving || control.Recoveries != 1) {
+				t.Fatalf("%s control serving=%v recoveries=%d", stage, control.Serving, control.Recoveries)
+			}
+			if !maps.Equal(control.Cursors, heads) || control.Reorgs != 1 {
+				t.Fatalf("%s stored cursors %+v after %d reorgs, want %+v after one reorg", stage, control.Cursors, control.Reorgs, heads)
+			}
+		})
+	}
+	checkCold("cold", sibling)
+	if f.failReplayAfter != "" {
+		functions := f.functions()
+		for i, binding := range functions {
+			if binding.Name == f.failReplayAfter {
+				handler := binding.Fn.(indexing.Handler)
+				functions[i].Fn = indexing.Handler(func(ctx context.Context, args *indexing.HandlerArgs) error {
+					if err := handler(ctx, args); err != nil {
+						return err
+					}
+					_, err := args.Context.DB.SQL(ctx, "SELECT 1 / 0")
+					return err
+				})
+			}
+		}
+		o.Historical.Build = build(functions)
+		o.OpenID = "interrupted-replay"
+		r = runtimeOpen(t, backend, o)
+		f.node.stage.Store(0)
+		_, err := r.Run(ctx)
+		if err == nil || !strings.Contains(err.Error(), "division by zero") || stage != 2 {
+			t.Fatalf("replay at stage %d: %v", stage, err)
+		}
+		if err := r.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
-		rows := managedRows(t, db, "SELECT payload::text AS payload FROM "+schema.Quote(ns)+"._ponder_go_live_control WHERE key='control'")
-		var control store.ManagedLiveControl
-		if len(rows) != 1 {
-			t.Fatalf("persisted control: %v", rows)
-		}
-		if err := json.Unmarshal([]byte(fmt.Sprint(rows[0]["payload"])), &control); err != nil {
+		heads := maps.Clone(sibling)
+		parent := f.node.nodes[f.node.forkChain].byHeight[f.node.forkHeight-1]
+		ancestor, err := runtimeHead(f.forkID, parent.Block)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if !maps.Equal(control.Cursors, sibling) || control.Reorgs != 1 {
-			t.Fatalf("cold stored cursors %+v after %d reorgs", control.Cursors, control.Reorgs)
-		}
-	})
-	o.Historical.Build = build()
+		heads[f.forkID] = ancestor
+		// Restart rewinds the unfinalized sibling before retrying the mint.
+		checkCold("interrupted", heads)
+	}
+	o.Historical.Build = build(f.functions())
 	o.OpenID = "reopened"
 	r = runtimeOpen(t, backend, o)
 	f.node.stage.Store(0)

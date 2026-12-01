@@ -18,7 +18,14 @@ import (
 	"github.com/ysh0566/ponder-go/store"
 )
 
-func TestSimulationBasePaintLiveFork(t *testing.T) {
+func TestSimulationBasePaintLiveFork(t *testing.T) { runBasePaintLiveFork(t, "") }
+
+func TestSimulationBasePaintReplayWriteFailure(t *testing.T) {
+	runBasePaintLiveFork(t, "BasePaintBrush:Transfer")
+}
+
+func runBasePaintLiveFork(t *testing.T, failAfter string) {
+	t.Helper()
 	root := filepath.Join("..", "parity", "simulation", "basepaint")
 	var capture struct {
 		Blocks []map[string]any
@@ -96,7 +103,7 @@ func TestSimulationBasePaintLiveFork(t *testing.T) {
 			var calls [][3]string
 			run := archivedForkRun{
 				buildID: "basepaint-brush-fork", project: project, model: model, node: fork,
-				forkID: 8453, siblingHash: ref.SiblingHash, original: ref.Heads, finish: ref.Finish,
+				failReplayAfter: failAfter, forkID: 8453, siblingHash: ref.SiblingHash, original: ref.Heads, finish: ref.Finish,
 				functions: func() []config.SourceIndexingFunction {
 					calls = nil
 					fns, err := basepaint.Functions(source, func(name, id, tx string) { calls = append(calls, [3]string{name, id, tx}) })
@@ -110,8 +117,13 @@ func TestSimulationBasePaintLiveFork(t *testing.T) {
 					switch stage {
 					case "empty", "cold":
 						want = ref.Empty
+					case "interrupted":
+						want, wantReads = ref.Empty, 2
 					case "restored", "finish":
 						wantReads = 2
+						if failAfter != "" {
+							wantReads++
+						}
 					}
 					if !slices.Equal(calls, [][3]string{ref.Callback}) || reads.Load() != wantReads {
 						return fmt.Errorf("%s: got callbacks %v and %d strength reads, want %v and %d", stage, calls, reads.Load(), ref.Callback, wantReads)

@@ -2165,12 +2165,14 @@ python3 parity/simulation/basepaint/capture.py --page-size 1000
 
 ```sh
 export PONDER_M44_TEST_ROOT="$(mktemp -d)"
-go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationBasePaintLiveFork$' ./historical
+go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationBasePaint(LiveFork|ReplayWriteFailure)$' ./historical
 ```
 
 Base 第 2,385,595 块铸造了 1 号画笔。Go 回调在事件区块读取画笔强度，写入持有人和画笔。测试用同高度的空块替换它，并让第一次读取替换链头返回 HTTP 503。重试成功后，写入器撤销这两行。关闭写入器后，通过新的数据库连接仍应只读到初始化时的 `global` 行。
 
 重启同一部署并恢复原链，索引器应只重放一次铸造事件。`brush.strength` 和 `brush.strength_remaining` 均恢复为 5,000，下一个空块将检查点推进到 2,385,596。测试在每个阶段比较八张表的全部行。[区块、回调和验证记录](../parity/runs/native-basepaint-live-fork/RESULT.md)
+
+第二个用例在原链回来的第一次重放中，让铸造回调完成画笔和账户写入，然后在同一事务里执行 `SELECT 1 / 0`。关闭写入器后，用新连接检查八张表，此时只有初始化的 `global` 行，业务游标位于共同祖先 2,385,594。再次打开同一部署，Go 回调重新读取 `strengths(1)` 并提交画笔和账户，随后跟到 2,385,596。[回滚与重试验收](../parity/runs/native-basepaint-replay-write/RESULT.md)
 
 ## 复现双库在分叉期间的进程恢复
 
