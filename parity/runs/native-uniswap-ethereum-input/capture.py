@@ -1,4 +1,4 @@
-"""Archive Ethereum PoolManager logs over Ponder 0.18.2's inclusive benchmark range."""
+"""Verify a PoolManager log archive over a pinned Ponder 0.18.2 benchmark range."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gzip
@@ -14,8 +14,13 @@ import urllib.error
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "simulation"))
 from raw_rpc import Endpoint, request
 
-START, END, WINDOW = 21_700_000, 22_500_000, 10_000
-ADDRESS = "0x000000000004444c5dc75cb358380d2e3de08a90"
+# Chain ID, inclusive range, PoolManager address and public archive endpoint.
+NETWORKS = {
+    "ethereum": (1, 21_700_000, 22_500_000, "0x000000000004444c5dc75cb358380d2e3de08a90",
+                 "https://mainnet.gateway.tenderly.co"),
+    "unichain": (130, 0, 15_500_000, "0x1f98400000000000000000000000000000000004",
+                 "https://unichain.gateway.tenderly.co"),
+}
 INITIALIZE = "0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438"
 SWAP = "0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f"
 WORD = re.compile(r"0x[0-9a-f]{64}")
@@ -49,8 +54,8 @@ def header(node, height):
     return [height, block["hash"], block["parentHash"], int(block["timestamp"], 16)]
 
 
-def get_logs(node, lo, hi):
-    criteria = {"fromBlock": hex(lo), "toBlock": hex(hi), "address": ADDRESS, "topics": [list(LAYOUT)]}
+def get_logs(node, address, lo, hi):
+    criteria = {"fromBlock": hex(lo), "toBlock": hex(hi), "address": address, "topics": [list(LAYOUT)]}
     try:
         logs = fetch(node, "eth_getLogs", [criteria])
     except (ValueError, urllib.error.HTTPError) as err:
@@ -59,7 +64,9 @@ def get_logs(node, lo, hi):
             if err.code not in (400, 413):
                 raise
             reason = "size" if err.code == 413 else err.read(4096).decode(errors="replace")
-        if lo == hi or not any(word in reason.lower() for word in ("limit", "size", "range", "too many")):
+        reason = reason.lower()
+        capped = any(word in reason for word in ("limit", "size", "range", "too many", "too large", "query returned more than"))
+        if lo == hi or not capped:
             raise
     else:
         if len(logs) < 10_000:
@@ -67,14 +74,14 @@ def get_logs(node, lo, hi):
         if lo == hi:
             raise ValueError(f"cannot verify completeness at {lo}")
     mid = (lo + hi) // 2
-    return get_logs(node, lo, mid) + get_logs(node, mid + 1, hi)
+    return get_logs(node, address, lo, mid) + get_logs(node, address, mid + 1, hi)
 
 
-def normalized(node, lo, hi):
+def normalized(node, address, lo, hi):
     groups = {}
-    for log in get_logs(node, lo, hi):
+    for log in get_logs(node, address, lo, hi):
         height = int(log["blockNumber"], 16)
-        if not lo <= height <= hi or log["removed"] is not False or log["address"].lower() != ADDRESS:
+        if not lo <= height <= hi or log["removed"] is not False or log["address"].lower() != address:
             raise ValueError(f"unexpected log at {height}")
         block_hash, stamp = log["blockHash"], log.get("blockTimestamp")
         if height not in groups:
@@ -142,8 +149,8 @@ def verify_window(path, lo, hi, expected):
     return actual
 
 
-def window(node, directory, lo, expected):
-    hi = min(END, lo + WINDOW - 1)
+def window(node, directory, address, expected, request_blocks):
+    lo, hi = expected["from"], expected["to"]
     path = directory / f"{lo}-{hi}.jsonl.gz"
     if node is None or path.exists():
         return verify_window(path, lo, hi, expected)
@@ -154,8 +161,8 @@ def window(node, directory, lo, expected):
     try:
         with gzip.open(pending, "wb", compresslevel=4) as out:
             out.write(record([first, last]))
-            for begin in range(lo, hi + 1, 1000):
-                for block in normalized(node, begin, min(hi, begin + 999)):
+            for begin in range(lo, hi + 1, request_blocks):
+                for block in normalized(node, address, begin, min(hi, begin + request_blocks - 1)):
                     out.write(record(block))
         result = verify_window(pending, lo, hi, expected)
         pending.replace(path)
@@ -168,25 +175,40 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("directory", type=Path)
     cli.add_argument("--verify-only", action="store_true", help="verify every window offline against the published manifest")
+    cli.add_argument("--chain", choices=NETWORKS, default="ethereum")
+    cli.add_argument("--request-blocks", type=int, help="maximum heights per log request")
     args = cli.parse_args()
+    if args.request_blocks is not None and args.request_blocks < 1:
+        cli.error("--request-blocks must be positive")
+    chain_id, first, last, address, default_rpc = NETWORKS[args.chain]
+    proof = Path(__file__).resolve().parents[1] / f"native-uniswap-{args.chain}-input"
+    manifest = json.loads((proof / "manifest.json").read_text())
+    windows = manifest["windows"]
+    if (manifest["chainId"] != chain_id or manifest["address"] != address or manifest["topics"] != list(LAYOUT)
+            or not windows or windows[0]["from"] != first or windows[-1]["to"] != last
+            or any(w["to"] < w["from"] for w in windows)):
+        raise ValueError("unexpected benchmark manifest")
+    for left, right in zip(windows, windows[1:]):
+        if left["to"] + 1 != right["from"] or left["lastHash"] != right["firstParent"]:
+            raise ValueError(f"disconnected boundary at {right['from']}")
     node = None
     if not args.verify_only:
         args.directory.mkdir(parents=True, exist_ok=True)
-        node = Endpoint(os.environ.get("PONDER_RPC_URL_1") or "https://mainnet.gateway.tenderly.co", 0.4)
-        if int(fetch(node, "eth_chainId", []), 16) != 1:
-            raise ValueError("expected Ethereum mainnet")
-    published = json.loads(Path(__file__).with_name("manifest.json").read_text())
-    expected = {item["from"]: item for item in published["windows"]}
-    windows = []
+        node = Endpoint(os.environ.get(f"PONDER_RPC_URL_{chain_id}") or default_rpc, 0.4)
+        if int(fetch(node, "eth_chainId", []), 16) != chain_id:
+            raise ValueError(f"expected chain ID {chain_id}")
+
+    def check(item):
+        # Sparse Unichain windows can be fetched with one address-filtered request.
+        # Use shorter ranges for dense windows to bound each RPC response.
+        total = item["initialize"] + item["swap"]
+        span = item["to"] - item["from"] + 1
+        request_blocks = args.request_blocks or max(1, span * 1000 // max(total, 1000))
+        return window(node, args.directory, address, item, request_blocks)
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for item in pool.map(lambda lo: window(node, args.directory, lo, expected[lo]), range(START, END + 1, WINDOW)):
-            if windows and windows[-1]["lastHash"] != item["firstParent"]:
-                raise ValueError(f"disconnected boundary at {item['from']}")
-            windows.append(item)
+        for item in pool.map(check, windows):
             print(item["from"], item["to"], item["initialize"], item["swap"], flush=True)
-    manifest = {"chainId": 1, "address": ADDRESS, "topics": list(LAYOUT), "windows": windows}
-    if manifest != published:
-        raise ValueError("archive differs from the published manifest")
     print(f"Verified {len(windows)} windows.")
 
 
