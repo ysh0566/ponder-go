@@ -30,11 +30,11 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 本清单覆盖用 Go 编写、运行和查询新索引器的功能，数据库按当前格式验收。用 Go 新写索引器，普通入口 `runtime.NewIndexer` 已支持默认多链、Isolated 和 Omnichain 的历史回填、持续追块和重组恢复。使用编译后的 Go 来源配置时可选 `runtime.NewIndexerFromSource`。两个入口都使用 `runtime.Handler`。[运行模式矩阵](docs/RUNTIME_SUPPORT.md) · [选择运行入口](docs/USAGE.md#选择-go-索引器的运行入口)
 
-还有两项运行能力待补齐。一项是在 PGlite 引擎内中止正在执行的 SQL，另一项是让新部署在恢复工厂子地址和读取事件源调用轨迹时复用缓存。恢复、参考应用、性能、服务商和全量回归的验收进度也列在下表。
+跨部署缓存仍需覆盖工厂子地址恢复和事件源调用轨迹。另有一项 PGlite 引擎限制。在 Go 和 Ponder 0.18.2 上，相同的 CPU 密集写入都超过了已设置的 SQL 时限并执行完毕。下表也列出了恢复、参考应用、性能、服务商和全量回归的验收进度。
 
 | 类别 | 项目 | 已验证到哪里，还差什么 |
 | --- | --- | --- |
-| 运行限制 | PGlite 长查询 | 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md) |
+| 引擎限制 | PGlite 长查询 | 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。在相同的 25 毫秒时限下，原生 PostgreSQL 中止了测试写入，Go 和上游的 PGlite 0.2.13 都执行完毕。[同一条 SQL 的对照结果](parity/runs/native-engine-timeout/RESULT.md) · [PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md) |
 | 缓存复用 | 新部署从旧部署预热 | 默认多链、Isolated 和 Omnichain 的双库索引器均可在历史回填时复用已确认的静态合约日志，之后可持续追块。新部署也可独立复用回调按区块号读取的已确认 RPC 结果，例如余额和合约调用。双库的三种排序还可在已确认的历史回填中复用工厂子地址注册记录。默认多链和 Isolated 从工厂起始高度复用所有父地址都已扫过的连续区间。实时分叉重建和事件源的调用轨迹仍会查询节点。[复用工厂注册记录](docs/USAGE.md#为已确认的历史回填复用工厂子地址) · [复用回调查链结果](docs/USAGE.md#为新部署复用已确认的回调-rpc-结果) · [复用范围与示例](docs/USAGE.md#为新部署复用已确认的静态日志缓存) |
 | 恢复验收 | 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
 | 应用验收 | 参考应用 | 8 个应用均已在 PostgreSQL 和 PGlite 上完成固定历史区间的逐表对账。8 个应用现均已在两种数据库上验证过至少一种实时分叉与重启场景。`super-assessment` 的三链用例在撤销 Base 铸造时保留 Ethereum 的 3 条调用轨迹，重启恢复原链后逐行核对六张表。更多随机种子和故障组合仍待验证。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification) · [三链分叉复现](docs/USAGE.md#复现-super-assessment-的三链分叉与重启) · [BasePaint 分叉复现](docs/USAGE.md#复现-basepaint-首支画笔的分叉与重启) |
