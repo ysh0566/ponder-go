@@ -202,3 +202,70 @@ test("derive a lower replacement head from the published deep reorg schedule", a
   if (process.env.PONDER_WRITE_REFERENCE === "1") fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
   else assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));
 });
+
+test("derive repeated RPC failures and committed ERC-20 rows for a multichain restart", async () => {
+  const seed = "f9ecd61178de5a6b2fcdee26f836dd23ed8ffd8b3d50f33f72ee62e84acf97ef";
+  const choice = (options, tag) => options[Math.floor(seedrandom(seed + tag)() * options.length)];
+  const ordering = choice(["multichain", "omnichain"], "ordering");
+  process.env.ORDERING = ordering;
+  const { default: app } = await import("@app/ponder.config.ts?repeated-rpc");
+  assert.equal(app.ordering, ordering);
+  const { mainnet } = JSON.parse(gunzipSync(fs.readFileSync(path.join(here, "archive.json.gz"))));
+  const start = 13_145_877, end = 13_145_975;
+  const blocks = mainnet.blocks.filter((block) => Number(block.number) >= start && Number(block.number) <= end);
+  assert.equal(blocks.length, end - start + 1);
+  const headers = new Map(blocks.map((b) => [b.number, b]));
+  const logs = mainnet.logs.filter((log) => headers.has(log.blockNumber));
+  const failures = {};
+  const appEntry = path.join(upstream, "simulation-test/src/index.ts");
+  const errorRate = choice([0, 0.02, 0.05], "rpc-error-rate");
+  await referenceTables("erc20-retry-rpc", ordering, schemaExports, async () => {}, async (client) => {
+    await client.query('CREATE SCHEMA rpc_cache');
+    await client.query('CREATE TABLE rpc_cache."eth_getBlock" (chain_id bigint NOT NULL, number bigint NOT NULL, hash text NOT NULL, body jsonb NOT NULL, PRIMARY KEY (chain_id, number))');
+    const { drizzle } = req("drizzle-orm/node-postgres");
+    vi.resetModules();
+    vi.doMock(appEntry, () => ({
+      DB: drizzle(client, { casing: "snake_case" }), SEED: seed, SIM_PARAMS: { RPC_ERROR_RATE: errorRate },
+      APP: undefined, IS_REALTIME: true, restart: () => assert.fail("unexpected shutdown"),
+    }));
+    try {
+      const { sim } = await import("@erc20-rpc-sim");
+      const transport = sim(() => ({ request: async ({ params }) => headers.get(params[0]) }))({ chain: { id: 1 } });
+      for (const block of blocks) {
+        const body = { method: "eth_getBlockByNumber", params: [block.number, true] };
+        let attempts = 0;
+        for (;;) {
+          try {
+            const result = await transport.request(body);
+            assert.equal(result.hash, block.hash);
+            break;
+          } catch (error) {
+            if (!error.message.includes("Simulated error") || ++attempts > 10) throw error;
+          }
+        }
+        if (attempts) failures[block.number] = attempts;
+      }
+    } finally {
+      vi.doUnmock(appEntry);
+      vi.resetModules();
+    }
+  });
+  const failedBlock = blocks.find((b) => failures[b.number] === 2 && logs.filter((l) => l.blockNumber === b.number).length >= 4);
+  assert.ok(failedBlock);
+  const failedLogs = logs.filter((log) => log.blockNumber === failedBlock.number);
+  const ids = failedLogs.map((log) => encodeCheckpoint({ blockTimestamp: BigInt(failedBlock.timestamp), chainId: 1,
+    blockNumber: BigInt(failedBlock.number), transactionIndex: BigInt(log.transactionIndex), eventType: EVENT_TYPES.logs, eventIndex: BigInt(log.logIndex) }));
+  // Inject the SQL fault in the third callback after the node has recovered.
+  const committedLogs = logs.slice(0, logs.indexOf(failedLogs[2]));
+  const abi = app.contracts.ERC20.abi;
+  const result = {
+    seed, ordering, start, end, failedHeight: Number(failedBlock.number), errorRate,
+    reorgWindow: choice([0, 0, 50, 100, 250, 300], "unfinalized-blocks"),
+    cacheRpcRequests: choice([true, false], "cache-rpc-requests"), failures, ids,
+    beforeRestart: await snapshot({ blocks, logs: committedLogs }, abi, ordering, end),
+    finished: await snapshot({ blocks, logs }, abi, ordering, end),
+  };
+  const file = path.join(here, "repeated-rpc.json");
+  if (process.env.PONDER_WRITE_REFERENCE === "1") fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
+  else assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));
+});

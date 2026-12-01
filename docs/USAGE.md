@@ -2035,6 +2035,14 @@ go test -tags simulation -p 1 -count=1 -v -timeout=1h -run '^TestSimulationRefer
 
 测试先让索引器追上高度 13,145,019，再发布新的链头。高度 13,145,021 的第一次 RPC 读取失败并重试。区块 13,145,159 包含三个事件，第二个回调写入业务数据后触发 SQL 错误。重启时已保存该区块的头，而业务检查点停在第一个事件。新的索引器从第二个事件继续，追到 13,147,000 后逐行核对全部四张表。[实时恢复验收](../parity/runs/native-erc20-live-restart/RESULT.md)
 
+要检查同一高度连续两次 RPC 失败后，Go 回调又遇到数据库错误时从哪里恢复，可以使用随仓库提供的 99 个主网区块。沿用上方的测试库配置，从仓库根目录执行以下命令。
+
+```sh
+go test -tags simulation -p 1 -count=1 -v -timeout=10m -run '^TestSimulationERC20RepeatedRPCRestart$' ./runtime
+```
+
+在第 13,145,958 块，Go 写完第二条转账，随后一条授权回调触发 SQL 错误。重新打开数据库时可查到已提交的 98 条转账和 19 条授权记录。重启后索引器从授权回调继续，追至第 13,145,975 块后，四张表的全部 192 行与参考数据一致。[各表行数与故障高度](../parity/runs/native-erc20-repeated-rpc/RESULT.md)
+
 要复现 ERC-20 实时分叉，运行下面的用例。它使用上游公开种子选出的两个主网高度，配套归档随仓库提供。
 
 ```sh
