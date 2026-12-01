@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { buildEvents, decodeEvents } from "@/runtime/events.js";
+import { blockToCheckpoint, encodeCheckpoint } from "@/utils/checkpoint.js";
 import { ponder } from "ponder:registry";
 import * as schemaExports from "@app/ponder.schema.ts";
 import "@app/src/index.ts";
@@ -37,7 +38,7 @@ function blockEvents(row, chain, callbacks) {
   return events;
 }
 
-test.each(["reference.json", "reference-first-block.json"])("assessment callback streams and state %s", async fileName => {
+async function reference(lengths, recordBlocks = false) {
   const options = ["multichain", "omnichain", "experimental_isolated"];
   process.env.ORDERING = options[Math.floor(options.length * seedrandom(seed + "ordering")())];
   const { default: app } = await import("@app/ponder.config.ts");
@@ -50,7 +51,7 @@ test.each(["reference.json", "reference-first-block.json"])("assessment callback
   const archive = JSON.parse(gunzipSync(fs.readFileSync(path.join(here, "archive.json.gz"))));
   assert.deepEqual(Object.keys(archive).sort(), Object.keys(app.chains).sort());
   const handlers = new Map(ponder.fns.map(({ name, fn }) => [name, fn]));
-  const streams = {};
+  const streams = {}, blockStreams = {}, liveStreams = {};
   const rows = await referenceTables("assessment", app.ordering, schemaExports, async db => {
     for (const [name, blocks] of Object.entries(archive)) {
       const chain = { name, ...app.chains[name] };
@@ -68,22 +69,31 @@ test.each(["reference.json", "reference-first-block.json"])("assessment callback
       });
       await handlers.get("weth9:setup")({ context });
       const digest = createHash("sha256");
+      const live = recordBlocks ? createHash("sha256") : undefined;
       let logs = 0, calls = 0, previous = "";
-      const selected = fileName === "reference-first-block.json" ? blocks.slice(0, 1) : blocks;
+      const selected = blocks.slice(0, lengths?.[name] ?? blocks.length);
       for (const [i, row] of selected.entries()) {
         assert.equal(row.header.number, spec.startBlock + i);
         if (i > 0) assert.equal(row.header.parentHash, blocks[i - 1].header.hash);
+        const blockDigest = recordBlocks ? createHash("sha256") : undefined;
         for (const { event, eventCallback } of blockEvents(row, chain, callbacks)) {
           assert.ok(previous < event.id);
           previous = event.id;
           const location = event.log ? event.log.logIndex : JSON.stringify(event.trace.traceAddress);
-          digest.update([eventCallback.name, event.id, event.transaction.hash, location].join("|") + "\n");
+          const identity = [eventCallback.name, event.id, event.transaction.hash, location].join("|") + "\n";
+          digest.update(identity);
+          blockDigest?.update(identity);
+          if (i > 0) live?.update(identity);
           if (event.log) logs++; else calls++;
           await handlers.get(eventCallback.name)({ event, context });
+        }
+        if (blockDigest) {
+          (blockStreams[name] ??= []).push({ logs: row.logs.length, calls: row.calls.length, sha256: blockDigest.digest("hex") });
         }
       }
       assert.ok(logs > 0 && calls > 0);
       streams[name] = { logs, calls, sha256: digest.digest("hex") };
+      if (live) liveStreams[name] = { logs: logs - blocks[0].logs.length, calls: calls - blocks[0].calls.length, sha256: live.digest("hex") };
     }
   }, async client => (await client.query("SELECT * FROM public.state ORDER BY chain_id")).rows);
   // Preserve declaration order and pin finality to the end of the replayed window.
@@ -92,12 +102,37 @@ test.each(["reference.json", "reference-first-block.json"])("assessment callback
   for (const [name, chain] of Object.entries(project.chains)) {
     Object.assign(chain, { rpc: "http://assessment.invalid/" + name, reorgWindow: 0, cacheRpcRequests: false });
     const range = project.contracts.weth9.chain[name];
-    if (fileName === "reference-first-block.json") range.endBlock = range.startBlock;
-    const { number, hash } = archive[name][range.endBlock - range.startBlock].header;
-    heads[chain.id] = { number, hash };
+    if (lengths) range.endBlock = range.startBlock + lengths[name] - 1;
+    const { number, hash, parentHash, timestamp } = archive[name][range.endBlock - range.startBlock].header;
+    const block = { number: "0x" + number.toString(16), timestamp: "0x" + timestamp.toString(16) };
+    heads[chain.id] = recordBlocks
+      ? { hash, parentHash, checkpoint: encodeCheckpoint(blockToCheckpoint(block, chain.id, "up")) }
+      : { number, hash };
   }
-  const result = { streams, rows, project, heads };
+  return { streams, rows, project, heads, ...(recordBlocks && { blockStreams, liveStreams }) };
+}
+
+function checkFixture(fileName, result) {
   const file = path.join(here, fileName);
   if (process.env.PONDER_WRITE_REFERENCE === "1") fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
   else assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));
+}
+
+const first = { mainnet: 1, optimism: 1, base: 1 };
+test.each(["reference.json", "reference-first-block.json"])("assessment callback streams and state %s", async fileName => {
+  checkFixture(fileName, await reference(fileName === "reference-first-block.json" ? first : undefined));
+});
+
+test("assessment state and live Optimism transfer callbacks", async () => {
+  const canonical = await reference({ ...first, optimism: 2 }, true);
+  const final = await reference({ ...first, optimism: 3 }, true);
+  final.project.chains.optimism.reorgWindow = 1;
+  checkFixture("live-fork.json", {
+    project: final.project,
+    canonical: { rows: canonical.rows, streams: canonical.streams, heads: canonical.heads },
+    siblingHash: "0x" + createHash("sha256").update("assessment-empty-v1:" + canonical.heads[10].hash).digest("hex"),
+    finish: { rows: final.rows, heads: final.heads },
+    restored: final.blockStreams.optimism[1],
+    afterReopen: final.liveStreams,
+  });
 });

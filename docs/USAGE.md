@@ -1909,6 +1909,17 @@ go test -tags 'simulation assessmentarchive' -p 1 -count=1 -timeout=2h -v -run '
 
 完整区间测试使用双库的已最终确认历史回填入口，从本地 HTTP 服务读取保存的响应。PostgreSQL 和 PGlite 分别使用新建的命名空间。测试核对每条链在 RPC 上的结束区块哈希、回调数量和顺序、关闭数据库后重新读取的扫描检查点，以及业务表的全部字段。Optimism 最后一条匹配日志位于 136,213,549 块，运行器处理到 136,213,550 块。已写入的业务行和扫描结束位置分别核对。[固定参考结果](../parity/simulation/assessment/reference.json)
 
+### 复现 assessment 的 Optimism 分叉与重启
+
+沿用上面的测试数据库和 PGlite 驱动设置，从仓库根目录运行。三条链所需的 RPC 响应都在仓库里，测试通过本地 HTTP 服务回放。
+
+```sh
+export PONDER_M44_TEST_ROOT="$(mktemp -d)"
+go test -tags simulation -p 1 -count=1 -timeout=12m -v -run '^TestSimulationAssessmentLiveFork$' ./historical
+```
+
+测试将 Optimism 第 136,213,301 块替换为空块，第一次读取新链头时返回 HTTP 503。重试成功后，`state` 中的最后一条转账应退回 136,213,300 块，持久化扫描检查点应指向 136,213,301 块的替换哈希。测试关闭写入器，用新连接读取两者，再打开同一部署恢复原分支。最后会核对三条链的检查点、业务表的全部字段，以及重启后 Optimism 的 6 条日志和 5 次 `transfer()` 调用顺序。[分叉记录与上游参考值](../parity/runs/native-assessment-live-fork/RESULT.md)
+
 ## 复现 Uniswap V3 Flash 历史对账
 
 从仓库根目录运行下列命令。需要 Go 1.25 或以上版本、已安装的 PGlite 驱动，以及指向测试专用 PostgreSQL 数据库的 `PONDER_TEST_POSTGRES`。Go 测试从 CLI 生成 `uniswap-v3-flash` 项目，使用仓库内的历史记录，可以离线回放链上事件。
