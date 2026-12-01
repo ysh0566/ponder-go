@@ -416,7 +416,7 @@ func (r *RuntimeRunner) liveChainSource(work context.Context, i int, requester r
 	realtimeChain := source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(chain["name"]), ReorgWindow: window, PollingInterval: uint64(max(1, schedule.interval.Milliseconds()))}
 	syncer, e := source.NewManagedSourceRealtimeSync(requester, child, final, retained, filters, realtimeChain)
 	if e == nil && r.options.FactorySources {
-		syncer, e = source.RestoreManagedFactoryBranch(work, requester, child, final, retained, filters, realtimeChain)
+		syncer, e = source.RestoreManagedFactoryBranchWithCache(work, requester, child, final, retained, filters, realtimeChain, r.factoryLogCache(chain))
 		if errors.Is(e, source.ErrManagedFactoryAcquisition) {
 			e = &runtimeLiveFetchError{id, e}
 		}

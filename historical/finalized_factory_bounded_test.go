@@ -2,6 +2,7 @@ package historical
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"testing"
@@ -66,6 +67,12 @@ func TestSeedBoundedFactoryDiscovery(t *testing.T) {
 				donorOpts, _ := options("donor")
 				donor := runtimeOpen(t, backend, donorOpts)
 				run(donor)
+				// Reopening its durable cursor warms hash-addressed discovery
+				// responses, including blocks on which no child was born.
+				closeWriter(donor)
+				donorOpts.OpenID = "warm-factory-recovery"
+				donor = runtimeOpen(t, backend, donorOpts)
+				run(donor)
 				f := donor.build.EventCallbacks[0][0]["filter"].(filter.Object)
 				parent := filter.GetFilterFactories(f)[0]
 				withSeedTestSync(t, donor, func(ctx context.Context, s *store.SourceSyncStore) error {
@@ -89,6 +96,31 @@ func TestSeedBoundedFactoryDiscovery(t *testing.T) {
 				if err := target.SeedFinalizedFactoryDiscovery(ctx, donor, 1); err != nil {
 					t.Fatal(err)
 				}
+				if err := target.SeedFinalizedRPCResults(ctx, donor, 1); err != nil {
+					t.Fatal(err)
+				}
+				withSeedTestSync(t, target, func(ctx context.Context, s *store.SourceSyncStore) error {
+					filterParams := filter.MergeLogFiltersToBlockRequest(nil, []filter.Object{parent}).(filter.Object)
+					var requests []any
+					for height := uint64(1); height <= 3; height++ {
+						query := filter.Object{"address": filterParams["address"], "topics": filterParams["topics"], "blockHash": node.canonical[1][height]["hash"]}
+						requests = append(requests, filter.Object{"method": "eth_getLogs", "params": []any{query}})
+					}
+					rows, err := s.GetRPCRawRequestResults(ctx, 1, requests)
+					if err != nil {
+						return err
+					}
+					for i, want := range []int{0, 1, 0} {
+						var logs []filter.Object
+						if rows[i] == nil || json.Unmarshal([]byte(*rows[i]), &logs) != nil || logs == nil || len(logs) != want {
+							return fmt.Errorf("imported discovery logs at height %d: %v", i+1, logs)
+						}
+						if want == 1 && (logs[0]["address"] != factoryParent || logs[0]["blockHash"] != node.canonical[1][uint64(i+1)]["hash"]) {
+							return fmt.Errorf("imported a different factory registration: %v", logs[0])
+						}
+					}
+					return nil
+				})
 				closeWriter(donor)
 				closeWriter(target)
 				// The two parent fragments cover different ends. Discovery at
@@ -105,16 +137,19 @@ func TestSeedBoundedFactoryDiscovery(t *testing.T) {
 				opts.OpenID = "cold-reopen"
 				var mu sync.Mutex
 				counts := map[uint64]map[string]int{1: {}, 2: {}}
+				hashReads := map[uint64]map[string]int{1: {}, 2: {}}
 				node.mu.Lock()
 				node.gate = func(_ context.Context, id uint64, method string, params []any) error {
 					if method == "eth_getLogs" {
 						query := params[0].(map[string]any)
-						if fmt.Sprint(query["topics"]) == "["+factoryCreated+"]" {
+						if topics := fmt.Sprint(query["topics"]); topics == "["+factoryCreated+"]" || topics == "[["+factoryCreated+"]]" {
+							mu.Lock()
 							if from, ranged := query["fromBlock"].(string); ranged {
-								mu.Lock()
 								counts[id][from]++
-								mu.Unlock()
+							} else if hash, ok := query["blockHash"].(string); ok {
+								hashReads[id][hash]++
 							}
+							mu.Unlock()
 						}
 					}
 					return nil
@@ -123,10 +158,17 @@ func TestSeedBoundedFactoryDiscovery(t *testing.T) {
 				target = runtimeOpen(t, backend, opts)
 				run(target)
 				closeWriter(target)
+				opts.OpenID = "recover-finalized-cursor"
+				target = runtimeOpen(t, backend, opts)
+				run(target)
+				closeWriter(target)
 				mu.Lock()
 				defer mu.Unlock()
 				if len(counts[1]) != 1 || counts[1]["0x3"] == 0 || counts[2]["0x1"] == 0 || counts[2]["0x2"] == 0 || counts[2]["0x3"] == 0 {
 					t.Fatalf("cached and uncached factory queries: %v", counts)
+				}
+				if len(hashReads[1]) != 0 || len(hashReads[2]) != 3 {
+					t.Fatalf("hash-addressed factory lookups across recovery: %v", hashReads)
 				}
 				factoryBusinessRows(t, fixture, boundedFactoryLogs(map[uint64]string{1: "old", 2: "old"}))
 			})

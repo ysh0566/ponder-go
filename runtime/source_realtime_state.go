@@ -53,6 +53,7 @@ type sourceRealtimeData struct {
 	children     []SourceRealtimeFragmentChildren
 }
 type SourceRealtimeSync struct {
+	recoveryLogs     func(context.Context, filter.Object) ([]filter.Object, error)
 	requester        rpc.Requester
 	actions          *rpc.Actions
 	children         *SourceHistoricalChildren

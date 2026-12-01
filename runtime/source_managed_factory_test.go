@@ -296,3 +296,123 @@ func TestManagedFactoryHistoricalLogIdentity(t *testing.T) {
 		})
 	}
 }
+
+type factoryBranchTestCache struct {
+	rows map[string]store.SourceRPCRawResult
+}
+
+func (c *factoryBranchTestCache) GetRPCRawRequestResults(_ context.Context, chain uint64, requests []any) ([]*string, error) {
+	key, err := store.SourceRPCRequestHash(requests[0])
+	if err != nil {
+		return nil, err
+	}
+	row, ok := c.rows[fmt.Sprintf("%d/%s", chain, key)]
+	if !ok {
+		return []*string{nil}, nil
+	}
+	return []*string{&row.Result}, nil
+}
+
+func (c *factoryBranchTestCache) InsertRPCRawRequestResults(_ context.Context, chain uint64, rows []store.SourceRPCRawResult) error {
+	for _, row := range rows {
+		key, err := store.SourceRPCRequestHash(row.Request)
+		if err != nil {
+			return err
+		}
+		c.rows[fmt.Sprintf("%d/%s", chain, key)] = row
+	}
+	return nil
+}
+
+func TestManagedFactoryRecoveryLogCache(t *testing.T) {
+	factory := managedFactoryFilter()
+	filters := []filter.Object{{"type": "log", "address": factory, "fromBlock": uint64(1), "toBlock": uint64(5)}}
+	cache := &factoryBranchTestCache{rows: map[string]store.SourceRPCRawResult{}}
+	original := realtimeControlBlock(3)
+	replacement := realtimeControlBlock(3)
+	replacement["hash"] = "0x" + strings.Repeat("b", 64)
+	base := &managedFactoryProvider{}
+	logReads, headerReads := 0, 0
+	badReply := ""
+	requester := sourceHistoricalTestRequester(func(ctx context.Context, m string, p, out any) error {
+		params := p.([]any)
+		if m == "eth_getBlockByHash" {
+			headerReads++
+			if params[0] == replacement["hash"] {
+				return sourceHistoricalTestResult(replacement, out)
+			}
+		}
+		if m == "eth_getLogs" {
+			logReads++
+			query := params[0].(filter.Object)
+			if query["blockHash"] == replacement["hash"] {
+				var logs []filter.Object
+				if err := base.Call(ctx, m, []any{filter.Object{"blockHash": original["hash"]}}, &logs); err != nil {
+					return err
+				}
+				logs[0]["blockHash"] = replacement["hash"]
+				logs[0]["removed"] = badReply == "removed"
+				logs[0]["topics"] = []any{factory["eventSelector"], "0x" + strings.Repeat("0", 24) + strings.Repeat("4", 40)}
+				if badReply == "missing child" {
+					logs[0]["topics"] = []any{factory["eventSelector"]}
+				}
+				return sourceHistoricalTestResult(logs, out)
+			}
+		}
+		return base.Call(ctx, m, p, out)
+	})
+	restore := func(tip filter.Object) ([]filter.ChildAddress, error) {
+		child := NewSourceHistoricalChildren([]SourceFactoryChildren{{ID: "factory-a"}})
+		_, err := RestoreManagedFactoryBranchWithCache(t.Context(), requester, child, realtimeControlBlock(2), []filter.Object{tip}, filters, SourceRealtimeChain{ID: 1}, cache)
+		rows, _ := child.Entries("factory-a")
+		return rows, err
+	}
+	initial, err := restore(original)
+	if err != nil || len(initial) != 2 || logReads != 3 || len(cache.rows) != 3 {
+		t.Fatalf("cold reads %d, cache %d, births %v: %v", logReads, len(cache.rows), initial, err)
+	}
+	for _, row := range cache.rows {
+		if row.BlockNumber == nil || *row.BlockNumber < 1 || *row.BlockNumber > 3 {
+			t.Fatalf("missing import height: %+v", row)
+		}
+	}
+	headers := headerReads
+	warm, err := restore(original)
+	if err != nil || !reflect.DeepEqual(warm, initial) || logReads != 3 || headerReads <= headers {
+		t.Fatalf("warm reads %d, headers %d, births %v: %v", logReads, headerReads, warm, err)
+	}
+	for _, failure := range []string{"removed", "missing child"} {
+		badReply = failure
+		if _, err := restore(replacement); err == nil || len(cache.rows) != 3 {
+			t.Fatalf("cached invalid replacement log (%s): %v", failure, err)
+		}
+	}
+	badReply = ""
+	fork, err := restore(replacement)
+	if err != nil || len(fork) != 2 || fork[0] != initial[0] || fork[1].Address != "0x"+strings.Repeat("4", 40) || logReads != 6 || len(cache.rows) != 4 {
+		t.Fatalf("replacement reads %d, births %v: %v", logReads, fork, err)
+	}
+	for key, row := range cache.rows {
+		if *row.BlockNumber == 2 {
+			row.Result = "null"
+			cache.rows[key] = row
+		}
+		if *row.BlockNumber == 3 {
+			var logs []filter.Object
+			if err := json.Unmarshal([]byte(row.Result), &logs); err != nil {
+				t.Fatal(err)
+			}
+			logs[0]["topics"] = []any{factory["eventSelector"]}
+			broken, err := json.Marshal(logs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row.Result = string(broken)
+			cache.rows[key] = row
+		}
+	}
+	again, err := restore(original)
+	if err != nil || !reflect.DeepEqual(again, initial) || logReads != 8 {
+		t.Fatalf("unusable entry: reads %d, births %v: %v", logReads, again, err)
+	}
+}

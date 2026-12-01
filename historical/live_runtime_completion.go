@@ -369,7 +369,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 						}
 					}
 					if scan {
-						_, e = source.RestoreManagedFactoryBranch(epoch.Context(), epoch.Requester(i), child, raw, nil, filters, source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(c["name"])})
+						_, e = source.RestoreManagedFactoryBranchWithCache(epoch.Context(), epoch.Requester(i), child, raw, nil, filters, source.SourceRealtimeChain{ID: id, Name: fmt.Sprint(c["name"])}, r.factoryLogCache(c))
 						if e != nil {
 							return i, e
 						}

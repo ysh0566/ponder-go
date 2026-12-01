@@ -73,7 +73,11 @@ func (s *SourceRealtimeSync) fetchBlockEventData(ctx context.Context, header fil
 		query := merged.(filter.Object)
 		logsRequest = filter.Object{"blockHash": hash, "address": sourceHistoricalProperty(query, "address"), "topics": sourceHistoricalProperty(query, "topics")}
 		params := filter.RPCValue(logsRequest).(filter.Object)
-		getLogs := func() error { var err error; result.logs, err = s.actions.GetLogs(ctx, params); return err }
+		readLogs := s.actions.GetLogs
+		if s.recoveryLogs != nil {
+			readLogs = s.recoveryLogs
+		}
+		getLogs := func() error { var err error; result.logs, err = readLogs(ctx, params); return err }
 		if block == nil {
 			var wg sync.WaitGroup
 			var blockErr, logsErr error

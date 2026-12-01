@@ -29,7 +29,8 @@ func (r *RuntimeRunner) SeedFinalizedLogs(ctx context.Context, donor *RuntimeRun
 }
 
 // SeedFinalizedRPCResults imports block-numbered RPC responses from an idle
-// donor before this writer's first Run. The recipient verifies the donor's
+// donor before this writer's first Run, including hash-addressed log responses
+// warmed during factory branch recovery. The recipient verifies the donor's
 // original finalized block on its own node. This also works for block-only jobs.
 func (r *RuntimeRunner) SeedFinalizedRPCResults(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
 	return r.seedFinalizedCache(ctx, donor, chainID, finalizedRPCResults)

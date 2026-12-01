@@ -21,15 +21,15 @@ func (r managedFactoryRequester) Call(ctx context.Context, method string, params
 	return nil
 }
 
-// RestoreManagedFactoryBranch reconstructs children and their birth provenance
-// from the supplied authenticated branch. It deliberately ignores disk child
-// rows: sync and business commits are separate fault domains. A fresh generation
-// must not inherit orphan births or mutable state from its predecessor.
-//
-// The first implementation scans the factory prefix on each open/handoff. It
-// trades acquisition work for a branch-bound reconstruction; it is not a cache
-// or performance equivalence claim.
+// RestoreManagedFactoryBranch reconstructs child registrations on the supplied
+// authenticated branch by hash, including birth provenance above finality.
 func RestoreManagedFactoryBranch(ctx context.Context, requester rpc.Requester, children *SourceHistoricalChildren, finalized filter.Object, retained []filter.Object, filters []filter.Object, chain SourceRealtimeChain) (*SourceRealtimeSync, error) {
+	return RestoreManagedFactoryBranchWithCache(ctx, requester, children, finalized, retained, filters, chain, nil)
+}
+
+// RestoreManagedFactoryBranchWithCache accepts the chain's optional RPC cache.
+// Full headers and parent links still come from the authenticated branch.
+func RestoreManagedFactoryBranchWithCache(ctx context.Context, requester rpc.Requester, children *SourceHistoricalChildren, finalized filter.Object, retained []filter.Object, filters []filter.Object, chain SourceRealtimeChain, cache ManagedFactoryLogCache) (*SourceRealtimeSync, error) {
 	s, err := NewManagedSourceRealtimeSync(requester, children, finalized, retained, filters, chain)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func RestoreManagedFactoryBranch(ctx context.Context, requester rpc.Requester, c
 		if sourceRealtimeLight(raw)["hash"] != current["hash"] || raw["parentHash"] != current["parentHash"] || raw["number"] != current["number"] || raw["timestamp"] != current["timestamp"] {
 			return nil, fmt.Errorf("factory reconstruction header identity differs")
 		}
-		data, e := discover.fetchBlockEventData(ctx, raw)
+		data, e := discover.fetchFactoryBranchBlock(ctx, raw, number, cache)
 		if e != nil {
 			return nil, e
 		}
