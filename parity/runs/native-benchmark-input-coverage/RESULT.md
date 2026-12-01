@@ -1,0 +1,37 @@
+# Benchmark input coverage and endpoint replay
+
+The benchmarks use the fixed addresses, topics and inclusive source ranges in Ponder 0.18.2. The archived Go application simulation uses different ranges. [Benchmark configurations and ranges](../../../docs/RUNTIME_SUPPORT.md#pending-application-benchmarks)
+
+## rETH log archive
+
+The 461 consecutive Ethereum windows from block 18,600,000 through 23,200,000 contain 382,727 Transfer and 207,386 Approval logs. The 590,113 logs span 254,663 distinct blocks. Four windows were also checked against a second RPC source.
+
+To reproduce the input check, request both event topics for RocketTokenRETH in successive 10,000-block windows, with a final one-block window. For each log check the address, topic and block range, and check that the block number and log index are unique together. For each window sort the following arrays by block number and log index and serialize the array of rows as compact JSON.
+
+```text
+[blockNumber, logIndex, transactionIndex, blockHash, transactionHash, topics, data]
+```
+
+Encode the first three fields as decimal integers and retain the RPC hex strings for hashes, topics and data. Hash the UTF-8 JSON with SHA-256. Append one UTF-8 line per window in ascending height order, using three space-separated fields (decimal start height, decimal end height, lowercase hex digest) and an LF terminator. The SHA-256 of those lines is `4417df89b55f3f05213ad9a0b6c3b2b79b9aaf5d9d07121d5f4c030a8b9a58b8`. [Contract and chain bounds](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/apps/reth/ponder.config.ts) · [Event handlers](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/apps/reth/src/index.ts)
+
+## Uniswap V4 archive samples
+
+On each chain, query PoolManager Initialize and Swap over three 256-block windows. For the inclusive benchmark bounds `start` and `end`, the windows begin at `start`, `floor((start + end) / 2)` and `end - 255`. Check the block range, address and topic of every returned log. On each nonempty window, compare the first and last log transactions against their receipts. [Chain-specific PoolManager addresses and bounds](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/apps/uniswap/ponder.config.ts)
+
+| Chain | Sampled heights | Initialize logs | Swap logs |
+| --- | ---: | ---: | ---: |
+| Ethereum | 768 | 1 | 893 |
+| Unichain | 768 | 0 | 149 |
+| Optimism | 768 | 0 | 798 |
+| Base | 768 | 0 | 957 |
+
+## PostgreSQL endpoint replays
+
+For each workload, the Go writer indexed just the final height on each participating chain, seeded the resulting finalized log coverage into a fresh deployment, ran its handlers and reached HTTP 200 from `/ready`. The warm deployments made zero `eth_getLogs` requests. The saved ordered business-row digests matched the output of the pinned upstream handlers on PostgreSQL.
+
+| Workload | Final height and matching logs | Business rows |
+| --- | --- | --- |
+| rETH | Ethereum 23,200,000 (3) | 3 accounts, 1 allowance, 2 transfers, 1 approval |
+| Uniswap V4 | Ethereum 22,500,000 (2), Unichain 15,500,000 (11), Optimism 136,000,000 (3), Base 28,500,000 (2) | 18 swaps, 0 pools |
+
+The four-chain full-range log input and the paired full-range startup timings for both workloads remain open. Each timed run needs a warmed sync store, fresh business tables, matching PostgreSQL settings and the first HTTP 200 from `/ready`. [Upstream benchmark runner](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/benchmark/src/index.ts)
