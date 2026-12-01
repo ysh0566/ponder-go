@@ -18,6 +18,8 @@ from raw_rpc import Endpoint, request
 NETWORKS = {
     "ethereum": (1, 21_700_000, 22_500_000, "0x000000000004444c5dc75cb358380d2e3de08a90",
                  "https://mainnet.gateway.tenderly.co"),
+    "optimism": (10, 131_000_000, 136_000_000, "0x9a13f98cb987694c9f086b1f5eb990eea8264ec3",
+                 "https://mainnet.optimism.io"),
     "unichain": (130, 0, 15_500_000, "0x1f98400000000000000000000000000000000004",
                  "https://unichain.gateway.tenderly.co"),
 }

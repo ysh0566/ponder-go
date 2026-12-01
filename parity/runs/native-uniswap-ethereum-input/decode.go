@@ -81,7 +81,7 @@ func decodeFile(path string, events map[string]abi.Event) (map[string]int, error
 }
 
 func main() {
-	chain := flag.String("chain", "ethereum", "benchmark chain (ethereum or unichain)")
+	chain := flag.String("chain", "ethereum", "benchmark chain (ethereum, unichain or optimism)")
 	flag.Parse()
 	if flag.NArg() != 1 {
 		log.Fatal("pass the verified archive directory and run from the repository root")
@@ -105,7 +105,7 @@ func main() {
 	var manifest struct {
 		Windows []struct{ From, To, Initialize, Swap int }
 	}
-	if *chain != "ethereum" && *chain != "unichain" {
+	if *chain != "ethereum" && *chain != "unichain" && *chain != "optimism" {
 		log.Fatalf("unknown benchmark chain %q", *chain)
 	}
 	raw, err = os.ReadFile(filepath.Join("parity/runs", "native-uniswap-"+*chain+"-input", "manifest.json"))
