@@ -50,7 +50,7 @@ func generatedGoTemplate(t *testing.T, ctx context.Context, template string) str
 
 func setProjectPostgres(t *testing.T, root, address string, max int) {
 	t.Helper()
-	project := map[string]any{"database": map[string]any{"kind": "postgres", "connectionString": address, "poolConfig": map[string]any{"max": max, "connectionTimeoutMillis": 1500}}}
+	project := map[string]any{"database": map[string]any{"kind": "postgres", "connectionString": address, "poolConfig": map[string]any{"max": max, "connectionTimeoutMillis": 1500, "statement_timeout": 1000}}}
 	raw, err := json.Marshal(project)
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +140,35 @@ func TestGeneratedGoServe(t *testing.T) {
 	}
 	statement := "SELECT id,balance FROM account"
 	params := url.Values{"sql": {`{"json":{"sql":"SELECT id,balance FROM account","params":[]}}`}}
+	t.Run("statement timeout from project", func(t *testing.T) {
+		tx, err := b.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(context.Background())
+		if err := tx.Exec(ctx, "LOCK TABLE "+schema.Quote(ns)+".account IN ACCESS EXCLUSIVE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		// The service must return PostgreSQL's own timeout before the HTTP deadline.
+		requestCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, base+"/sql/db?"+params.Encode(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), "statement timeout") {
+			t.Fatalf("locked query returned %s: %s", resp.Status, body)
+		}
+	})
 	streamCtx, endStream := context.WithTimeout(ctx, 15*time.Second)
 	defer endStream()
 	req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, base+"/sql/live?"+params.Encode(), nil)

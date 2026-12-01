@@ -151,3 +151,20 @@ func TestPostgresIdleTimeout(t *testing.T) {
 		t.Fatal("explicit Go-only URL should keep database/sql defaults")
 	}
 }
+
+func TestPostgresStatementTimeoutBounds(t *testing.T) {
+	for _, value := range []any{true, -1, 0.5, json.Number("2147483648"), "redaction-marker", []any{75}} {
+		_, err := (PostgresPoolConfig{"statement_timeout": value}).ConnectionConfig("postgres://localhost/test")
+		if err == nil || !strings.Contains(err.Error(), "statement_timeout") || strings.Contains(err.Error(), "redaction-marker") {
+			t.Fatal("invalid statement_timeout accepted or value disclosed")
+		}
+	}
+	cfg, err := (PostgresPoolConfig{"statement_timeout": json.Number("2147483647")}).ConnectionConfig("postgres://localhost/test")
+	if err != nil || cfg.RuntimeParams["statement_timeout"] != "2147483647" {
+		t.Fatalf("valid maximum statement_timeout: %v", err)
+	}
+	cfg, err = (PostgresPoolConfig{"statement_timeout": 75}).ConnectionConfig("host=localhost dbname=test statement_timeout=125")
+	if err != nil || cfg.RuntimeParams["statement_timeout"] != "125" {
+		t.Fatalf("explicit keyword DSN did not take precedence: %v", err)
+	}
+}
