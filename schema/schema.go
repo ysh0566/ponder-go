@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -55,7 +56,7 @@ type Column struct {
 
 // UsesBigInt reports whether the built-in scalar or array element is represented by *big.Int.
 func (c Column) UsesBigInt() bool {
-	base := strings.TrimSuffix(c.Type, "[]")
+	base, _ := ArrayType(c.Type)
 	return base == "bigint" || (base == "int8" && c.Mode == "bigint")
 }
 
@@ -79,20 +80,23 @@ func (c *Column) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	if raw[0] == '[' {
-		switch c.Type {
-		case "timestamp[]":
-			var stamps []*time.Time
-			if err := json.Unmarshal(raw, &stamps); err != nil {
+		base, dimensions := ArrayType(c.Type)
+		var element reflect.Type
+		switch base {
+		case "timestamp":
+			element = reflect.TypeFor[*time.Time]()
+		case "bytes":
+			element = reflect.TypeFor[[]byte]()
+		}
+		if dimensions > 0 && dimensions <= maxArrayDimensions && element != nil {
+			for range dimensions {
+				element = reflect.SliceOf(element)
+			}
+			result := reflect.New(element)
+			if err := json.Unmarshal(raw, result.Interface()); err != nil {
 				return err
 			}
-			c.Default = stamps
-			return nil
-		case "bytes[]":
-			var blobs [][]byte
-			if err := json.Unmarshal(raw, &blobs); err != nil {
-				return err
-			}
-			c.Default = blobs
+			c.Default = result.Elem().Interface()
 			return nil
 		}
 	}
@@ -167,29 +171,21 @@ func (t Table) Keys() []string {
 	}
 	return nil
 }
+
+const maxArrayDimensions = 6 // PostgreSQL MAXDIM.
+
+// ArrayType splits a column type into its scalar name and declared array rank.
+func ArrayType(typ string) (base string, dimensions int) {
+	base = typ
+	for strings.HasSuffix(base, "[]") {
+		base = strings.TrimSuffix(base, "[]")
+		dimensions++
+	}
+	return base, dimensions
+}
+
 func SQLType(t string) (string, error) {
-	base, array := strings.CutSuffix(t, "[]")
-	sql := base
-	switch base {
-	case "text", "varchar", "char", "integer", "smallint", "boolean", "json", "jsonb", "timestamp", "date", "numeric", "real", "uuid", "point", "line",
-		"cidr", "inet", "interval", "macaddr", "macaddr8", "time":
-	case "hex", "address":
-		sql = "text"
-	case "bigint":
-		sql = "numeric(78,0)"
-	case "int8":
-		sql = "bigint"
-	case "bytes":
-		sql = "bytea"
-	case "doublePrecision":
-		sql = "double precision"
-	default:
-		return "", fmt.Errorf("unsupported column type %q", t)
-	}
-	if array {
-		sql += "[]"
-	}
-	return sql, nil
+	return (Schema{}).SQLType(t, "")
 }
 func (s Schema) Validate(order Ordering) error {
 	if order != Multichain && order != Omnichain && order != Isolated {
@@ -382,20 +378,37 @@ func (s Schema) Validate(order Ordering) error {
 }
 
 func (s Schema) SQLType(t, namespace string) (string, error) {
-	base := strings.TrimSuffix(t, "[]")
+	base, dimensions := ArrayType(t)
+	if dimensions > maxArrayDimensions {
+		return "", fmt.Errorf("PostgreSQL supports at most %d array dimensions", maxArrayDimensions)
+	}
 	for _, enum := range s.Enums {
 		if base == enum.Name {
 			typ := Quote(enum.Name)
 			if namespace != "" {
 				typ = Quote(namespace) + "." + typ
 			}
-			if strings.HasSuffix(t, "[]") {
-				typ += "[]"
-			}
-			return typ, nil
+			return typ + strings.Repeat("[]", dimensions), nil
 		}
 	}
-	return SQLType(t)
+	sql := base
+	switch base {
+	case "text", "varchar", "char", "integer", "smallint", "boolean", "json", "jsonb", "timestamp", "date", "numeric", "real", "uuid", "point", "line",
+		"cidr", "inet", "interval", "macaddr", "macaddr8", "time":
+	case "hex", "address":
+		sql = "text"
+	case "bigint":
+		sql = "numeric(78,0)"
+	case "int8":
+		sql = "bigint"
+	case "bytes":
+		sql = "bytea"
+	case "doublePrecision":
+		sql = "double precision"
+	default:
+		return "", fmt.Errorf("unsupported column type %q", t)
+	}
+	return sql + strings.Repeat("[]", dimensions), nil
 }
 func (s Schema) TableDDL(t Table, namespace string) string {
 	parts := []string{}

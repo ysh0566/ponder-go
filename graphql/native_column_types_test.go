@@ -295,3 +295,36 @@ func TestNativeColumnOptions(t *testing.T) {
 		})
 	}
 }
+
+func TestMultidimensionalArrayQuery(t *testing.T) {
+	model := schema.Schema{Tables: []schema.Table{{Name: "reading", Columns: []schema.Column{
+		{Name: "id", Type: "integer", Primary: true}, {Name: "samples", Type: "integer[][]"}, {Name: "points", Type: "point[][]"},
+	}}}}
+	for _, dialect := range []string{"postgres", "pglite"} {
+		t.Run(dialect, func(t *testing.T) {
+			ctx := t.Context()
+			db, err := store.New(ctx, testBackend(t, dialect), model, fmt.Sprintf("ponder_go_graph_matrix_%x", time.Now().UnixNano()), schema.Multichain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = db.Apply(ctx, store.Event{ID: "write", Checkpoint: checkpoint.Block(100, 1, 1, true)}, func(w *store.Writer) error {
+				return w.Write(ctx, "reading", store.Row{"id": 1, "samples": [][]int{{1, 2}, {3, 4}}, "points": [][][2]float64{{{1, 2}, {3, 4}}}}, store.Insert)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := New(db, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := s.Execute(ctx, Request{Query: `{readings(where:{samples_has:3,samples:[4,3,2,1],points_has:"(3,4)"}){items{id samples points}}}`})
+			if r.HasErrors() {
+				t.Fatal(r.Errors)
+			}
+			got, err := json.Marshal(r.Data)
+			if err != nil || string(got) != `{"readings":{"items":[{"id":1,"points":[["(1,2)","(3,4)"]],"samples":[[1,2],[3,4]]}]}}` {
+				t.Fatal(string(got), err)
+			}
+		})
+	}
+}

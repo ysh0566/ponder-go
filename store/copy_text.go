@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ysh0566/ponder-go/internal/pgvalue"
 	"github.com/ysh0566/ponder-go/schema"
 )
 
@@ -34,6 +35,9 @@ func pgArrayText(column schema.Column, value any) (string, error) {
 	v := reflect.ValueOf(value)
 	if v.Kind() != reflect.Slice && v.Kind() != reflect.Array {
 		return "", fmt.Errorf("expected PostgreSQL array")
+	}
+	if strings.HasSuffix(column.Type, "[][]") {
+		return pgvalue.ArrayText(column.Type, value)
 	}
 	items := make([]string, v.Len())
 	for i := range items {

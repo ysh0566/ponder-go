@@ -9,12 +9,13 @@ import (
 )
 
 type PacketRow struct {
-	Id       string                   `json:"id"`
-	Payload  []byte                   `json:"payload"`
-	Document json.RawMessage          `json:"document"`
-	Numbers  []orm.Nullable[int64]    `json:"numbers"`
-	Origin   orm.Nullable[[2]float64] `json:"origin"`
-	Axis     orm.Nullable[[3]float64] `json:"axis"`
+	Id       string                                              `json:"id"`
+	Payload  []byte                                              `json:"payload"`
+	Document json.RawMessage                                     `json:"document"`
+	Numbers  []orm.Nullable[int64]                               `json:"numbers"`
+	Origin   orm.Nullable[[2]float64]                            `json:"origin"`
+	Axis     orm.Nullable[[3]float64]                            `json:"axis"`
+	Matrix   orm.Nullable[[]orm.Nullable[[]orm.Nullable[int64]]] `json:"matrix"`
 }
 
 func (row PacketRow) MarshalJSON() ([]byte, error) {
@@ -26,6 +27,11 @@ func (row PacketRow) MarshalJSON() ([]byte, error) {
 	}(), "axis": func() any {
 		if row.Axis.Valid() {
 			return row.Axis.Value()
+		}
+		return nil
+	}(), "matrix": func() any {
+		if row.Matrix.Valid() {
+			return orm.EncodeArray(row.Matrix.Value(), func(v []orm.Nullable[int64]) any { return orm.EncodeArray(v, func(v int64) any { return v }) })
 		}
 		return nil
 	}()})
@@ -58,6 +64,16 @@ func (input PacketInsert) WithAxis(value orm.Nullable[[3]float64]) PacketInsert 
 	}()
 	return input
 }
+func (input PacketInsert) WithMatrix(value orm.Nullable[[]orm.Nullable[[]orm.Nullable[int64]]]) PacketInsert {
+	input.values = orm.CopyValues(input.values)
+	input.values["matrix"] = func() any {
+		if value.Valid() {
+			return orm.EncodeArray(value.Value(), func(v []orm.Nullable[int64]) any { return orm.EncodeArray(v, func(v int64) any { return v }) })
+		}
+		return nil
+	}()
+	return input
+}
 
 type PacketUpdate struct {
 	Payload  orm.Change[[]byte]
@@ -65,6 +81,7 @@ type PacketUpdate struct {
 	Numbers  orm.Change[[]orm.Nullable[int64]]
 	Origin   orm.Change[orm.Nullable[[2]float64]]
 	Axis     orm.Change[orm.Nullable[[3]float64]]
+	Matrix   orm.Change[orm.Nullable[[]orm.Nullable[[]orm.Nullable[int64]]]]
 }
 
 var Packet = orm.Define[PacketKey, PacketInsert, PacketUpdate, PacketRow]("packet",
@@ -122,6 +139,14 @@ var Packet = orm.Define[PacketKey, PacketInsert, PacketUpdate, PacketRow]("packe
 				return nil
 			}()
 		}
+		if input.Matrix.Changed() {
+			row["matrix"] = func() any {
+				if input.Matrix.Value().Valid() {
+					return orm.EncodeArray(input.Matrix.Value().Value(), func(v []orm.Nullable[int64]) any { return orm.EncodeArray(v, func(v int64) any { return v }) })
+				}
+				return nil
+			}()
+		}
 		return row, nil
 	},
 	func(row store.Row) (PacketRow, error) {
@@ -172,6 +197,15 @@ var Packet = orm.Define[PacketKey, PacketInsert, PacketUpdate, PacketRow]("packe
 				out.Axis = orm.Some(value)
 			}
 		}
+		if row["matrix"] != nil {
+			{
+				value, e := orm.ArrayDecoder(orm.ArrayDecoder(orm.DecodeInt64))(row["matrix"])
+				if e != nil {
+					return out, fmt.Errorf("packet.matrix: %w", e)
+				}
+				out.Matrix = orm.Some(value)
+			}
+		}
 		return out, nil
 	},
 )
@@ -182,6 +216,7 @@ var PacketColumns = struct {
 	Numbers  orm.Column[PacketRow, []orm.Nullable[int64]]
 	Origin   orm.Column[PacketRow, [2]float64]
 	Axis     orm.Column[PacketRow, [3]float64]
+	Matrix   orm.Column[PacketRow, []orm.Nullable[[]orm.Nullable[int64]]]
 }{
 	Id:       orm.ColumnOf[string](Packet, "id").WithEncoder(func(v string) any { return v }),
 	Payload:  orm.ColumnOf[[]byte](Packet, "payload").WithEncoder(func(v []byte) any { return orm.CloneBytes(v) }),
@@ -189,4 +224,7 @@ var PacketColumns = struct {
 	Numbers:  orm.ColumnOf[[]orm.Nullable[int64]](Packet, "numbers").WithEncoder(func(v []orm.Nullable[int64]) any { return orm.EncodeArray(v, func(v int64) any { return v }) }),
 	Origin:   orm.ColumnOf[[2]float64](Packet, "origin").WithEncoder(func(v [2]float64) any { return v }),
 	Axis:     orm.ColumnOf[[3]float64](Packet, "axis").WithEncoder(func(v [3]float64) any { return v }),
+	Matrix: orm.ColumnOf[[]orm.Nullable[[]orm.Nullable[int64]]](Packet, "matrix").WithEncoder(func(v []orm.Nullable[[]orm.Nullable[int64]]) any {
+		return orm.EncodeArray(v, func(v []orm.Nullable[int64]) any { return orm.EncodeArray(v, func(v int64) any { return v }) })
+	}),
 }

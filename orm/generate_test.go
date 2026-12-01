@@ -24,3 +24,29 @@ func TestGenerateModels(t *testing.T) {
 		t.Fatal("primary key exposed in update type")
 	}
 }
+
+func TestMatrixCodegen(t *testing.T) {
+	model := schema.Schema{Tables: []schema.Table{{Name: "reading", Columns: []schema.Column{
+		{Name: "id", Type: "integer", Primary: true},
+		{Name: "samples", Type: "integer[][]"},
+		{Name: "labels", Type: "text[][][]", GoCodec: &schema.GoColumnCodec{Type: "Label", Name: "LabelCodec"}},
+	}}}}
+	plain, err := GenerateStructs("models", model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed, err := GenerateModels("models", model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		source []byte
+		want   string
+	}{
+		{plain, "[][]int64"}, {plain, "[][][]*Label"}, {typed, "orm.ArrayColumnCodec(orm.ArrayColumnCodec(orm.ArrayColumnCodec(LabelCodec)))"},
+	} {
+		if !strings.Contains(string(tc.source), tc.want) {
+			t.Errorf("missing %s", tc.want)
+		}
+	}
+}

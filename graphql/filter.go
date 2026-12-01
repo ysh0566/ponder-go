@@ -86,14 +86,11 @@ func (q *queryParams) bind(v any) string {
 // PostgreSQL geometric types lack ordinary B-tree comparison operators.
 // GraphQL exposes their canonical text, including inside arrays and cursors.
 func comparisonExpression(col schema.Column, expression string) string {
-	switch col.Type {
-	case "point", "line":
-		return "(" + expression + ")::text"
-	case "point[]", "line[]":
-		return "(" + expression + ")::text[]"
-	default:
-		return expression
+	base, dimensions := schema.ArrayType(col.Type)
+	if base == "point" || base == "line" {
+		return "(" + expression + ")::text" + strings.Repeat("[]", dimensions)
 	}
+	return expression
 }
 
 func (q *queryParams) value(col schema.Column, v any) (string, error) {
@@ -197,6 +194,11 @@ func (q *queryParams) condition(op condition, v any) (string, error) {
 	col := op.column
 	name := comparisonExpression(col, schema.Quote(col.Name))
 	key := op.suffix
+	// The upstream list filters take scalar elements, including for nested
+	// output lists. PostgreSQL containment ignores the array dimensions.
+	if base, dimensions := schema.ArrayType(col.Type); dimensions > 1 {
+		col.Type = base + "[]"
+	}
 	if v == nil && (key == "" || key == "_not") {
 		if key == "_not" {
 			return name + " IS NOT NULL", nil

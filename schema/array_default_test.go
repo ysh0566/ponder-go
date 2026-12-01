@@ -45,3 +45,30 @@ func TestTableDDLArrayDefault(t *testing.T) {
 		t.Fatalf("table DDL: %s; schema DDL: %s", fromTable, fromSchema)
 	}
 }
+
+func TestMultidimensionalDeclarations(t *testing.T) {
+	for _, tc := range []struct {
+		typ   string
+		value any
+	}{
+		{"integer[][]", [][]int{{1}, {2, 3}}},
+		{"integer[][]", []any{nil, []int{2}}},
+		{"integer[][][]", [][][]int{{{1}}, {{2, 3}}}},
+		{"integer[][]", [][]int{{}, {}}},
+	} {
+		table := account()
+		table.Columns = append(table.Columns, Column{Name: "samples", Type: tc.typ, Default: tc.value})
+		if err := (Schema{Tables: []Table{table}}).Validate(Multichain); err == nil {
+			t.Fatalf("accepted invalid default %v", tc.value)
+		}
+	}
+	model := Schema{Enums: []Enum{{Name: "color", Values: []string{"red"}}}}
+	for _, typ := range []string{"integer", "color"} {
+		if _, err := model.SQLType(typ+strings.Repeat("[]", 7), "test"); err == nil {
+			t.Fatalf("accepted seven dimensions for %s", typ)
+		}
+		if sql, err := model.SQLType(typ+strings.Repeat("[]", 6), "test"); err != nil || !strings.HasSuffix(sql, strings.Repeat("[]", 6)) {
+			t.Fatal(sql, err)
+		}
+	}
+}
