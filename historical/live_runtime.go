@@ -111,6 +111,7 @@ type RuntimeRunner struct {
 	transitioning atomic.Bool
 	mu            sync.Mutex
 	closing       bool
+	seeding       bool
 	cancel        context.CancelFunc
 	runDone       chan struct{}
 	closeOnce     sync.Once
@@ -510,7 +511,7 @@ func (r *RuntimeRunner) Control(ctx context.Context) (store.ManagedLiveControl, 
 	return r.domains.Control(ctx)
 }
 func (r *RuntimeRunner) Close(ctx context.Context) error {
-	if r.domains.RuntimeCallbackContext(ctx) || ctx.Value(runtimeRunnerCallbackKey{}) == r {
+	if r.domains.RuntimeCallbackContext(ctx) || ctx.Value(runtimeRunnerCallbackKey{}) == r || ctx.Value(cacheSeedDonorKey{}) == r {
 		return store.ErrManagedLiveBusy
 	}
 	r.closeOnce.Do(func() {

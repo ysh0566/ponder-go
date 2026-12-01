@@ -234,10 +234,15 @@ func (r *RuntimeRunner) Run(ctx context.Context) (RuntimeResult, error) {
 }
 
 func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result RuntimeResult, runErr error) {
+	r.mu.Lock()
+	if r.seeding {
+		r.mu.Unlock()
+		return result, store.ErrManagedLiveBusy
+	}
 	if !r.attempted.CompareAndSwap(false, true) {
+		r.mu.Unlock()
 		return result, fmt.Errorf("runtime owner already attempted; close and reopen")
 	}
-	r.mu.Lock()
 	if r.closing {
 		r.mu.Unlock()
 		return result, store.ErrManagedLiveClosed
