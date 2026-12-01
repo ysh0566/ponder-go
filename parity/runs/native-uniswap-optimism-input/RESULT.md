@@ -32,4 +32,4 @@ python3 "$proof/capture.py" --chain optimism --verify-only "$archive"
 go run "$proof/decode.go" -chain optimism "$archive"
 ```
 
-The full Base input and comparable rETH and Uniswap PostgreSQL startup-to-readiness timings remain open. [Benchmark conditions](../../../docs/RUNTIME_SUPPORT.md#pending-application-benchmarks)
+Base has since been archived and decoded over its full range. Comparable rETH and Uniswap PostgreSQL startup-to-readiness timings remain open. [Base archive](../native-uniswap-base-input/RESULT.md) [Benchmark conditions](../../../docs/RUNTIME_SUPPORT.md#pending-application-benchmarks)

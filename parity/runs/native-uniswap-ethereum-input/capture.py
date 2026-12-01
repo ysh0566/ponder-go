@@ -16,6 +16,8 @@ from raw_rpc import Endpoint, request
 
 # Chain ID, inclusive range, PoolManager address and public archive endpoint.
 NETWORKS = {
+    "base": (8453, 25_500_000, 28_500_000, "0x498581ff718922c3f8e6a244956af099b2652b2b",
+             "https://base.gateway.tenderly.co"),
     "ethereum": (1, 21_700_000, 22_500_000, "0x000000000004444c5dc75cb358380d2e3de08a90",
                  "https://mainnet.gateway.tenderly.co"),
     "optimism": (10, 131_000_000, 136_000_000, "0x9a13f98cb987694c9f086b1f5eb990eea8264ec3",

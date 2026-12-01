@@ -35,4 +35,4 @@ python3 "$proof/capture.py" --chain unichain --verify-only "$archive"
 go run "$proof/decode.go" -chain unichain "$archive"
 ```
 
-All 1,282,230 Optimism logs have since been decoded. The full Base input remains open. [Optimism archive](../native-uniswap-optimism-input/RESULT.md) Startup timings for the rETH and four-chain Uniswap workloads still require warmed sync stores and fresh business tables on comparable PostgreSQL deployments. [Benchmark ranges and timing conditions](../../../docs/RUNTIME_SUPPORT.md#pending-application-benchmarks)
+All 1,282,230 Optimism logs have since been decoded. Base has also been archived and decoded across its full range. [Base archive](../native-uniswap-base-input/RESULT.md) [Optimism archive](../native-uniswap-optimism-input/RESULT.md) Startup timings for the rETH and four-chain Uniswap workloads still require warmed sync stores and fresh business tables on comparable PostgreSQL deployments. [Benchmark ranges and timing conditions](../../../docs/RUNTIME_SUPPORT.md#pending-application-benchmarks)
