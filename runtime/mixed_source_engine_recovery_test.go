@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -18,12 +19,18 @@ import (
 func TestMixedSourceEngineRecovery(t *testing.T) {
 	for _, order := range []schema.Ordering{schema.Isolated, schema.Multichain, schema.Omnichain} {
 		for _, backend := range []string{"postgres", "pglite"} {
-			t.Run(string(order)+"/"+backend+"/replacement-call", func(t *testing.T) {
-				testMixedSourceProviderReorg(t, order, backend, "Child.run()")
-			})
-			if order != schema.Isolated {
-				t.Run(string(order)+"/"+backend+"/dependent-peer-log", func(t *testing.T) {
-					testMixedSourceProviderReorg(t, order, backend, "Peer:Ping")
+			for _, fault := range []struct{ phase, event string }{
+				{"replacement-transaction", "Wallet:transaction:to"},
+				{"replacement-log", "Child:Ping"},
+				{"replacement-call", "Child.run()"},
+				{"replacement-transfer", "Wallet:transfer:to"},
+				{"dependent-peer-log", "Peer:Ping"},
+			} {
+				if order == schema.Isolated && fault.event == "Peer:Ping" {
+					continue // A fork on chain 101 never replays chain 202 in Isolated mode.
+				}
+				t.Run(string(order)+"/"+backend+"/"+fault.phase, func(t *testing.T) {
+					testMixedSourceProviderReorg(t, order, backend, fault.event)
 				})
 			}
 		}
@@ -75,12 +82,13 @@ func (f *mixedSourceEngineFault) afterWrite(ctx context.Context, c *Context) err
 		return nil
 	}
 	close(f.written)
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-f.resume:
-	}
-	_, err := c.DB.Find(ctx, "deliveries", store.Row{"chain_id": c.Chain.ID, "event": c.Event.Name})
+	// A peer worker can notice the same engine failure and cancel ctx while
+	// interrupt is still stopping PostgreSQL. Probe the interrupted transaction
+	// after the stop finishes, independently of the worker's cancellation.
+	<-f.resume
+	probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, err := c.DB.Find(probeCtx, "deliveries", store.Row{"chain_id": c.Chain.ID, "event": c.Event.Name})
 	f.probe <- err
 	return err
 }
@@ -103,6 +111,9 @@ func (f *mixedSourceEngineFault) interrupt(t *testing.T, app *Application) {
 		if err == nil {
 			t.Fatal("the interrupted transaction still answered a query")
 		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("transaction probe was canceled before it reported the engine failure: %v", err)
+		}
 	case <-time.After(time.Minute):
 		t.Fatal("database interruption did not reach the active callback")
 	}
@@ -121,10 +132,41 @@ func checkInterruptedMixedSource(t *testing.T, db *store.Store, net mixedSourceN
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]string{"Wallet:transaction:to": net.replacement.child, "Child:Ping": net.replacement.amount}
+	// Both transactions emit a log, but only transaction 1 targets the new child.
+	// Its contract CALL and native transfer are distinct callbacks at one checkpoint.
+	nodes := reorgNodeRPC{t}
+	timestamp := func(height uint64) uint64 {
+		t.Helper()
+		header := nodes.head(net.replacement.node, height)
+		value, err := Number(header["timestamp"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	blockTime := timestamp(2)
+	position := func(kind int, index uint64) checkpoint.Checkpoint {
+		return checkpoint.Checkpoint{BlockTimestamp: blockTime, ChainID: 101, BlockNumber: 2, TransactionIndex: 1, EventType: kind, EventIndex: index}
+	}
+	want := checkpoint.Block(timestamp(1), 101, 1, true)
+	expected := map[string]string{}
+	for _, event := range []struct {
+		name, payload string
+		cursor        checkpoint.Checkpoint
+	}{
+		{"Wallet:transaction:to", net.replacement.child, position(checkpoint.Transactions, 0)},
+		{"Child:Ping", net.replacement.amount, position(checkpoint.Logs, 1)},
+		{"Child.run()", net.replacement.child, position(checkpoint.Traces, 0)},
+		{"Wallet:transfer:to", net.replacement.amount, position(checkpoint.Traces, 0)},
+	} {
+		if event.name == interrupted {
+			break
+		}
+		expected[event.name] = event.payload
+		want = event.cursor
+	}
 	if interrupted == "Peer:Ping" {
-		expected["Child.run()"] = net.replacement.child
-		expected["Wallet:transfer:to"] = net.replacement.amount
+		want = checkpoint.Block(blockTime, 101, 2, true)
 	}
 	if db.Ordering == schema.Isolated {
 		expected["Peer:Ping"] = "23"
@@ -147,16 +189,6 @@ func checkInterruptedMixedSource(t *testing.T, db *store.Store, net mixedSourceN
 	progress, err := db.Progress(ctx)
 	if err != nil {
 		t.Fatal(err)
-	}
-	block := (reorgNodeRPC{t}).head(net.replacement.node, 2)
-	timestamp, err := Number(block["timestamp"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Both transactions emit one log. Only the second targets the new child.
-	want := checkpoint.Checkpoint{BlockTimestamp: timestamp, ChainID: 101, BlockNumber: 2, TransactionIndex: 1, EventType: checkpoint.Logs, EventIndex: 1}
-	if interrupted == "Peer:Ping" {
-		want = checkpoint.Block(timestamp, 101, 2, true)
 	}
 	if progress["101"] != checkpoint.MustEncode(want) {
 		t.Fatalf("replacement progress after engine restart: got %q, want %v", progress["101"], want)

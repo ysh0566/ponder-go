@@ -832,6 +832,8 @@ handlers := map[string]runtime.Handler{
 
 如果此前运行的部署包含这种共享 topic 的事件声明，请使用新命名空间从合约起始块重新索引，以补齐旧索引遗漏的回调。[测试与重放示例](../parity/runs/native-callback-overlap/RESULT.md)
 
+单库 Go 索引器也会分别记录同一笔带原生币的 CALL 命中的两个回调。例如，交易既调用了工厂子合约的 `Child.run()`，又触发账户来源的 `Wallet:transfer:to`，两个回调会共享同一个链上检查点。如果 CALL 的业务写入已经提交，而数据库在转账写入提交前中断，重新打开同一个部署后，索引器会保留 CALL 的写入并重试转账。默认多链、Isolated 和 Omnichain 均已在两种数据库上验证。[逐个回调的恢复结果](../parity/runs/native-mixed-callback-restart/RESULT.md)
+
 ### 合约的 EIP-3668 链下读取
 
 `Call`、`ReadContract`、`SimulateContract` 和 ENS 查询遇到 `OffchainLookup` 时自动检查返回的 sender 是否为目标合约。客户端按合约提供的 URL 顺序尝试网关，然后使用回调选择器将响应和原始附加数据交给合约验证。初次调用使用所选区块，验证回调与固定上游一致，使用同一条链的 `latest`。Universal Resolver 的本地批量请求可以嵌套，同批中某条查询失败时，其余结果仍会交给合约。
