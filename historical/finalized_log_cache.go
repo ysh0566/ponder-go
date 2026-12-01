@@ -13,21 +13,35 @@ import (
 
 type cacheSeedDonorKey struct{}
 
+type finalizedCacheKind uint8
+
+const (
+	finalizedLogs finalizedCacheKind = iota
+	finalizedRPCResults
+	finalizedFactoryDiscovery
+)
+
 // SeedFinalizedLogs warms a managed writer's finalized historical static logs
 // from an idle managed indexer. Call it for each desired chain before Run. Both deployments
 // retain their own business tables, checkpoints and recovery ledgers.
 func (r *RuntimeRunner) SeedFinalizedLogs(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
-	return r.seedFinalizedCache(ctx, donor, chainID, false)
+	return r.seedFinalizedCache(ctx, donor, chainID, finalizedLogs)
 }
 
 // SeedFinalizedRPCResults imports block-numbered RPC responses from an idle
 // donor before this writer's first Run. The recipient verifies the donor's
 // original finalized block on its own node. This also works for block-only jobs.
 func (r *RuntimeRunner) SeedFinalizedRPCResults(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
-	return r.seedFinalizedCache(ctx, donor, chainID, true)
+	return r.seedFinalizedCache(ctx, donor, chainID, finalizedRPCResults)
 }
 
-func (r *RuntimeRunner) seedFinalizedCache(ctx context.Context, donor *RuntimeRunner, chainID uint64, rpcResultsOnly bool) error {
+// SeedFinalizedFactoryDiscovery imports verified factory scan prefixes and child
+// birth heights for a finalized Omnichain backfill before its first Run.
+func (r *RuntimeRunner) SeedFinalizedFactoryDiscovery(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
+	return r.seedFinalizedCache(ctx, donor, chainID, finalizedFactoryDiscovery)
+}
+
+func (r *RuntimeRunner) seedFinalizedCache(ctx context.Context, donor *RuntimeRunner, chainID uint64, kind finalizedCacheKind) error {
 	if donor == nil || donor == r {
 		return fmt.Errorf("a separate managed cache donor is required")
 	}
@@ -66,8 +80,15 @@ func (r *RuntimeRunner) seedFinalizedCache(ctx context.Context, donor *RuntimeRu
 			}
 			return nil
 		}
-		if rpcResultsOnly {
+		if kind == finalizedRPCResults {
 			return r.domains.SeedFinalizedRPCResults(ctx, donor.domains, chainID, verify)
+		}
+		if kind == finalizedFactoryDiscovery {
+			var factories []filter.Object
+			for _, cb := range r.build.EventCallbacks[i] {
+				factories = append(factories, filter.GetFilterFactories(cb["filter"].(filter.Object))...)
+			}
+			return r.domains.SeedFinalizedFactoryDiscovery(ctx, donor.domains, chainID, factories, verify)
 		}
 		var filters []filter.Object
 		for _, cb := range r.build.EventCallbacks[i] {
