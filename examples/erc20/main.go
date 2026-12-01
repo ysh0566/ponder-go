@@ -119,7 +119,11 @@ func run(ctx context.Context, logger *logging.Logger) error {
 	var backend store.Backend
 	switch {
 	case url != "":
-		backend, e = store.OpenPostgres(ctx, url)
+		max, err := config.ReadPostgresPoolMax("ponder.json")
+		if err != nil {
+			return err
+		}
+		backend, e = store.OpenPostgresWithPool(ctx, url, store.PostgresPoolOptions{Max: max, Serve: mode == "serve"})
 	case mode == "serve":
 		return fmt.Errorf("independent serve requires PostgreSQL; set PONDER_LOCAL_DATABASE_URL")
 	default:

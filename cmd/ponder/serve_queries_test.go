@@ -61,6 +61,7 @@ func TestGeneratedGoServe(t *testing.T) {
 	}
 	defer b.Close()
 	root := generatedGoProject(t, ctx)
+	writeManagedFile(t, root, "ponder.json", `{"database":{"kind":"postgres","poolConfig":{"max":3}}}`)
 	raw, err := os.ReadFile(filepath.Join(root, "schema.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -208,6 +209,7 @@ func TestGeneratedGoStartViews(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	root := generatedGoProject(t, ctx)
+	writeManagedFile(t, root, "ponder.json", `{"database":{"kind":"postgres","poolConfig":{"max":5}}}`)
 	backend, err := store.OpenPostgres(ctx, address)
 	if err != nil {
 		t.Fatal(err)

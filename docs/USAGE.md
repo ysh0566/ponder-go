@@ -19,6 +19,31 @@
 
 多条链按全局顺序更新同一份业务数据时，可以选单库 Omnichain，也可以用双库 Omnichain 并启用 `RuntimeOptions.Live`。多条链使用 `Live = nil` 回填已最终确认的区间，也可以提前启动，等待区间最终确认。[双库多链实时配置](#双库-omnichain-在多条链上持续追块) · [跨链排序示例](#按全局顺序索引多条链) · [提前启动](#等待双库-omnichain-的区间最终确认) · [运行器检查](../historical/live_runtime.go)
 
+### 配置 PostgreSQL 连接预算
+
+在项目根目录的 `ponder.json` 中配置 `database.poolConfig.max`。如果已有这个文件，将 `database` 合并到已有配置中。生成的 Go 模板与独立多链示例都从数据库 URL 环境变量连接 PostgreSQL。
+
+```json
+{
+  "database": {
+    "kind": "postgres",
+    "poolConfig": { "max": 32 }
+  }
+}
+```
+
+预算按进程设置。写入进程为内部操作预留两个名额，再将余数除以三并向下取整，作为每个普通查询池的容量。单库索引器共用一个这样的池。双库索引器各有一个业务池和同步池，每个池还从预留名额中使用一条长期连接来持有写入锁。托管运行器将第三份查询名额用于独立的租约核验和心跳，以便业务查询占满时仍能检验写入权。独立 `serve` 将预留后的全部名额用于查询。
+
+| 部署预算 | 写入进程每个池的普通查询连接数 | 独立 `serve` 的查询连接数 |
+| ---: | ---: | ---: |
+| 14 | 4 | 12 |
+| 30（默认） | 9 | 28 |
+| 32 | 10 | 30 |
+
+Go 写入进程要求预算至少为 5，独立 `serve` 至少为 3，以便每个活动查询池至少能接纳一次请求。同时部署多个进程时，请为每个进程及其独立的通知和部署锁会话留出 PostgreSQL 连接数。调整配置后重启相应进程。
+
+自行用 Go 打开单库时，将预算传给 `store.OpenPostgresWithPool(ctx, url, store.PostgresPoolOptions{Max: 32})`。独立查询进程再设置 `Serve: true`。双库运行器从编译后的来源配置读取预算，也可以用 `store.IndependentStorageOptions.PostgresPoolMax` 显式覆盖。[配置与持久库重开测试](../historical/postgres_pool_test.go) · [实际连接数验证](../parity/runs/native-postgres-pool-budget/RESULT.md)
+
 ### 读取 Omnichain 历史和实时事件
 
 需要自己消费事件流时，可调用 `runtime.StreamSourceOmnichain(ctx, history, nil)`。传入与 `HistoricalSourceOmnichain` 相同的 `runtime.SourceHistoricalCoordinatorOptions`，其中包含各链的来源、RPC、已确认区块、同步进度及所使用的缓存。传入 `nil` 时，事件流先提取历史，再按各链配置的 `pollingInterval` 轮询链头。也可传入 `runtime.SourceRealtimeFeed` 接入已有的 Go 实时同步器。[双节点可运行用例](../runtime/source_omnichain_stream_test.go)

@@ -179,7 +179,9 @@ func (m *ManagedLive) readVerifiedState(ctx context.Context) (managedLiveDurable
 	defer unlock()
 	backend := m.owner.s.Backend
 	if m.owner.control != nil {
-		backend = m.owner.control
+		// Keep the snapshot on a business connection. Lease checks inside
+		// this transaction need a fresh observation from the control pool.
+		backend = readBackend(m.owner.storage.businessBackend)
 	}
 	tx, err := backend.Begin(ctx)
 	if err != nil {

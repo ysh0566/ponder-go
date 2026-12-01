@@ -92,7 +92,23 @@ type Runner struct {
 	filters      *filter.Session
 }
 
+// An explicit storage budget overrides the value captured during source compilation.
+func (o *Options) configurePostgresPool() error {
+	if o.Build == nil || o.Owned.Storage.PostgresPoolMax != 0 {
+		return nil
+	}
+	max, err := o.Build.PostgresPoolMax()
+	if err != nil {
+		return err
+	}
+	o.Owned.Storage.PostgresPoolMax = max
+	return nil
+}
+
 func OpenPostgres(ctx context.Context, o Options) (*Runner, error) {
+	if err := o.configurePostgresPool(); err != nil {
+		return nil, err
+	}
 	return open(ctx, o, indexing.OpenOwnedPostgres)
 }
 func OpenPGlite(ctx context.Context, o Options) (*Runner, error) {

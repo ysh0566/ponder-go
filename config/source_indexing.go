@@ -29,6 +29,14 @@ type SourceIndexingBuild struct {
 	logs           []*sourceObject
 }
 
+// PostgresPoolMax returns the database budget captured by the source prebuild.
+func (build *SourceIndexingBuild) PostgresPoolMax() (int, error) {
+	if build == nil || build.base == nil || build.base.Pre == nil {
+		return PostgresPoolConfig(nil).MaxConnections()
+	}
+	return build.base.Pre.DatabaseConfig.PoolConfig.MaxConnections()
+}
+
 func (build *SourceIndexingBuild) Value() map[string]any {
 	clients := build.base.RPCClients()
 	selected := clients[:0:0]

@@ -81,9 +81,10 @@
         "parity/runs/native-compiled-indexer/RESULT.md",
         "parity/runs/native-custom-transport/RESULT.md",
         "parity/runs/native-signed-block-intervals/RESULT.md",
-        "parity/runs/native-postgres-pool-audit/RESULT.md"
+        "parity/runs/native-postgres-pool-audit/RESULT.md",
+        "parity/runs/native-postgres-pool-budget/RESULT.md"
       ],
-      "remaining": "The 39 active upstream configuration records are covered. Compiled sources retain signed block intervals and schedule by magnitude. The native BlockSource stores a uint64 period. PostgreSQL prebuild retains poolConfig.max, but the actual SQL pools have a fixed limit of eight connections each.",
+      "remaining": "The 39 active upstream configuration records are covered. Compiled sources retain signed block intervals and schedule by magnitude. The native BlockSource stores a uint64 period. Go writers and standalone readers now apply poolConfig.max. Generated Go applications take their PostgreSQL URL from the environment. Selecting the URL and passing TLS and connect-timeout options directly from source JSON remains open.",
       "native_test_files": [
         "config/source_executable_test.go",
         "runtime/compiled_indexer_test.go"

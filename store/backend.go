@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/ysh0566/ponder-go/bridge"
+	"github.com/ysh0566/ponder-go/internal/pgpool"
 	"github.com/ysh0566/ponder-go/metrics"
 )
 
@@ -57,16 +58,31 @@ type pgTx struct {
 	pool string
 }
 
-func OpenPostgres(ctx context.Context, url string) (Backend, error) {
-	return openPostgres(ctx, url, "default")
+// PostgresPoolOptions selects the query capacity for a deployment budget.
+// Max defaults to 30. Serve sizes the pool for a standalone query service.
+type PostgresPoolOptions struct {
+	Max   int
+	Serve bool
 }
 
-func openPostgres(ctx context.Context, url, pool string) (Backend, error) {
+func OpenPostgres(ctx context.Context, url string) (Backend, error) {
+	return OpenPostgresWithPool(ctx, url, PostgresPoolOptions{})
+}
+
+func OpenPostgresWithPool(ctx context.Context, url string, options PostgresPoolOptions) (Backend, error) {
+	limit, err := pgpool.QueryLimit(options.Max, options.Serve)
+	if err != nil {
+		return nil, err
+	}
+	return openPostgres(ctx, url, "default", limit)
+}
+
+func openPostgres(ctx context.Context, url, pool string, limit int) (Backend, error) {
 	db, e := sql.Open("pgx", url)
 	if e != nil {
 		return nil, e
 	}
-	db.SetMaxOpenConns(8)
+	db.SetMaxOpenConns(limit)
 	if e = db.PingContext(ctx); e != nil {
 		db.Close()
 		return nil, e
