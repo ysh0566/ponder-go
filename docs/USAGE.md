@@ -431,6 +431,14 @@ python3 parity/simulation/benchmarks/ready.py --port 42079 --timeout 3600 -- \
 
 比较预热后的历史回填时，每轮都应给目标部署准备相同的同步缓存，并查验各业务表的行数为零。两端使用相同的区块范围、节点响应和 PostgreSQL 设置。计时后按主键核对各业务表的行数和内容。[Go 缓存预热](#为新部署复用已确认的静态日志缓存) · [两套程序的对照记录](../parity/runs/native-paired-benchmark-startup/RESULT.md)
 
+对于完整的 rETH 和 Uniswap V4 基准，仓库已保存每条链、每张业务表的预期行数和 SHA-256。目标部署跑到结束高度后，把 `PGHOST`、`PGPORT`、`PGDATABASE` 和 `PGUSER` 指向本轮 PostgreSQL 测试库，通过 libpq 配置认证，再执行下面的命令。脚本在同一个只读事务中核对所有业务表，有差异时返回非零退出码并列出对应的链和表。[预期结果与复现方法](../parity/runs/native-benchmark-reference-rows/RESULT.md)
+
+```sh
+proof=parity/runs/native-benchmark-reference-rows
+python3 "$proof/verify_rows.py" reth "$RETH_SCHEMA"
+python3 "$proof/verify_rows.py" uniswap "$UNISWAP_SCHEMA"
+```
+
 ### 查看数据库操作
 
 写入进程和独立的 `ponder serve` 进程分别在自己的 `/metrics` 中报告数据库操作。PostgreSQL 和 PGlite 都记录带方法名的操作，包括同步块读写、区间查询、RPC 缓存读写和通过校验后执行的只读 SQL。比如，要查看最近五分钟只读 SQL 的第 95 百分位耗时（毫秒），可在 Prometheus 中查询：
