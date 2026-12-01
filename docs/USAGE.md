@@ -1639,6 +1639,20 @@ go test -tags simulation -p 1 -count=1 -v -timeout=1h -run '^TestSimulationRefer
 
 测试先索引主链的转账和授权，再让节点在相同高度给出一个没有日志的区块。回滚后，余额、授权和两张事件表都应恢复到该区块之前的状态。第二次回滚后测试会关闭并重开数据库，读取保存的区块哈希和业务表，再恢复主链。最后以归档区间之后的真实区块头确认结束高度，并核对全部 6,925 行。[分叉高度、快照和复现记录](../parity/runs/native-erc20-live-forks/RESULT.md)
 
+### 复现 ERC-20 五块回滚与冷重启
+
+从仓库根目录运行以下命令。先将 `PONDER_TEST_POSTGRES` 指向允许创建测试命名空间的独立 PostgreSQL 测试库，并安装 PGlite 驱动。
+
+这条用例保留相同的 Go 来源配置和数据库命名空间。第一轮用已记录的事件从应用起点回填到第 13,146,900 块，暂时关闭 RPC 缓存写入。重新打开部署后，运行器启用该种子的缓存配置。它用真实完整区块处理回滚前后的交易和日志。采集需要支持历史 `eth_getBlockByNumber` 的 Ethereum 节点，可以用 `PONDER_RPC_URL_1` 指定地址。
+
+```sh
+export PONDER_ERC20_FORK_RPC_ARCHIVE="$(mktemp -d)"
+python3 parity/simulation/reference-erc20/capture_live.py "$PONDER_ERC20_FORK_RPC_ARCHIVE"
+go test -tags 'simulation erc20forkarchive' -p 1 -count=1 -timeout=40m -v -run '^TestSimulationReferenceERC20DeepFork$' ./runtime
+```
+
+主链到达第 13,146,906 块后，节点发布第 13,146,902 块的空分支。测试检查第 13,146,901 块之后五个区块的业务写入已撤销，在空分支上关闭并重开数据库，再恢复主链。检查对象包括四张业务表、已保存的区块头和同步缓存里的交易及日志。相同的采集目录可重复用于普通测试和 `go test -race`。[上游发布的链头和业务快照](../parity/simulation/reference-erc20/deep-fork.json)
+
 ## 复现 Uniswap V4 历史对账
 
 此用例用 Go 处理 Ethereum、Optimism 和 Base 上 `PoolManager` 的 `Initialize` 与 `Swap` 事件。每条链读取 251 个已记录的连续区块。设置测试专用 PostgreSQL 连接 `PONDER_TEST_POSTGRES` 并安装 PGlite 驱动，然后在仓库根目录运行以下命令。
