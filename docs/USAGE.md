@@ -701,7 +701,17 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 对于 `interval`，可以用 `fields` 限定保存到哪一位。例如，`{"name":"elapsed","type":"interval","fields":"day to second","precision":3}` 会将 `2 days 04:05:06.1236` 存为 `2 days 04:05:06.124`。`fields: "day"` 则将 `2 days 04:05:06` 存为 `2 days`。同样的选项适用于一维 `interval[]` 的元素。指定小数秒精度时，范围须以 `second` 结束，或省略 `fields`。[字段范围和查询验证](../parity/runs/native-interval-fields/RESULT.md)
 
-声明一维数组时，可以用 `{"name":"samples","type":"integer[]"}` 建列，在 Go 回调中显式写入数组值。将 `"default":[1,2]` 放在该列上会使新部署建表失败。[数组和索引声明的实测范围](RUNTIME_SUPPORT.md#native-schema-declarations)
+### 为一维数组设置默认值
+
+在 Go 表定义中声明 `schema.Column{Name: "samples", Type: "integer[]", Default: []int{1, 2}}`，或在 `schema.json` 中写入下面的列。
+
+```json
+{"name":"samples","type":"integer[]","default":[1,2]}
+```
+
+回调用 `w.Indexing().InsertOne(ctx, "sample", store.Row{"id": 1}, store.Conflict{})` 插入时，`samples` 会保存为 `[1,2]`。直接执行 `INSERT INTO sample (id) VALUES (1)` 也会使用这个默认值。对可空列，显式传入 `nil` 会写入 SQL `NULL`。如果希望省略时写入空数组，把默认值设为 `[]int{}`，或在 JSON 中写 `"default":[]`。
+
+文本数组中的 `"NULL"` 会保留为字符串，JSON 的 `null` 表示空元素。用 Go 定义 `bigint[]`、`timestamp[]`、`bytes[]` 时，可分别传 `[]*big.Int`、`[]*time.Time` 和 `[][]byte`。在 JSON 列定义中，时间用 RFC 3339，字节用 base64。[两种数据库的回滚与重开验证](../parity/runs/native-array-defaults/RESULT.md)
 
 ### 只对部分行建立索引
 

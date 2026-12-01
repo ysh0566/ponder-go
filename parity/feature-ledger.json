@@ -94,18 +94,23 @@
       "implementation_files": [
         "schema/schema.go",
         "store/store.go",
-        "store/managed_finite_activation.go"
+        "store/managed_finite_activation.go",
+        "schema/array_default.go"
       ],
       "upstream_sources": [
         "packages/core/src/build/schema.ts",
-        "packages/core/src/drizzle/onchain.ts"
+        "packages/core/src/drizzle/onchain.ts",
+        "packages/core/src/drizzle/kit/index.ts"
       ],
       "evidence": [
-        "parity/runs/native-partial-indexes/RESULT.md"
+        "parity/runs/native-partial-indexes/RESULT.md",
+        "parity/runs/native-array-defaults/RESULT.md"
       ],
-      "remaining": "All 24 build/schema source cases mapped and oracle-verified. Complete public type/default/constraint semantics and compile fixtures remain.",
+      "remaining": "All 24 build/schema source cases are mapped and oracle-verified. Known Go declaration gaps include multidimensional arrays, index ordering and null placement, hash and expression indexes, automatic index names and storage parameters.",
       "native_test_files": [
-        "store/partial_index_test.go"
+        "store/partial_index_test.go",
+        "schema/array_default_test.go",
+        "store/array_defaults_test.go"
       ]
     },
     {
@@ -1859,13 +1864,16 @@
         "graphql/filter.go",
         "graphql/cursor.go",
         "graphql/page.go",
-        "graphql/loader.go"
+        "graphql/loader.go",
+        "schema/array_default.go"
       ],
       "native_test_files": [
         "graphql/native_column_types_test.go",
         "schema/schema_test.go",
         "store/managed_finite_test.go",
-        "store/copy_text_upstream_test.go"
+        "store/copy_text_upstream_test.go",
+        "schema/array_default_test.go",
+        "store/array_defaults_test.go"
       ],
       "upstream_sources": [
         "packages/core/src/index.ts",
@@ -1874,7 +1882,8 @@
       "evidence": [
         "parity/runs/native-postgres-columns/RESULT.md",
         "parity/runs/native-column-options/RESULT.md",
-        "parity/runs/native-interval-fields/RESULT.md"
+        "parity/runs/native-interval-fields/RESULT.md",
+        "parity/runs/native-array-defaults/RESULT.md"
       ],
       "remaining": "Combinations beyond the native dual-backend and pinned GraphQL cases remain unverified."
     },

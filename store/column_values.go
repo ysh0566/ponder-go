@@ -5,12 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/ysh0566/ponder-go/schema"
 	"math/big"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ysh0566/ponder-go/internal/pgvalue"
+	"github.com/ysh0566/ponder-go/schema"
 )
 
 func containsBigInt(value any, seen map[uintptr]bool) bool {
@@ -65,11 +67,14 @@ func containsBigInt(value any, seen map[uintptr]bool) bool {
 // defaults; explicit nil remains SQL NULL. JSON deliberately rejects big.Int.
 func NormalizeColumn(column schema.Column, value any, isUpdate bool) (any, error) {
 	if isUndefined(value) {
+		var declaredArray bool
 		switch {
 		case isUpdate && column.OnUpdateFn != nil:
 			value = column.OnUpdateFn()
 		case column.HasDefault || column.Default != nil:
 			value = column.Default
+			kind := reflect.ValueOf(value).Kind()
+			declaredArray = strings.HasSuffix(column.Type, "[]") && (kind == reflect.Array || kind == reflect.Slice)
 		case column.DefaultFn != nil:
 			value = column.DefaultFn()
 		case column.OnUpdateFn != nil:
@@ -77,7 +82,9 @@ func NormalizeColumn(column schema.Column, value any, isUpdate bool) (any, error
 		default:
 			return nil, nil
 		}
-		if !column.UsesBigInt() || column.MapToDriverValue != nil || column.MapFromDriverValue != nil {
+		// A declared list must take the same element conversion path as
+		// an explicitly supplied array (dates, bytes and exact integers).
+		if (!column.UsesBigInt() && !declaredArray) || column.MapToDriverValue != nil || column.MapFromDriverValue != nil {
 			return cloneValue(value), nil
 		}
 	}
@@ -113,7 +120,7 @@ func NormalizeColumn(column schema.Column, value any, isUpdate bool) (any, error
 		base.Type = strings.TrimSuffix(base.Type, "[]")
 		values := make([]any, v.Len())
 		for i := range values {
-			next, e := NormalizeColumn(base, v.Index(i).Interface(), isUpdate)
+			next, e := NormalizeColumn(base, pgvalue.ArrayElement(v.Index(i), base.Type), isUpdate)
 			if e != nil {
 				return nil, e
 			}
@@ -121,9 +128,12 @@ func NormalizeColumn(column schema.Column, value any, isUpdate bool) (any, error
 		}
 		return typedArray(base, values), nil
 	}
+	if n, ok := value.(big.Int); ok && column.UsesBigInt() {
+		return new(big.Int).Set(&n), nil
+	}
 	switch column.Type {
 	case "point", "line":
-		return geometryValues(column, value)
+		return pgvalue.Coordinates(column.Type, value)
 	case "real", "doublePrecision":
 		return strconv.ParseFloat(fmt.Sprint(value), 64)
 	case "hex", "address":
@@ -131,10 +141,7 @@ func NormalizeColumn(column schema.Column, value any, isUpdate bool) (any, error
 		if !ok {
 			return nil, fmt.Errorf("%s requires hex text", column.Name)
 		}
-		if len(s)%2 != 0 && strings.HasPrefix(s, "0x") {
-			s = "0x0" + s[2:]
-		}
-		return strings.ToLower(s), nil
+		return pgvalue.HexText(s), nil
 	case "cidr", "inet", "interval", "macaddr", "macaddr8", "time":
 		text, ok := value.(string)
 		if !ok {
@@ -307,18 +314,7 @@ func driverJSON(column schema.Column, value any) (any, error) {
 	}
 	switch column.Type {
 	case "point", "line":
-		values, e := geometryValues(column, value)
-		if e != nil {
-			return nil, e
-		}
-		parts := make([]string, len(values))
-		for i, value := range values {
-			parts[i] = strconv.FormatFloat(value, 'g', -1, 64)
-		}
-		if column.Type == "point" {
-			return "(" + strings.Join(parts, ",") + ")", nil
-		}
-		return "{" + strings.Join(parts, ",") + "}", nil
+		return pgvalue.GeometryText(column.Type, value)
 	case "bigint":
 		return json.Number(value.(*big.Int).String()), nil
 	case "int8":
@@ -372,7 +368,7 @@ func decodeColumn(column schema.Column, value any) (any, error) {
 			}
 			values[i] = v
 		}
-		return geometryValues(column, values)
+		return pgvalue.Coordinates(column.Type, values)
 	case "bytes":
 		return hex.DecodeString(strings.TrimPrefix(fmt.Sprint(value), "\\x"))
 	case "timestamp":
@@ -386,26 +382,6 @@ func decodeColumn(column schema.Column, value any) (any, error) {
 		return fmt.Sprint(value), nil
 	}
 	return NormalizeColumn(column, value, false)
-}
-
-func geometryValues(column schema.Column, value any) ([]float64, error) {
-	v := reflect.ValueOf(value)
-	size := 2
-	if column.Type == "line" {
-		size = 3
-	}
-	if (v.Kind() != reflect.Slice && v.Kind() != reflect.Array) || v.Len() != size {
-		return nil, fmt.Errorf("%s requires %d coordinates", column.Type, size)
-	}
-	values := make([]float64, size)
-	for i := range values {
-		number, e := strconv.ParseFloat(fmt.Sprint(v.Index(i).Interface()), 64)
-		if e != nil {
-			return nil, e
-		}
-		values[i] = number
-	}
-	return values, nil
 }
 
 func decodeSnapshot(table schema.Table, data string) (Row, error) {

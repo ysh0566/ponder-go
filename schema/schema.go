@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Ordering string
@@ -61,24 +62,45 @@ func (c Column) UsesBigInt() bool {
 func (c *Column) UnmarshalJSON(data []byte) error {
 	type plain Column
 	var value plain
-	if e := json.Unmarshal(data, &value); e != nil {
-		return e
-	}
-	var fields map[string]json.RawMessage
-	if e := json.Unmarshal(data, &fields); e != nil {
-		return e
+	wire := struct {
+		*plain
+		Default json.RawMessage `json:"default"`
+	}{plain: &value}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
 	}
 	*c = Column(value)
-	if raw, present := fields["default"]; present {
-		if c.Default == nil {
-			c.HasDefault = true
-		} else if c.UsesBigInt() {
-			decoder := json.NewDecoder(bytes.NewReader(raw))
-			decoder.UseNumber()
-			return decoder.Decode(&c.Default)
+	raw := wire.Default
+	if len(raw) == 0 {
+		return nil
+	}
+	if string(raw) == "null" {
+		c.HasDefault = true
+		return nil
+	}
+	if raw[0] == '[' {
+		switch c.Type {
+		case "timestamp[]":
+			var stamps []*time.Time
+			if err := json.Unmarshal(raw, &stamps); err != nil {
+				return err
+			}
+			c.Default = stamps
+			return nil
+		case "bytes[]":
+			var blobs [][]byte
+			if err := json.Unmarshal(raw, &blobs); err != nil {
+				return err
+			}
+			c.Default = blobs
+			return nil
 		}
 	}
-	return nil
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if c.UsesBigInt() || strings.HasSuffix(c.Type, "[]") {
+		decoder.UseNumber()
+	}
+	return decoder.Decode(&c.Default)
 }
 
 type Index struct {
@@ -251,6 +273,11 @@ func (s Schema) Validate(order Ordering) error {
 					}
 				}
 			}
+			if c.Default != nil && strings.HasSuffix(c.Type, "[]") {
+				if _, err := arrayDefaultSQL(c); err != nil {
+					return fail(fmt.Sprintf("column %s default: %v", c.Name, err))
+				}
+			}
 			if _, e := s.columnSQLType(c, "", true); e != nil {
 				return e
 			}
@@ -373,6 +400,9 @@ func (s Schema) TableDDL(t Table, namespace string) string {
 		}
 		if c.HasDefault && c.Default == nil {
 			col += " DEFAULT NULL"
+		} else if c.Default != nil && strings.HasSuffix(c.Type, "[]") {
+			literal, _ := arrayDefaultSQL(c) // Validate checks the declared default.
+			col += " DEFAULT " + literal
 		} else if c.Default != nil {
 			value := fmt.Sprint(c.Default)
 			if c.Type == "json" || c.Type == "jsonb" {
@@ -391,19 +421,5 @@ func (s Schema) TableDDL(t Table, namespace string) string {
 	return "CREATE TABLE IF NOT EXISTS " + Quote(namespace) + "." + Quote(t.Name) + " (" + strings.Join(parts, ",") + ")"
 }
 func (t Table) DDL(namespace string) string {
-	parts := []string{}
-	for _, c := range t.Columns {
-		typ, _ := (Schema{}).columnSQLType(c, namespace, true)
-		col := Quote(c.Name) + " " + typ
-		if c.NotNull {
-			col += " NOT NULL"
-		}
-		parts = append(parts, col)
-	}
-	keys := []string{}
-	for _, k := range t.Keys() {
-		keys = append(keys, Quote(k))
-	}
-	parts = append(parts, "PRIMARY KEY ("+strings.Join(keys, ",")+")")
-	return "CREATE TABLE IF NOT EXISTS " + Quote(namespace) + "." + Quote(t.Name) + " (" + strings.Join(parts, ",") + ")"
+	return (Schema{}).TableDDL(t, namespace)
 }
