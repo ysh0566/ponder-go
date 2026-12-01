@@ -1766,6 +1766,27 @@ PGlite 可使用 `historical.OpenRuntimePGlite`。双库 Isolated 实时部署�
 已提交检查点的离线链恢复响应后，运行器从节点重新取得最终确认区块，沿父区块哈希核对到安全检查点。核验成功后才允许该链重放回调。如果已确认的区块发生变化，运行器停止并返回错误。部署在各链追平前保持未就绪。节点响应超时取决于项目的 RPC 超时和重试配置。若省略 `RuntimeOptions.Live` 执行已确认的有限区间回填，每次打开时都需要所有参与链在线。[两种数据库的冷重启和分叉测试](../parity/runs/native-isolated-offline-reopen/RESULT.md)
 
 
+### 检查 Base 节点能否返回历史日志
+
+把 `PONDER_RPC_URL_8453` 设为自己的 Base 节点地址，在 Bash 中运行下面的命令。它请求第 26,500,540 块的 Uniswap V4 Swap 日志，并核对其中一条的交易哈希、区块哈希和日志序号。节点能返回这条记录时，`jq` 会打印 `true` 并以状态码 0 退出。
+
+```bash
+set -o pipefail
+curl --fail-with-body -sS --max-time 25 "$PONDER_RPC_URL_8453" --json '{
+  "jsonrpc": "2.0", "id": 1, "method": "eth_getLogs",
+  "params": [{
+    "fromBlock": "0x1945dbc", "toBlock": "0x1945dbc",
+    "address": "0x498581ff718922c3f8e6a244956af099b2652b2b",
+    "topics": ["0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f"]
+  }]
+}' | jq -e 'any(.result[];
+  .transactionHash == "0x9a5735e171d9fe522db667abd43b15cb5c2fa23a7e9c2bf9511095304b6d5094"
+  and .blockHash == "0x9dcd76594fd20e698a8876d6341b0e451b5809a1247189c30c1fc244e6bbb194"
+  and .logIndex == "0x1b")'
+```
+
+选择回填节点时，可用同样的方法检查自己计划索引的高度。此次实测中，两个公开 Base 节点都返回了正确的链 ID 和区块头，但这笔交易的回执为 `null`，上述单区块检查也返回了 `false`。两个归档来源在第 26,500,000–26,500,999 块逐字段核对了 602 条匹配日志。[归档数据与节点结果](../parity/runs/native-benchmark-input-coverage/RESULT.md#base-historical-node-control)
+
 ### 为同一条链配置多个 RPC 节点
 
 在 Go 配置中将同一条链的 RPC 地址放入 `config.Chain.RPC`。下面的 `firstURL` 和 `secondURL` 指向链 ID 均为 101、创世区块相同的两个节点。
