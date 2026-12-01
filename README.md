@@ -34,11 +34,12 @@ Go 项目可以通过 `database.poolConfig.max` 调整 PostgreSQL 连接预算�
 
 Go 写入进程和独立 `serve` 支持在项目的 `ponder.json` 中设置 PostgreSQL 连接串、TLS 客户端证书和连接超时。使用环境变量提供连接串的项目可以沿用现有配置。JSON TLS 对象支持 CA、证书、私钥、服务器名和证书验证开关。需要其他 Go TLS 设置时，可以传入自行配置的 pgx 连接。项目中的 `idleTimeoutMillis` 控制已归还连接的保留时间，默认 10 秒，设为 0 可关闭空闲回收。[数据库配置范围](docs/SOURCE_CONFIGURATION.md#数据库配置) · [PostgreSQL 连接配置](docs/USAGE.md#从项目配置连接-postgresql) · [双向 TLS 实测](parity/runs/native-postgres-project-settings/RESULT.md) · [空闲回收实测](parity/runs/native-postgres-idle-timeout/RESULT.md)
 
+Go 项目可通过 `poolConfig.min` 设置连接归还时的空闲回收阈值，通过 `maxLifetimeSeconds` 轮换已到期的会话。已借出的事务可以完成后再释放连接。写入池默认限制每条 SQL 执行 2 分钟，HTTP 只读 SQL 默认 30 秒，均可用 `statement_timeout` 调整。[保留和轮换连接](docs/USAGE.md#保留和轮换-postgresql-连接) · [限制语句执行时间](docs/USAGE.md#限制-postgresql-语句执行时间)
+
 **PGlite 有一个已确认的运行限制。** 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
 
 | 项目 | 已验证到哪里，还差什么 |
 | --- | --- |
-| PostgreSQL 项目配置 | Go 写入池默认限制每条语句 2 分钟，HTTP 只读 SQL 默认 30 秒。可在 `ponder.json` 中用 `poolConfig.statement_timeout` 统一调整。最少保留连接数（`min`）与连接总寿命（`maxLifetimeSeconds`）仍缺项目配置入口。[配置示例](docs/USAGE.md#限制-postgresql-语句执行时间) · [写入、查询及双库实测](parity/runs/native-postgres-statement-timeout/RESULT.md) |
 | 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
 | 参考应用 | 8 个应用已在两种数据库上完成固定区间逐表对账。ERC-20 已验证五块回滚，三链 WETH 已验证跨链回调重放。Uniswap V3 Flash 已在本地节点完成两块分叉、RPC 读取失败重试及替换分支上的重启。BasePaint、assessment、super-assessment、The Compact 和 Uniswap V4 仍缺这类组合验证。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification) · [Flash 分叉与重启](parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md) · [ERC-20 五块回滚](parity/runs/native-erc20-deep-fork/RESULT.md) · [WETH 三链恢复](parity/runs/native-weth-live-fork/RESULT.md) |
 | 性能 | rETH 的 Ethereum 长区间和 Uniswap V4 的四链区间均缺少同条件实测。两边需分别预热同步缓存，使用相同链数据、相同 PostgreSQL 配置和空业务表，比较从启动到 `/ready` 首次返回 HTTP 200 的耗时。[各链区块范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |

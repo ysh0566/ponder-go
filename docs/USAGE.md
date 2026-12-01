@@ -44,7 +44,29 @@
 
 `connectionTimeoutMillis` 同时限制建立连接和等待空闲池连接的时间。已经取得连接的 SQL 及事务使用调用方的 context。配置为 `0` 时关闭此项超时。查询、部署锁和独立通知连接使用同一套登录及 TLS 设置。自行打开数据库时，可将 `pgx.ParseConfig` 返回的配置传入 `store.PostgresConnectionSettings{ConnConfig: cfg}`，然后用 `store.OpenPostgresConfig` 打开。[连接配置与超时验证](../parity/runs/native-postgres-project-settings/RESULT.md)
 
-`idleTimeoutMillis` 从连接归还池中开始计时。上例允许空闲 30 秒。项目默认 10 秒，设为 `0` 可以关闭按空闲时间回收。Go 的 `database/sql` 定期清理，毫秒值是空闲时长阈值，实际关闭可能稍晚。已借出的事务和部署持有的锁连接可以跨过这一时长继续工作。单库写入、独立 `serve` 和双库运行器都使用这个设置。直接调用 Go 存储 API 时，可用 `store.PostgresConnectionSettings.IdleTimeout` 指向相应的 `time.Duration`。传入 `nil` 会沿用 `database/sql` 自身的默认空闲策略。[连接池验证](../parity/runs/native-postgres-idle-timeout/RESULT.md)
+`idleTimeoutMillis` 从连接归还池中开始计时。上例允许空闲 30 秒。项目默认 10 秒，设为 `0` 可以关闭按空闲时间回收。Go 的 `database/sql` 定期清理，毫秒值是空闲时长阈值，实际关闭可能稍晚。已借出的事务和部署持有的锁连接可以跨过这一时长继续工作。单库写入、独立 `serve` 和双库运行器都使用这个设置。直接调用 Go 存储 API 时，可用 `store.PostgresConnectionSettings.IdleTimeout` 指向相应的 `time.Duration`。`IdleTimeout` 为 `nil` 且 `Min` 为 0 时沿用 `database/sql` 的默认空闲策略。[连接池验证](../parity/runs/native-postgres-idle-timeout/RESULT.md)
+
+### 保留和轮换 PostgreSQL 连接
+
+下面的 `ponder.json` 让每个池在连接归还时检查当前大小。池内有 1 至 2 条连接时，归还的连接可以持续空闲。超过 2 条时，归还的连接开始计时，空闲 30 秒后回收。每条普通池连接的总寿命为 15 分钟。
+
+```json
+{
+  "database": {
+    "kind": "postgres",
+    "poolConfig": {
+      "max": 32,
+      "min": 2,
+      "idleTimeoutMillis": 30000,
+      "maxLifetimeSeconds": 900
+    }
+  }
+}
+```
+
+`min` 默认为 0。池按需建立连接。假设已有 3 条连接，先归还 1 条并等它回收，再归还剩余 2 条，这 2 条会保留。如果 3 条一起归还，三条都可能因空闲而回收。每个池的实际容量仍由 `max` 和进程角色决定。
+
+`maxLifetimeSeconds` 以秒计，支持小数。省略或设为 0 会关闭按总寿命轮换。寿命从建立会话开始计算，即使池内连接数已经降到 `min`，也会回收已到期的空闲连接。已借出的连接可以完成事务，归还后再关闭。业务库和同步库为部署锁长期借用的会话可以一直持有到释放锁。Go 存储 API 对应的字段是 `Min` 和 `MaxLifetime`，后者使用 `time.Duration`。[PostgreSQL 会话验证](../parity/runs/native-postgres-pool-retention/RESULT.md)
 
 ### 限制 PostgreSQL 语句执行时间
 

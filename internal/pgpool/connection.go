@@ -22,6 +22,10 @@ type Connection struct {
 	// IdleTimeout keeps returned connections up to the pool capacity and expires
 	// them after this interval. Zero disables expiry. Nil uses database/sql defaults.
 	IdleTimeout *time.Duration
+	// Min disables idle expiry for sessions returned while the pool is at or
+	// below this size. MaxLifetime retires an aged session after use.
+	Min         int
+	MaxLifetime time.Duration
 	// StatementTimeoutPolicy is set when opening a Go project. The zero value
 	// preserves the direct storage API's five-second read-only query timeout.
 	StatementTimeoutPolicy StatementTimeoutPolicy
