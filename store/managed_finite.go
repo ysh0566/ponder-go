@@ -422,7 +422,7 @@ func (m *ManagedFinite) dropActivation(ctx context.Context, tx Transaction) erro
 			}
 		}
 		for _, i := range t.Indexes {
-			if e := tx.Exec(ctx, "DROP INDEX IF EXISTS "+m.s.internal(i.Name)); e != nil {
+			if e := tx.Exec(ctx, "DROP INDEX IF EXISTS "+m.s.internal(i.NameFor(t.Name))); e != nil {
 				return e
 			}
 		}

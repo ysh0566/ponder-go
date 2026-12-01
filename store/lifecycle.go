@@ -322,7 +322,7 @@ func (d *Lifecycle) dropRuntimeObjects(ctx context.Context, tx Transaction) erro
 			}
 		}
 		for _, index := range table.Indexes {
-			if e := tx.Exec(ctx, "DROP INDEX IF EXISTS "+d.s.internal(index.Name)); e != nil {
+			if e := tx.Exec(ctx, "DROP INDEX IF EXISTS "+d.s.internal(index.NameFor(table.Name))); e != nil {
 				return e
 			}
 		}
