@@ -1996,6 +1996,19 @@ go test -tags 'simulation superassessmentarchive' -p 1 -count=1 -timeout=2h -v -
 
 采集完成后，Go 测试只访问本机的 HTTP 回放服务和测试数据库。它检查三条链的扫描结束位置，然后重新打开业务库，逐行核对六张表。
 
+### 复现 super-assessment 的三链分叉与重启
+
+在仓库根目录使用专用 PostgreSQL 测试库和本地 PGlite 驱动。用例读取仓库内的三链归档，可以离线运行。
+
+```sh
+export PONDER_M44_TEST_ROOT="$(mktemp -d)"
+go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationSuperAssessmentLiveFork$' ./historical
+```
+
+Base 第 10,500,062 块中有一条符合种子过滤条件的铸造日志。Ethereum 对照块触发三次合约调用，Optimism 对照块没有匹配事件。测试让第一次获取 Base 替换链头返回 HTTP 503。重试后，空分支会撤销 Base 的业务检查点、区块、交易、回执和日志各一行。此时另开数据库连接，仍应读到 Ethereum 的三条调用轨迹。
+
+恢复原链并重启索引器后，Base 铸造回调只重放一次，六张表从 10 行恢复到 15 行。最后一个 Base 空块把扫描位置推进到 10,500,063。测试分别检查三个扫描位置及各链的业务检查点。[链上输入、六表结果与复现命令](../parity/runs/native-super-assessment-live-fork/RESULT.md)
+
 ## 复现 The Compact 历史对账
 
 在仓库根目录安装 PGlite 驱动，并通过 `PONDER_TEST_POSTGRES` 指定专用 PostgreSQL 测试库。回放直接读取仓库内的四链日志和历史合约调用结果。
