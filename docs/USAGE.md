@@ -2143,6 +2143,12 @@ go test -tags simulation -p 1 -count=1 -timeout=15m -v -run '^TestSimulationTheC
 
 Ethereum 第 21,131,315 块包含一笔 0.01 ETH 存款。测试将它替换为同高度的空块，并让第一次读取替换链头返回 HTTP 503。索引器重试后，12 张业务表的总行数从 21 降到 15，四条链各自的分配器注册记录均保留。测试关闭写入器，另开数据库连接核对持久化结果，再从同一部署恢复原链。此时只应重放一次存款回调，业务表恢复到 21 行，Ethereum 最终检查点推进到第 21,131,316 块。两种后端各自运行整套步骤。[数据与对账结果](../parity/runs/native-the-compact-live-fork/RESULT.md)
 
+要复现写入错误，运行下方用例。它在同一笔存款的 Go 回调完成写入后触发 SQL 错误。重新连接数据库时，六条存款记录应全部回滚，四条链原有的分配器注册仍在。再次启动后应只重放这笔存款，恢复全部 21 行。[失败后重启的检查结果](../parity/runs/native-compact-replay-write/RESULT.md)
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationTheCompactReplayWriteFailure$' ./historical
+```
+
 ## 复现 BasePaint 历史对账
 
 在仓库根目录安装项目固定版本的 PGlite 驱动，并让 `PONDER_TEST_POSTGRES` 指向专用 PostgreSQL 测试库。测试从仓库内的 Base 主网归档读取输入，可以离线回放。

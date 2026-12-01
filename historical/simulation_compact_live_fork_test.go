@@ -66,6 +66,15 @@ func compactForkRPC(t *testing.T, root string) *archiveForkRPC {
 }
 
 func TestSimulationTheCompactLiveFork(t *testing.T) {
+	runCompactLiveFork(t, "")
+}
+
+func TestSimulationTheCompactReplayWriteFailure(t *testing.T) {
+	runCompactLiveFork(t, "TheCompact:Transfer")
+}
+
+func runCompactLiveFork(t *testing.T, failAfter string) {
+	t.Helper()
 	root := filepath.Join("..", "parity", "simulation", "the-compact")
 	var ref struct {
 		Project             json.RawMessage
@@ -91,7 +100,7 @@ func TestSimulationTheCompactLiveFork(t *testing.T) {
 			var calls map[string][][2]string
 			run := archivedForkRun{
 				buildID: "compact-live-fork", project: project, model: model, node: rpc,
-				forkID: 1, siblingHash: ref.SiblingHash, original: ref.Heads, finish: ref.Finish,
+				failReplayAfter: failAfter, forkID: 1, siblingHash: ref.SiblingHash, original: ref.Heads, finish: ref.Finish,
 				functions: func() []config.SourceIndexingFunction {
 					calls = map[string][][2]string{}
 					fns, err := compact.Functions(func(chain, id, name string) { calls[chain] = append(calls[chain], [2]string{id, name}) })
@@ -105,6 +114,8 @@ func TestSimulationTheCompactLiveFork(t *testing.T) {
 					switch stage {
 					case "empty", "cold":
 						want = ref.Empty
+					case "interrupted":
+						want, transcript = ref.Empty, ref.Restored
 					case "restored", "finish":
 						transcript = ref.Restored
 					}
