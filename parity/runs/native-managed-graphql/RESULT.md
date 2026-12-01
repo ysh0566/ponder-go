@@ -16,6 +16,17 @@ All 108 leaf cases in the GraphQL package passed in each mode, including publish
 
 The two pinned GraphQL source files passed all 44 original tests on PostgreSQL and all 44 on PGlite. As a negative control, the copied CLI example was rebuilt using the previous `graphql.New(routes.Store, ...)` call. The managed writer exited with `GraphQL requires a database` before opening its HTTP listener.
 
+### Standalone readiness during a slow reader build
+
+A current-release race run recorded a refused connection to the managed writer during the standalone reader's startup. The writer logged a deadline error. The fixture held its first full historical RPC response until the second CLI process built the reader and completed its initial checks. The standalone case now takes a PostgreSQL SHARE lock on the deployment's business table and releases the RPC response before starting the reader. The lock permits queries and holds the next business write until the reader has reported HTTP 503 for readiness and live queries. After releasing the lock the writer and reader reach HTTP 200 and the original SQL, GraphQL, notification and SSE assertions run.
+
+A local control added 16 seconds immediately before the CLI started the reader. Both versions completed on a rerun with this delay. The proxy observed one canceled gated RPC request with the old fixture and zero with the SHARE lock. The original release failure and the later five-case passing retry were retained. The committed case also passed in ordinary and race modes with the normal reader build time.
+
+```sh
+go test -p 1 -count=1 -run '^TestManagedMultichainCLIStart$/^postgres-serve$' ./cmd/ponder
+go test -p 1 -race -count=1 -run '^TestManagedMultichainCLIStart$/^postgres-serve$' ./cmd/ponder
+```
+
 ## Reproduction
 
 Use task-owned PostgreSQL databases, the pinned PGlite driver and Anvil on PATH. The five CLI cases require the PostgreSQL test server binaries for the standalone reader and its restricted role.

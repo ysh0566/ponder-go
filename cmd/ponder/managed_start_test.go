@@ -445,6 +445,17 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 			var stopReader func()
 			var activation store.NotificationListener
 			if backend == "postgres-serve" {
+				// Keep the deployment in backfill while the CLI builds its reader.
+				// A SHARE lock allows reader queries and holds the next business write.
+				hold, err := admin.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer hold.Rollback(context.Background())
+				if err := hold.Exec(ctx, "LOCK TABLE "+schema.Quote(namespace)+".indexed_block IN SHARE MODE"); err != nil {
+					t.Fatal(err)
+				}
+				release()
 				relations := []string{"indexed_block", "_ponder_go_meta", "_ponder_go_app", "_ponder_go_chains", "_ponder_go_progress"}
 				for i, name := range relations {
 					relations[i] = schema.Quote(namespace) + "." + schema.Quote(name)
@@ -494,6 +505,9 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 				}
 				if code, _ := get(readerAddr + "/sql/live" + arg); code != 503 {
 					t.Fatalf("standalone live query during backfill %d", code)
+				}
+				if err := hold.Commit(ctx); err != nil {
+					t.Fatal(err)
 				}
 			}
 			release()
