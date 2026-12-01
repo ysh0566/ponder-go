@@ -176,3 +176,38 @@ func TestSourcePostgresNameURL(t *testing.T) {
 		t.Fatal("invalid URL did not produce a redacted error")
 	}
 }
+
+func TestSourcePostgresPoolBudget(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ponder.json")
+	if n, err := ReadPostgresPoolMax(path); n != 30 || err != nil {
+		t.Fatalf("optional missing file: got %d, %v", n, err)
+	}
+	for _, tc := range []struct {
+		input string
+		want  int
+	}{{"{}", 30}, {`{"max":null}`, 30}, {`{"max":14}`, 14}, {`{"max":0}`, 0},
+		{`{"max":3.5}`, 0}, {`{"max":-1}`, 0}, {`{"max":"14"}`, 0}, {`{"max":1e30}`, 0}} {
+		database := `{"kind":"postgres","poolConfig":` + tc.input + "}"
+		pre, err := BuildSourcePre(sourceDatabaseInput(t, database), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := pre.DatabaseConfig.PoolConfig.MaxConnections()
+		if n != tc.want || (err != nil) != (tc.want == 0) {
+			t.Errorf("compiled %s: got %d, %v", tc.input, n, err)
+		}
+		if err := os.WriteFile(path, []byte(`{"database":`+database+"}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		n, err = ReadPostgresPoolMax(path)
+		if n != tc.want || (err != nil) != (tc.want == 0) {
+			t.Errorf("project %s: got %d, %v", tc.input, n, err)
+		}
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadPostgresPoolMax(path); err == nil {
+		t.Fatal("accepted malformed JSON")
+	}
+}

@@ -10,7 +10,7 @@ M28 的完整模块验收通过：Go/race各1852、0失败/skip，PG198/PGlite19
 
 - 默认使用 PGlite，目录为 `<ponderDir>/pglite`。显式选择 PGlite 时优先使用配置的目录，支持绝对路径、相对路径和 `memory://`。
 - 自动选择后端时，依次读取 `DATABASE_PRIVATE_URL` 和 `DATABASE_URL`。显式选择 PostgreSQL 时，连接串优先于这两个环境变量，也可以仅提供 `poolConfig`。
-- PostgreSQL 默认连接池上限为 30。自定义 TLS、连接超时和其他驱动参数会保留。诊断输出可调用 `pre.DatabaseConfig.PoolConfig.DatabaseName()` 获取主机、端口和数据库名。连接池配置本身含有连接凭据。
+- PostgreSQL 的 `poolConfig.max` 默认值为 30。双库运行器读取编译后的值，生成的 Go 项目在打开数据库时读取项目根目录的 `ponder.json`。Go 驱动从连接 URL 读取 TLS 和超时设置（例如 `sslmode=verify-full`、`connect_timeout=5`）。生成的应用从环境变量取得连接 URL。仅在 JSON 设置的 `database.connectionString`、`poolConfig.ssl` 和 `connectionTimeoutMillis` 尚未接入这些启动入口。需要诊断连接目标时可用 `pre.DatabaseConfig.PoolConfig.DatabaseName()` 获取主机、端口和数据库名。[设置连接预算](USAGE.md#配置-postgresql-连接预算)
 
 ## RPC 请求
 

@@ -246,6 +246,7 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 				).Replace(string(cfg)))
 			}
 			if backend == "postgres-serve" {
+				cfg = bytes.Replace(cfg, []byte(`"chains":`), []byte(`"database":{"kind":"postgres","poolConfig":{"max":5}},"chains":`), 1)
 				// Make the block mined while the writer is offline historical
 				// on reopen, before live-query triggers are reinstalled.
 				cfg = bytes.ReplaceAll(cfg, []byte(`"reorgWindow": 1`), []byte(`"reorgWindow": 0`))

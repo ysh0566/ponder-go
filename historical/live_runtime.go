@@ -119,6 +119,9 @@ type RuntimeRunner struct {
 }
 
 func OpenRuntimePostgres(ctx context.Context, o RuntimeOptions) (*RuntimeRunner, error) {
+	if err := o.Historical.configurePostgresPool(); err != nil {
+		return nil, err
+	}
 	return openRuntime(ctx, o, store.OpenManagedLiveRuntimePostgres)
 }
 func OpenRuntimePGlite(ctx context.Context, o RuntimeOptions) (*RuntimeRunner, error) {

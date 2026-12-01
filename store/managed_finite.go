@@ -90,7 +90,7 @@ type ManagedFinite struct {
 	identity    string
 	mode        string
 	owners      []managedOwnerIdentity
-	control     *pgBackend
+	control     Querier
 	cancel      context.CancelFunc
 	done        chan struct{}
 	closed      atomic.Bool
@@ -247,9 +247,9 @@ func (s *IndependentStorage) initializeManagedFinite(ctx context.Context, o Inde
 		digest = sha256.Sum256(append([]byte(version+"\x00"), raw...))
 	}
 	m.identity = hex.EncodeToString(digest[:])
-	if p, ok := s.businessBackend.(*independentPGBackend); ok {
+	if s.control != nil {
 		m.mode = "postgres-session-lock-and-heartbeat"
-		m.control = p.pgBackend
+		m.control = s.control
 		for _, lock := range s.ownerLocks {
 			var id managedOwnerIdentity
 			id.Key = lock.key

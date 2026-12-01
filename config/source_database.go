@@ -2,10 +2,13 @@ package config
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 
+	"github.com/ysh0566/ponder-go/internal/pgpool"
 	"github.com/ysh0566/ponder-go/schema"
 )
 
@@ -28,6 +31,46 @@ type PGliteOptions struct {
 
 // PostgresPoolConfig retains the source driver's pool and TLS options.
 type PostgresPoolConfig map[string]any
+
+// MaxConnections returns the configured deployment budget before it is divided into pools.
+func (pool PostgresPoolConfig) MaxConnections() (int, error) {
+	value := pool["max"]
+	if sourceNullish(value) {
+		return pgpool.DefaultMax, nil
+	}
+	if n, ok := value.(int); ok && n > 0 {
+		return n, nil
+	}
+	if n, err := sourceUint(value); err == nil && n > 0 && n <= math.MaxInt {
+		return int(n), nil
+	}
+	return 0, fmt.Errorf("PostgreSQL poolConfig.max must be a positive integer")
+}
+
+// ReadPostgresPoolMax reads the optional PostgreSQL budget from a Go project's
+// source configuration. It does not compile chains or require an RPC endpoint.
+func ReadPostgresPoolMax(path string) (int, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return pgpool.DefaultMax, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	project, err := ParseSourceConfiguration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("reading %s: %w", path, err)
+	}
+	database, _ := project.value.get("database").(*sourceObject)
+	if database == nil || database.get("kind") != "postgres" {
+		return pgpool.DefaultMax, nil
+	}
+	pool, _ := database.get("poolConfig").(*sourceObject)
+	if pool == nil {
+		return pgpool.DefaultMax, nil
+	}
+	return PostgresPoolConfig{"max": pool.get("max")}.MaxConnections()
+}
 
 func BuildSourcePre(config *SourceConfiguration, ponderDir string) (*SourcePreBuild, error) {
 	if config == nil || config.value == nil {
@@ -64,7 +107,7 @@ func BuildSourcePre(config *SourceConfiguration, ponderDir string) (*SourcePreBu
 			}
 		}
 		if sourceNullish(resolved["max"]) {
-			resolved["max"] = 30
+			resolved["max"] = pgpool.DefaultMax
 		}
 		if kind == "postgres" && sourceNullish(resolved["ssl"]) {
 			resolved["ssl"] = false

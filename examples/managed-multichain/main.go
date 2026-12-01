@@ -110,7 +110,11 @@ func serveExisting(ctx context.Context, storage store.IndependentStorageOptions)
 	if storage.PostgresURL == "" {
 		return fmt.Errorf("set DATABASE_URL or DATABASE_PRIVATE_URL to a PostgreSQL connection for ponder serve")
 	}
-	db, err := store.OpenPostgres(ctx, storage.PostgresURL)
+	max, err := config.ReadPostgresPoolMax("ponder.json")
+	if err != nil {
+		return err
+	}
+	db, err := store.OpenPostgresWithPool(ctx, storage.PostgresURL, store.PostgresPoolOptions{Max: max, Serve: true})
 	if err != nil {
 		return err
 	}

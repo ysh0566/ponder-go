@@ -30,7 +30,9 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 本清单覆盖用 Go 编写、运行和查询新索引器的功能，数据库按当前格式验收。用 Go 新写索引器，普通入口 `runtime.NewIndexer` 已支持默认多链、Isolated 和 Omnichain 的历史回填、持续追块和重组恢复。使用编译后的 Go 来源配置时可选 `runtime.NewIndexerFromSource`。两个入口都使用 `runtime.Handler`。[运行模式矩阵](docs/RUNTIME_SUPPORT.md) · [选择运行入口](docs/USAGE.md#选择-go-索引器的运行入口)
 
-**尚缺 PostgreSQL 连接池大小配置。** Go 配置能读出 `database.poolConfig.max`，但普通索引器和双库运行器打开的每个 `database/sql` 连接池都固定为 8。需要按部署的连接预算调整并发时，这个设置还不能生效。[配置与实测](parity/runs/native-postgres-pool-audit/RESULT.md)
+Go 项目可以通过 `database.poolConfig.max` 调整 PostgreSQL 连接预算。预算设为 14 时，写入进程的每个普通查询池有 4 个名额，独立 `serve` 查询进程有 12 个。[配置示例](docs/USAGE.md#配置-postgresql-连接预算) · [连接占满与释放实测](parity/runs/native-postgres-pool-budget/RESULT.md)
+
+**还有一项数据库配置差异。** 来源配置会保留 `poolConfig.ssl`、`connectionTimeoutMillis` 等驱动选项。生成的 Go 应用目前从环境变量取得连接 URL，并从 URL 配置 TLS 和连接超时。只在 JSON 中设置连接串、TLS 或连接超时还不能完成这些配置。[数据库配置](docs/SOURCE_CONFIGURATION.md#数据库配置)
 
 **PGlite 有一个已确认的运行限制。** 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
 
