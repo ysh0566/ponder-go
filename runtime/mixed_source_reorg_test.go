@@ -299,7 +299,7 @@ func testMixedSourceProviderReorg(t *testing.T, order schema.Ordering, backend, 
 		for _, block := range branches {
 			for _, name := range names {
 				wantCalls = append(wantCalls, name+"@"+block)
-				if interruptEvent == "Child.run()" && name == interruptEvent && block == network.replacement.blockHash {
+				if name == interruptEvent && block == network.replacement.blockHash {
 					wantCalls = append(wantCalls, name+"@"+block)
 				}
 			}
