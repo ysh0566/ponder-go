@@ -29,6 +29,7 @@ type archivedForkRun struct {
 	siblingHash      string
 	original, finish map[uint64]store.ManagedLiveHead
 	functions        func() []config.SourceIndexingFunction
+	selectCallbacks  func(*config.SourceIndexingBuild) error
 	check            func(stage, namespace string, read forkRead) error
 }
 
@@ -38,6 +39,11 @@ func (f archivedForkRun) run(t *testing.T, backend string) {
 		b, err := config.BuildRuntimeSourceIndexing(t.Context(), f.project, config.SourceBuildOptions{}, f.functions())
 		if err != nil {
 			t.Fatal(err)
+		}
+		if f.selectCallbacks != nil {
+			if err := f.selectCallbacks(b); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return b
 	}

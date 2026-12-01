@@ -206,8 +206,11 @@ func CompareTables(ctx context.Context, query func(context.Context, string, ...a
 		if err != nil {
 			return err
 		}
-		want := expected[table.Name]
-		if len(want) == 0 || len(want) != len(rows.Rows) {
+		want, ok := expected[table.Name]
+		if !ok {
+			return fmt.Errorf("missing reference table %s", table.Name)
+		}
+		if len(want) != len(rows.Rows) {
 			return fmt.Errorf("%s: got %d rows, want %d", table.Name, len(rows.Rows), len(want))
 		}
 		for i, row := range rows.Rows {

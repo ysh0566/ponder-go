@@ -1,0 +1,521 @@
+{
+  "project": {
+    "ordering": "multichain",
+    "chains": {
+      "mainnet": {
+        "id": 1,
+        "rpc": "http://super-assessment.invalid/mainnet",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      },
+      "optimism": {
+        "id": 10,
+        "rpc": "http://super-assessment.invalid/optimism",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      },
+      "base": {
+        "id": 8453,
+        "rpc": "http://super-assessment.invalid/base",
+        "reorgWindow": 1,
+        "cacheRpcRequests": false
+      }
+    },
+    "contracts": {
+      "c": {
+        "abi": [
+          {
+            "name": "Transfer",
+            "type": "event",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "from",
+                "indexed": true
+              },
+              {
+                "type": "address",
+                "name": "to",
+                "indexed": true
+              },
+              {
+                "type": "uint256",
+                "name": "value"
+              }
+            ]
+          },
+          {
+            "name": "transfer",
+            "type": "function",
+            "stateMutability": "nonpayable",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "to"
+              },
+              {
+                "type": "uint256",
+                "name": "amount"
+              }
+            ],
+            "outputs": [
+              {
+                "type": "bool"
+              }
+            ]
+          }
+        ],
+        "chain": {
+          "mainnet": {
+            "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+            "includeCallTraces": true,
+            "includeTransactionReceipts": false,
+            "filter": {
+              "event": "Transfer",
+              "args": {
+                "to": [
+                  "0x0000000000000000000000000000000000000000",
+                  "0x000000000000000000000000000000000000dead"
+                ]
+              }
+            },
+            "startBlock": 22569546,
+            "endBlock": 22569546
+          },
+          "base": {
+            "address": [
+              "0x64b88c73A5DfA78D1713fE1b4c69a22d7E0faAa7",
+              "0x4A3A6Dd60A34bB2Aba60D73B4C88315E9CeB6A3D"
+            ],
+            "includeCallTraces": false,
+            "includeTransactionReceipts": true,
+            "filter": {
+              "event": "Transfer",
+              "args": {
+                "from": "0x0000000000000000000000000000000000000000"
+              }
+            },
+            "startBlock": 10500061,
+            "endBlock": 10500063
+          }
+        }
+      }
+    },
+    "accounts": {
+      "a": {
+        "address": "0x0000000000000000000000000000000000000000",
+        "chain": {
+          "mainnet": {
+            "address": [
+              "0x32353A6C91143bfd6C7d363B546e62a9A2489A20",
+              "0xc944E90C64B2c07662A292be6244BDf05Cda44a7"
+            ],
+            "includeTransactionReceipts": false,
+            "startBlock": 22569546,
+            "endBlock": 22569546
+          },
+          "optimism": {
+            "address": [
+              "0x67CCEA5bb16181E7b4109c9c2143c24a1c2205Be",
+              "0xFdb794692724153d1488CcdBE0C56c252596735F"
+            ],
+            "includeTransactionReceipts": true,
+            "startBlock": 133000000,
+            "endBlock": 133000000
+          }
+        }
+      }
+    },
+    "blocks": {}
+  },
+  "selected": {
+    "mainnet": [
+      {
+        "name": "c:Transfer",
+        "filter": {
+          "type": "log",
+          "chainId": 1,
+          "sourceId": "c",
+          "address": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+          "topic0": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+          "topic1": null,
+          "topic2": [
+            "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "0x000000000000000000000000000000000000000000000000000000000000dead"
+          ],
+          "topic3": null,
+          "fromBlock": 22569546,
+          "toBlock": 22569546,
+          "hasTransactionReceipt": false
+        }
+      },
+      {
+        "name": "c.transfer()",
+        "filter": {
+          "type": "trace",
+          "chainId": 1,
+          "sourceId": "c",
+          "toAddress": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+          "callType": "CALL",
+          "functionSelector": "0xa9059cbb",
+          "fromBlock": 22569546,
+          "toBlock": 22569546,
+          "hasTransactionReceipt": false
+        }
+      },
+      {
+        "name": "a:transaction:to",
+        "filter": {
+          "type": "transaction",
+          "chainId": 1,
+          "sourceId": "a",
+          "toAddress": [
+            "0x32353a6c91143bfd6c7d363b546e62a9a2489a20",
+            "0xc944e90c64b2c07662a292be6244bdf05cda44a7"
+          ],
+          "fromBlock": 22569546,
+          "toBlock": 22569546,
+          "hasTransactionReceipt": true
+        }
+      },
+      {
+        "name": "a:transfer:from",
+        "filter": {
+          "type": "transfer",
+          "chainId": 1,
+          "sourceId": "a",
+          "fromAddress": [
+            "0x32353a6c91143bfd6c7d363b546e62a9a2489a20",
+            "0xc944e90c64b2c07662a292be6244bdf05cda44a7"
+          ],
+          "fromBlock": 22569546,
+          "toBlock": 22569546,
+          "hasTransactionReceipt": false
+        }
+      }
+    ],
+    "optimism": [
+      {
+        "name": "a:transaction:from",
+        "filter": {
+          "type": "transaction",
+          "chainId": 10,
+          "sourceId": "a",
+          "fromAddress": [
+            "0x67ccea5bb16181e7b4109c9c2143c24a1c2205be",
+            "0xfdb794692724153d1488ccdbe0c56c252596735f"
+          ],
+          "fromBlock": 133000000,
+          "toBlock": 133000000,
+          "hasTransactionReceipt": true
+        }
+      }
+    ],
+    "base": [
+      {
+        "name": "c:Transfer",
+        "filter": {
+          "type": "log",
+          "chainId": 8453,
+          "sourceId": "c",
+          "address": [
+            "0x64b88c73a5dfa78d1713fe1b4c69a22d7e0faaa7",
+            "0x4a3a6dd60a34bb2aba60d73b4c88315e9ceb6a3d"
+          ],
+          "topic0": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+          "topic1": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "topic2": null,
+          "topic3": null,
+          "fromBlock": 10500061,
+          "toBlock": 10500063,
+          "hasTransactionReceipt": true
+        }
+      }
+    ]
+  },
+  "canonical": {
+    "tables": {
+      "checkpoints": [
+        {
+          "chain_id": 1,
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000"
+        },
+        {
+          "chain_id": 8453,
+          "id": "170778947100000000000084530000000010500062000000000000000150000000000000001"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000003970000000000000000",
+          "chain_id": 1,
+          "number": 22569546,
+          "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004070000000000000000",
+          "chain_id": 1,
+          "number": 22569546,
+          "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000",
+          "chain_id": 1,
+          "number": 22569546,
+          "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1"
+        },
+        {
+          "name": "c:Transfer",
+          "id": "170778947100000000000084530000000010500062000000000000000150000000000000001",
+          "chain_id": 8453,
+          "number": 10500062,
+          "hash": "0x051e637b86cf7f311d9adf9ce2b3d558f3b8d7298bfafdc812899ed9a89c257b"
+        }
+      ],
+      "transactions": [
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000003970000000000000000",
+          "chain_id": 1,
+          "transaction_index": 39,
+          "hash": "0x33285baacbe888e37f871a348a88ba4c69df8cb4ce6f4cc291b6c41d4b513035"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004070000000000000000",
+          "chain_id": 1,
+          "transaction_index": 40,
+          "hash": "0x7d47bfff3d52bbe6c675c2962823430484034bf1b7d2d6d31f5423ec73f821c9"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000",
+          "chain_id": 1,
+          "transaction_index": 41,
+          "hash": "0x890d240f26a1fac5fec9d8878c525bdd25a138355baa53fd481ddc5d3c0d467f"
+        },
+        {
+          "name": "c:Transfer",
+          "id": "170778947100000000000084530000000010500062000000000000000150000000000000001",
+          "chain_id": 8453,
+          "transaction_index": 1,
+          "hash": "0xb1963367e17b976b33a8cc145a3a3012d92b67221ce269b51f1cab0701d9a380"
+        }
+      ],
+      "transaction_receipts": [
+        {
+          "name": "c:Transfer",
+          "id": "170778947100000000000084530000000010500062000000000000000150000000000000001",
+          "chain_id": 8453,
+          "transaction_index": 1,
+          "hash": "0xb1963367e17b976b33a8cc145a3a3012d92b67221ce269b51f1cab0701d9a380"
+        }
+      ],
+      "traces": [
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000003970000000000000000",
+          "chain_id": 1,
+          "trace_address": [
+            1,
+            3,
+            0
+          ]
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004070000000000000000",
+          "chain_id": 1,
+          "trace_address": [
+            1,
+            3
+          ]
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000",
+          "chain_id": 1,
+          "trace_address": [
+            4,
+            0
+          ]
+        }
+      ],
+      "logs": [
+        {
+          "name": "c:Transfer",
+          "id": "170778947100000000000084530000000010500062000000000000000150000000000000001",
+          "chain_id": 8453,
+          "log_index": 1
+        }
+      ]
+    },
+    "events": {
+      "mainnet": [
+        [
+          "c.transfer()",
+          "174829367900000000000000010000000022569546000000000000003970000000000000000"
+        ],
+        [
+          "c.transfer()",
+          "174829367900000000000000010000000022569546000000000000004070000000000000000"
+        ],
+        [
+          "c.transfer()",
+          "174829367900000000000000010000000022569546000000000000004170000000000000000"
+        ]
+      ],
+      "optimism": [],
+      "base": [
+        [
+          "c:Transfer",
+          "170778947100000000000084530000000010500062000000000000000150000000000000001"
+        ]
+      ]
+    }
+  },
+  "empty": {
+    "tables": {
+      "checkpoints": [
+        {
+          "chain_id": 1,
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000003970000000000000000",
+          "chain_id": 1,
+          "number": 22569546,
+          "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004070000000000000000",
+          "chain_id": 1,
+          "number": 22569546,
+          "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000",
+          "chain_id": 1,
+          "number": 22569546,
+          "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1"
+        }
+      ],
+      "transactions": [
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000003970000000000000000",
+          "chain_id": 1,
+          "transaction_index": 39,
+          "hash": "0x33285baacbe888e37f871a348a88ba4c69df8cb4ce6f4cc291b6c41d4b513035"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004070000000000000000",
+          "chain_id": 1,
+          "transaction_index": 40,
+          "hash": "0x7d47bfff3d52bbe6c675c2962823430484034bf1b7d2d6d31f5423ec73f821c9"
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000",
+          "chain_id": 1,
+          "transaction_index": 41,
+          "hash": "0x890d240f26a1fac5fec9d8878c525bdd25a138355baa53fd481ddc5d3c0d467f"
+        }
+      ],
+      "transaction_receipts": [],
+      "traces": [
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000003970000000000000000",
+          "chain_id": 1,
+          "trace_address": [
+            1,
+            3,
+            0
+          ]
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004070000000000000000",
+          "chain_id": 1,
+          "trace_address": [
+            1,
+            3
+          ]
+        },
+        {
+          "name": "c.transfer()",
+          "id": "174829367900000000000000010000000022569546000000000000004170000000000000000",
+          "chain_id": 1,
+          "trace_address": [
+            4,
+            0
+          ]
+        }
+      ],
+      "logs": []
+    },
+    "events": {
+      "mainnet": [
+        [
+          "c.transfer()",
+          "174829367900000000000000010000000022569546000000000000003970000000000000000"
+        ],
+        [
+          "c.transfer()",
+          "174829367900000000000000010000000022569546000000000000004070000000000000000"
+        ],
+        [
+          "c.transfer()",
+          "174829367900000000000000010000000022569546000000000000004170000000000000000"
+        ]
+      ],
+      "optimism": [],
+      "base": []
+    }
+  },
+  "heads": {
+    "1": {
+      "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1",
+      "parentHash": "0x8be83708102a719ac957b86b784248b91bbbf0c18b57f139d96b7f8523626e71",
+      "checkpoint": "174829367900000000000000010000000022569546999999999999999999999999999999999"
+    },
+    "10": {
+      "hash": "0x3ecf97ad9bbc98e1efc6e7a288cbe39f0d43f0bf3cfa86b4a985d8a64e336e6b",
+      "parentHash": "0xc42dc3a0395bfdbcb626d38e2ff016ea9108d0faf064dc2fad14b0f5d6eac547",
+      "checkpoint": "174159877700000000000000100000000133000000999999999999999999999999999999999"
+    },
+    "8453": {
+      "hash": "0x051e637b86cf7f311d9adf9ce2b3d558f3b8d7298bfafdc812899ed9a89c257b",
+      "parentHash": "0x9132eff728296d121bc5bc339212850e4ec281c5d7175615e59a5a2211f0d153",
+      "checkpoint": "170778947100000000000084530000000010500062999999999999999999999999999999999"
+    }
+  },
+  "finish": {
+    "1": {
+      "hash": "0x7a783f6554ffad8306ba249b759692bedd60d84534028d70c35f8a41f64ecaf1",
+      "parentHash": "0x8be83708102a719ac957b86b784248b91bbbf0c18b57f139d96b7f8523626e71",
+      "checkpoint": "174829367900000000000000010000000022569546999999999999999999999999999999999"
+    },
+    "10": {
+      "hash": "0x3ecf97ad9bbc98e1efc6e7a288cbe39f0d43f0bf3cfa86b4a985d8a64e336e6b",
+      "parentHash": "0xc42dc3a0395bfdbcb626d38e2ff016ea9108d0faf064dc2fad14b0f5d6eac547",
+      "checkpoint": "174159877700000000000000100000000133000000999999999999999999999999999999999"
+    },
+    "8453": {
+      "hash": "0xec8a987935865db33b7f013deb8de60b72d54877ff46d2f69f32b9f387ed7958",
+      "parentHash": "0x051e637b86cf7f311d9adf9ce2b3d558f3b8d7298bfafdc812899ed9a89c257b",
+      "checkpoint": "170778947300000000000084530000000010500063999999999999999999999999999999999"
+    }
+  },
+  "siblingHash": "0x56eea2b50dbaca2134a2f2e0ee338479926c0ff8cb6f1c623bc55f1ee90386af"
+}

@@ -18,8 +18,8 @@ import (
 )
 
 type archiveForkBlock struct {
-	Block        map[string]any
-	Logs, Traces json.RawMessage
+	Block                  map[string]any
+	Logs, Traces, Receipts json.RawMessage
 }
 
 type archiveForkNode struct {
@@ -65,8 +65,42 @@ func (s *archiveForkRPC) makeSibling(node *archiveForkNode, seed string) {
 	emptyRoot := crypto.Keccak256Hash([]byte{0x80}).Hex()
 	header["transactionsRoot"], header["receiptsRoot"] = emptyRoot, emptyRoot
 	header["transactions"], header["logsBloom"], header["gasUsed"] = []any{}, "0x"+strings.Repeat("0", 512), "0x0"
-	s.sibling = &archiveForkBlock{header, json.RawMessage("[]"), json.RawMessage("[]")}
+	s.sibling = &archiveForkBlock{Block: header, Logs: json.RawMessage("[]"), Traces: json.RawMessage("[]"), Receipts: json.RawMessage("[]")}
 	node.byHash[header["hash"].(string)] = s.sibling
+}
+
+// Ethereum combines topic positions with AND and the alternatives in one position with OR.
+func parseArchivedTopics(raw []json.RawMessage) ([][]string, error) {
+	if len(raw) > 4 {
+		return nil, fmt.Errorf("too many topic positions: %d", len(raw))
+	}
+	topics := make([][]string, len(raw))
+	for i, v := range raw {
+		if string(v) == "null" {
+			continue
+		}
+		var one string
+		if json.Unmarshal(v, &one) == nil {
+			topics[i] = []string{one}
+			continue
+		}
+		if err := json.Unmarshal(v, &topics[i]); err != nil {
+			return nil, err
+		}
+	}
+	return topics, nil
+}
+
+func archivedTopicsMatch(constraints [][]string, topics []string) bool {
+	if len(constraints) > len(topics) {
+		return false
+	}
+	for i, choices := range constraints {
+		if len(choices) > 0 && !slices.Contains(choices, topics[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
@@ -154,6 +188,40 @@ func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
 		if b != nil && b.Traces != nil {
 			return b.Traces, nil
 		}
+	case "eth_getBlockReceipts":
+		if len(args) != 1 {
+			break
+		}
+		b := byHash(args[0])
+		if b == nil {
+			b = byNumber(args[0])
+		}
+		if b != nil && b.Receipts != nil {
+			return b.Receipts, nil
+		}
+	case "eth_getTransactionReceipt":
+		if len(args) != 1 {
+			break
+		}
+		for number := n.start; number <= height; number++ {
+			b := byNumber(fmt.Sprintf("0x%x", number))
+			if b == nil || b.Receipts == nil {
+				continue
+			}
+			var receipts []json.RawMessage
+			if err := json.Unmarshal(b.Receipts, &receipts); err != nil {
+				return nil, err
+			}
+			for _, raw := range receipts {
+				var r struct{ TransactionHash string }
+				if err := json.Unmarshal(raw, &r); err != nil {
+					return nil, err
+				}
+				if args[0] == r.TransactionHash {
+					return raw, nil
+				}
+			}
+		}
 	case "eth_getLogs":
 		if len(args) != 1 {
 			break
@@ -184,7 +252,7 @@ func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
 			}
 			addresses = []string{addr}
 		}
-		if len(addresses) == 0 || len(filter.Topics) > 1 {
+		if len(addresses) == 0 {
 			break
 		}
 		for i, addr := range addresses {
@@ -193,16 +261,11 @@ func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
 				return nil, fmt.Errorf("address outside capture: %s", addr)
 			}
 		}
-		var topics []string
-		if len(filter.Topics) == 1 && string(filter.Topics[0]) != "null" {
-			var topic string
-			if err = json.Unmarshal(filter.Topics[0], &topic); err == nil {
-				topics = []string{topic}
-			} else if err = json.Unmarshal(filter.Topics[0], &topics); err != nil {
-				break
-			}
+		topics, err := parseArchivedTopics(filter.Topics)
+		if err != nil {
+			return nil, err
 		}
-		if n.capturedTopic != "" && (len(topics) != 1 || topics[0] != n.capturedTopic) {
+		if n.capturedTopic != "" && (len(topics) == 0 || !slices.Equal(topics[0], []string{n.capturedTopic})) {
 			break
 		}
 		var blocks []*archiveForkBlock
@@ -237,7 +300,7 @@ func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
 				if err := json.Unmarshal(log, &row); err != nil {
 					return nil, err
 				}
-				if slices.Contains(addresses, strings.ToLower(row.Address)) && (len(topics) == 0 || (len(row.Topics) > 0 && slices.Contains(topics, row.Topics[0]))) {
+				if slices.Contains(addresses, strings.ToLower(row.Address)) && archivedTopicsMatch(topics, row.Topics) {
 					result = append(result, log)
 				}
 			}
@@ -252,7 +315,7 @@ func TestArchivedForkRPCLogCoverage(t *testing.T) {
 	node.addresses["0xcontract"], node.addresses["0xpeer"] = true, true
 	node.start = node.add(t, &archiveForkBlock{
 		Block: map[string]any{"hash": "0xblock", "number": "0x1"},
-		Logs:  json.RawMessage(`[{"address":"0xcontract","topics":["0xfirst"]},{"address":"0xcontract","topics":["0xsecond"]},{"address":"0xpeer","topics":["0xfirst"]}]`),
+		Logs:  json.RawMessage(`[{"address":"0xcontract","topics":["0xfirst","0xsender","0xdest"]},{"address":"0xcontract","topics":["0xsecond"]},{"address":"0xpeer","topics":["0xfirst"]}]`),
 	})
 	rpc := newArchiveForkRPC("test", 1)
 	rpc.nodes["test"] = node
@@ -263,6 +326,10 @@ func TestArchivedForkRPCLogCoverage(t *testing.T) {
 		{"all contract logs", `{"address":"0xcontract","blockHash":"0xblock","topics":[[]]}`, "", 2},
 		{"one selector", `{"address":["0xcontract"],"fromBlock":"0x1","toBlock":"0x1","topics":[["0xsecond"]]}`, "", 1},
 		{"multiple selectors", `{"address":"0xcontract","blockHash":"0xblock","topics":[["0xfirst","0xsecond"]]}`, "", 2},
+		{"indexed alternatives", `{"address":"0xcontract","blockHash":"0xblock","topics":["0xfirst",null,["0xother","0xdest"]]}`, "", 1},
+		{"wildcard position absent from log", `{"address":"0xcontract","blockHash":"0xblock","topics":["0xsecond",null]}`, "", 0},
+		{"other sender", `{"address":"0xcontract","blockHash":"0xblock","topics":["0xfirst","0xother"]}`, "0xfirst", 0},
+		{"too many topic positions", `{"address":"0xcontract","blockHash":"0xblock","topics":[null,null,null,null,null]}`, "", -1},
 		{"two addresses", `{"address":["0xCONTRACT","0xpeer"],"blockHash":"0xblock","topics":["0xfirst"]}`, "", 2},
 		{"partially unrecorded addresses", `{"address":["0xcontract","0xother"],"blockHash":"0xblock"}`, "", -1},
 		{"different contract", `{"address":"0xother","blockHash":"0xblock"}`, "", -1},
