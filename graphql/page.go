@@ -132,7 +132,7 @@ func (s *Server) readPage(p gql.ResolveParams, c *collection, matches []columnMa
 	if hasCursor && offset > 0 {
 		return nil, fmt.Errorf("Cannot specify both %s cursor and offset.", which)
 	}
-	params := queryParams{model: s.database.Schema}
+	params := queryParams{model: s.model}
 	where, _ := p.Args["where"].(map[string]any)
 	predicates, err := params.where(where, c.filters)
 	if err != nil {

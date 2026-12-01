@@ -64,7 +64,12 @@ func TestManagedFiniteOptionsAndSchemaSnapshot(t *testing.T) {
 	in.Tables[0].Indexes = append(in.Tables[0].Indexes, schema.Index{
 		Keys: []schema.IndexKey{{Column: "id", Order: "desc"}}, With: schema.IndexStorage{"fillfactor": "75"},
 	})
-	out := cloneManagedSchema(in)
+	in.Tables[0].Columns[0].GoCodec = &schema.GoColumnCodec{Name: "AmountCodec", Type: "Amount"}
+	out := (&Store{Schema: in}).QueryReader().Schema()
+	out.Tables[0].Columns[0].GoCodec.Name = "OtherCodec"
+	if in.Tables[0].Columns[0].GoCodec.Name != "AmountCodec" {
+		t.Fatal("reader schema changed the stored Go codec")
+	}
 	in.Tables[0].Indexes[1].Keys[0].Order = "asc"
 	in.Tables[0].Indexes[1].With["fillfactor"] = "90"
 	if idx := out.Tables[0].Indexes[1]; idx.Keys[0].Order != "desc" || idx.With["fillfactor"] != "75" {

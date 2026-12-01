@@ -46,7 +46,7 @@ type sourceCase struct {
 
 // Restore the captured source relation contents into a separate published schema.
 // Reading through the normal handler crosses a real read-only transaction.
-func sourceServer(t *testing.T, db store.Backend, c sourceCase, opts Options) *Server {
+func sourceServer(t *testing.T, db store.Backend, c sourceCase, opts Options) (*Server, *store.Store) {
 	t.Helper()
 	ctx := t.Context()
 	ns := fmt.Sprintf("ponder_go_gql_%x", time.Now().UnixNano())
@@ -114,7 +114,7 @@ func sourceServer(t *testing.T, db store.Backend, c sourceCase, opts Options) *S
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s
+	return s, st
 }
 
 func TestSourceGraphQL(t *testing.T) {
@@ -159,7 +159,7 @@ func runSourceGraphQL(t *testing.T, fixture string) {
 					case "graphQLMiddleware throws error for max aliases", "graphQLMiddleware interactive":
 						opts.MaxOperationAliases = 2
 					}
-					s := sourceServer(t, db, c, opts)
+					s, st := sourceServer(t, db, c, opts)
 					for _, req := range c.Requests {
 						if req.FilterFields != nil {
 							typ, ok := s.schema.Type("tableFilter").(*gql.InputObject)
@@ -182,11 +182,11 @@ func runSourceGraphQL(t *testing.T, fixture string) {
 								for name := range req.SelectCalls {
 									counter.counts[name] = 0
 								}
-								s.database.Backend = counter
+								st.Backend = counter
 							}
 							result := s.Execute(t.Context(), Request{Query: req.Query})
 							if counter != nil {
-								s.database.Backend = db
+								st.Backend = db
 								if !reflect.DeepEqual(counter.counts, req.SelectCalls) {
 									t.Fatalf("SELECT counts: got %v, want %v", counter.counts, req.SelectCalls)
 								}

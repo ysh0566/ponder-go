@@ -26,7 +26,8 @@ type Options struct {
 }
 
 type Server struct {
-	database  *store.Store
+	database  store.QueryReader
+	model     schema.Schema
 	namespace string
 	schema    gql.Schema
 	options   Options
@@ -37,11 +38,17 @@ var buildSchemaMu sync.Mutex
 
 // New builds a handler that can be mounted at any path. Namespace defaults to the store's writer schema.
 func New(database *store.Store, opts Options) (*Server, error) {
-	if database == nil {
+	return NewReader(database.QueryReader(), opts)
+}
+
+// NewReader builds a handler from a borrowed business reader. By default it
+// queries that reader's business namespace. The owner controls its lifetime.
+func NewReader(reader store.QueryReader, opts Options) (*Server, error) {
+	if !reader.Available() {
 		return nil, fmt.Errorf("GraphQL requires a database")
 	}
 	if opts.Namespace == "" {
-		opts.Namespace = database.Namespace
+		opts.Namespace = reader.Namespace()
 	}
 	if !schema.Identifier(opts.Namespace) || len(opts.Namespace) > 63 {
 		return nil, fmt.Errorf("invalid GraphQL namespace %q", opts.Namespace)
@@ -58,11 +65,11 @@ func New(database *store.Store, opts Options) (*Server, error) {
 	if opts.MaxOperationAliases == 0 {
 		opts.MaxOperationAliases = 30
 	}
-	s := &Server{database: database, namespace: opts.Namespace, options: opts}
+	s := &Server{database: reader, model: reader.Schema(), namespace: opts.Namespace, options: opts}
 	meta := gql.NewObject(gql.ObjectConfig{Name: "Meta", Fields: gql.Fields{"status": &gql.Field{Type: jsonScalar}}})
 	fields := gql.Fields{"_meta": &gql.Field{Type: meta, Resolve: s.metadata}}
 	enums := map[string]*gql.Enum{}
-	for _, e := range database.Schema.Enums {
+	for _, e := range s.model.Enums {
 		values := gql.EnumValueConfigMap{}
 		for _, value := range e.Values {
 			values[value] = &gql.EnumValueConfig{Value: value}
@@ -75,7 +82,7 @@ func New(database *store.Store, opts Options) (*Server, error) {
 	}
 	collections := map[string]*collection{}
 	pageInfo := newPageInfo(false)
-	for _, table := range database.Schema.Tables {
+	for _, table := range s.model.Tables {
 		name := table.ExportName
 		if name == "" {
 			name = table.Name
@@ -104,7 +111,7 @@ func New(database *store.Store, opts Options) (*Server, error) {
 		collections[table.Name] = page
 	}
 	viewInfo := newPageInfo(true)
-	for _, view := range database.Schema.Views {
+	for _, view := range s.model.Views {
 		name := view.ExportName
 		if name == "" {
 			name = view.Name
@@ -365,7 +372,7 @@ func columnValue(c schema.Column, v any) (any, error) {
 
 func (s *Server) metadata(p gql.ResolveParams) (any, error) {
 	q := "SELECT chain_name, chain_id, latest_checkpoint FROM _ponder_checkpoint ORDER BY chain_id"
-	if s.namespace == s.database.Namespace {
+	if s.namespace == s.database.Namespace() {
 		q = "SELECT c.chain_name,c.chain_id,p.checkpoint AS latest_checkpoint FROM _ponder_go_chains c JOIN _ponder_go_progress p USING (chain_id) ORDER BY c.chain_id"
 	}
 	r, err := s.database.QueryReadOnlyInNamespace(p.Context, s.namespace, q)

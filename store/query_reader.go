@@ -34,6 +34,9 @@ func (r QueryReader) Available() bool           { return r.store != nil }
 func (r QueryReader) Namespace() string         { return r.store.Namespace }
 func (r QueryReader) Dialect() string           { return r.store.Backend.Dialect() }
 
+// Schema returns a snapshot of the business schema used by this reader.
+func (r QueryReader) Schema() schema.Schema { return cloneManagedSchema(r.store.Schema) }
+
 // Progress keys standalone managed checkpoints by their committed chain names.
 // Readers borrowed from an indexing process use chain IDs.
 func (r QueryReader) Progress(ctx context.Context) (map[string]string, error) {

@@ -60,9 +60,9 @@ func TestRequestScopedCompositeRelations(t *testing.T) {
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
 			db := testBackend(t, dialect)
-			s := sourceServer(t, db, fixture, Options{})
+			s, st := sourceServer(t, db, fixture, Options{})
 			counter := &selectCounter{Backend: db, namespace: s.namespace, counts: map[string]int{"pet": 0, "owner": 0}}
-			s.database.Backend = counter
+			st.Backend = counter
 			read := func(second string) {
 				t.Helper()
 				result := s.Execute(t.Context(), Request{Query: `{pets{items{id owner{label} alias:owner{label}}}}`})
@@ -102,7 +102,7 @@ func TestViewFieldNames(t *testing.T) {
 	fixture := sourceCase{Schema: schema.Schema{Tables: []schema.Table{base}, Views: []schema.View{view}}, Rows: map[string]json.RawMessage{"entry": json.RawMessage(`[{"id":"one"},{"id":"two"}]`)}}
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
-			s := sourceServer(t, testBackend(t, dialect), fixture, Options{})
+			s, _ := sourceServer(t, testBackend(t, dialect), fixture, Options{})
 			result := s.Execute(t.Context(), Request{Query: `{reports(where:{entryKey:"one"}){items{entryKey rowCount} totalCount pageInfo{hasNextPage hasPreviousPage}}}`})
 			if result.HasErrors() {
 				t.Fatal(result.Errors)

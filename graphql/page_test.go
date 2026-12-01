@@ -19,7 +19,7 @@ func TestTablePageVariables(t *testing.T) {
 	}}
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
-			s := sourceServer(t, testBackend(t, dialect), fixture, Options{})
+			s, _ := sourceServer(t, testBackend(t, dialect), fixture, Options{})
 			query := `query List($w:accountFilter,$offset:Int){accounts(where:$w,offset:$offset,orderBy:"amount",orderDirection:"desc"){items{id amount} ...Count pageInfo{startCursor endCursor hasPreviousPage hasNextPage}}} fragment Count on accountPage { n:totalCount }`
 			read := func(where map[string]any, offset int) map[string]any {
 				t.Helper()
