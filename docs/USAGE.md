@@ -94,7 +94,20 @@
 
 重启进程后，新连接会使用更新后的配置。可在数据库会话执行 `SHOW statement_timeout` 查看当前时限。服务器中止语句会返回 SQLSTATE `57014`。调用方的 context 可以设置更短的时限。`connectionTimeoutMillis` 单独控制建立或等待连接的时间。[数据库会话与 HTTP 查询实测](../parity/runs/native-postgres-statement-timeout/RESULT.md)
 
-锁等待和空闲事务另有独立时限。Go 的项目连接默认继承 PostgreSQL 服务器的 `lock_timeout` 和 `idle_in_transaction_session_timeout`。例如，在供独立 `serve` 使用的连接 URL 中追加 `lock_timeout=500`，可将等锁时间限制为 500 毫秒。在写入进程的连接 URL 中追加 `idle_in_transaction_session_timeout=3600000`，可让 PostgreSQL 在事务空闲一小时后关闭该会话。如果希望在 `pg_stat_activity` 中识别这些进程，还可分别设置 `application_name`。[写入和查询连接实测](../parity/runs/native-project-pool-options-audit/RESULT.md)
+### 设置 PostgreSQL 锁等待和事务空闲时限
+
+Go 项目会按连接用途设置以下默认值。写入进程的 HTTP 只读查询会临时采用读取设置，查询事务结束后连接恢复写入设置。
+
+| PostgreSQL 参数 | 项目写入连接 | 独立 `serve` 和写入进程的 HTTP 只读 SQL |
+| --- | --- | --- |
+| `lock_timeout` | 继承服务器 | 500 毫秒 |
+| `idle_in_transaction_session_timeout` | 1 小时 | 继承服务器 |
+| `work_mem` | 继承服务器 | 512 MB |
+
+例如，给连接 URL 追加 `?lock_timeout=2s&idle_in_transaction_session_timeout=15min&work_mem=32MB`，即可为这套项目连接指定相同设置。URL 已带查询参数时用 `&` 追加。将任一超时参数设为 `0` 可关闭该项时限。可用 `SHOW lock_timeout`、`SHOW idle_in_transaction_session_timeout` 和 `SHOW work_mem` 查看当前会话。排序和哈希等操作分别使用工作内存，多个查询可以同时分配内存。
+
+等锁超过时限会收到 SQLSTATE `55P03`。若语句执行时限更短，则先收到 `57014`。给不同进程分别设置 URL 参数 `application_name`，可以在 `pg_stat_activity` 中识别写入器和查询服务。[数据库角色与实际等锁验证](../parity/runs/native-postgres-session-defaults/RESULT.md)
+
 
 ### 配置 PostgreSQL 连接预算
 

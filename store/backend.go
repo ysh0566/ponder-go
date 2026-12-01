@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ysh0566/ponder-go/bridge"
 	"github.com/ysh0566/ponder-go/internal/pgpool"
 	"github.com/ysh0566/ponder-go/metrics"
@@ -43,17 +44,17 @@ type Backend interface {
 	Dialect() string
 }
 type pgBackend struct {
-	pool                       string
-	db                         *sql.DB
-	connection                 *pgx.ConnConfig
-	acquireTimeout             time.Duration
-	readOnlyTransactionTimeout time.Duration
-	notifyMu                   sync.Mutex
-	listeners                  map[*pgNotifications]struct{}
-	closed                     bool
-	pinConnection              *pgx.Conn
-	pinSession                 *deploymentSession
-	pinned                     map[string]bool
+	pool                string
+	db                  *sql.DB
+	connection          *pgx.ConnConfig
+	acquireTimeout      time.Duration
+	readOnlySettingsSQL string
+	notifyMu            sync.Mutex
+	listeners           map[*pgNotifications]struct{}
+	closed              bool
+	pinConnection       *pgx.Conn
+	pinSession          *deploymentSession
+	pinned              map[string]bool
 }
 type pgTx struct {
 	tx      *sql.Tx
@@ -101,24 +102,7 @@ func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, poo
 		return nil, errors.New("invalid PostgreSQL connection settings")
 	}
 	cfg := settings.ConnConfig.Copy()
-	var readOnlyTimeout time.Duration
-	switch settings.StatementTimeoutPolicy {
-	case pgpool.DriverStatementTimeout:
-		readOnlyTimeout = directReadStatementTimeout
-	case pgpool.RoleStatementTimeout:
-		if _, explicit := cfg.RuntimeParams["statement_timeout"]; !explicit {
-			if cfg.RuntimeParams == nil {
-				cfg.RuntimeParams = make(map[string]string)
-			}
-			if serve {
-				cfg.RuntimeParams["statement_timeout"] = "30000"
-			} else {
-				cfg.RuntimeParams["statement_timeout"] = "120000"
-				// The HTTP reader borrows a writer connection in this process.
-				readOnlyTimeout = 30 * time.Second
-			}
-		}
-	}
+	readOnlySQL := configurePostgresSessions(cfg, settings.StatementTimeoutPolicy, serve)
 	db := settings.OpenDB(cfg, limit)
 	if e := db.PingContext(ctx); e != nil {
 		db.Close()
@@ -126,10 +110,63 @@ func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, poo
 	}
 	return &pgBackend{
 		db: db, pool: pool, connection: cfg, acquireTimeout: settings.AcquireTimeout,
-		readOnlyTransactionTimeout: readOnlyTimeout,
-		listeners:                  map[*pgNotifications]struct{}{},
+		readOnlySettingsSQL: readOnlySQL,
+		listeners:           map[*pgNotifications]struct{}{},
 	}, nil
 }
+
+// configurePostgresSessions sets physical session defaults and returns the local
+// settings needed when the HTTP reader borrows a writer transaction.
+func configurePostgresSessions(cfg *pgx.ConnConfig, policy pgpool.StatementTimeoutPolicy, serve bool) string {
+	if policy == pgpool.DriverStatementTimeout {
+		return directReadSettingsSQL
+	}
+	if cfg.RuntimeParams == nil {
+		cfg.RuntimeParams = make(map[string]string)
+	}
+	var local []string
+	if _, set := cfg.RuntimeParams["statement_timeout"]; !set && policy == pgpool.RoleStatementTimeout {
+		if serve {
+			cfg.RuntimeParams["statement_timeout"] = "30000"
+		} else {
+			cfg.RuntimeParams["statement_timeout"] = "120000"
+			local = append(local, "SET LOCAL statement_timeout = '30s'")
+		}
+	}
+	// Named connection-string parameters take precedence for both reader paths.
+	if _, set := cfg.RuntimeParams["lock_timeout"]; !set {
+		if serve {
+			cfg.RuntimeParams["lock_timeout"] = "500ms"
+		} else {
+			local = append(local, "SET LOCAL lock_timeout = '500ms'")
+		}
+	}
+	if _, set := cfg.RuntimeParams["work_mem"]; !set {
+		if serve {
+			cfg.RuntimeParams["work_mem"] = "512MB"
+		} else {
+			local = append(local, "SET LOCAL work_mem = '512MB'")
+		}
+	}
+	if _, set := cfg.RuntimeParams["idle_in_transaction_session_timeout"]; !serve && !set {
+		// A session SET keeps the startup value available to SET LOCAL ... TO
+		// DEFAULT in a borrowed reader. PostgreSQL restores the writer value at
+		// transaction end, including after cancellation or a failed query.
+		afterConnect := cfg.AfterConnect
+		cfg.AfterConnect = func(ctx context.Context, conn *pgconn.PgConn) error {
+			if _, err := conn.Exec(ctx, "SET idle_in_transaction_session_timeout = '1h'").ReadAll(); err != nil {
+				return err
+			}
+			if afterConnect != nil {
+				return afterConnect(ctx, conn)
+			}
+			return nil
+		}
+		local = append(local, "SET LOCAL idle_in_transaction_session_timeout TO DEFAULT")
+	}
+	return strings.Join(local, "; ")
+}
+
 func (p *pgBackend) Dialect() string { return "postgres" }
 func (p *pgBackend) Close() error {
 	p.notifyMu.Lock()

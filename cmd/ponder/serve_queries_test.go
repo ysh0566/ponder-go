@@ -102,6 +102,8 @@ func TestGeneratedGoServe(t *testing.T) {
 	}
 	options := readOnly.Query()
 	options.Set("default_transaction_read_only", "on")
+	// Hold the lock past the configured one-second statement timeout.
+	options.Set("lock_timeout", "2s")
 	options.Set("application_name", ns)
 	readOnly.RawQuery = options.Encode()
 	setProjectPostgres(t, root, readOnly.String(), 3)

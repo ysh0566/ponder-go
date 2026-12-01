@@ -16,6 +16,8 @@ M28 的完整模块验收通过：Go/race各1852、0失败/skip，PG198/PGlite19
 
 项目中的 `poolConfig.statement_timeout` 可设置 PostgreSQL 的语句执行时限。默认写入为 2 分钟，HTTP 只读 SQL 为 30 秒。连接 URL 的同名参数优先于 JSON 值。[配置与继承规则](USAGE.md#限制-postgresql-语句执行时间)
 
+连接 URL 也可直接指定 `lock_timeout`、`idle_in_transaction_session_timeout` 和 `work_mem`。未指定时，项目写连接采用一小时空闲事务时限，只读查询默认等锁 500 毫秒，工作内存为 512 MB。[按用途查看默认值](USAGE.md#设置-postgresql-锁等待和事务空闲时限)
+
 ## RPC 请求
 
 每条来源链通过 `rpc.NewSourceClient` 创建客户端。每个端点初始允许每秒 20 次请求。客户端记录最近 10 个整秒的流量，根据成功次数提高上限，收到 429 或传输超时后临时停用该端点。多个端点按近期延迟和在途请求数选择，缓存视图与异步请求共用这些限额。默认最多重试 9 次。
