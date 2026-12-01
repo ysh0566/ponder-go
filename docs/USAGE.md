@@ -1698,6 +1698,17 @@ go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationSupe
 
 该种子选中七个回调。测试读取 Ethereum、Optimism 和 Base 的 1,104 个区块，核对各链回调的来源过滤条件和执行顺序，再逐行比较检查点、区块、交易、回执、调用轨迹及日志六张业务表。区块表为每个已执行回调写一行，同一区块可以出现多次。交易回执表仅在回调带有回执时写入。本次历史中有 10,841 行交易记录，其中 13 行回调带有回执。[种子、区间和六表行数](../parity/runs/native-super-assessment-history/RESULT.md)
 
+要从节点响应开始重放，先用 Python 3 把完整区块、所需的调用轨迹、日志和回执保存到本地目录。可以用 `PONDER_RPC_URL_1`、`PONDER_RPC_URL_10` 和 `PONDER_RPC_URL_8453` 指定 Ethereum、Optimism 和 Base 的归档节点，用 `PONDER_TRACE_RPC_URL_1` 单独指定支持历史 `debug_traceBlockByNumber` 的 Ethereum 节点。重新运行采集命令会核验并复用已有文件。
+
+```sh
+export PONDER_SUPER_ASSESSMENT_RPC_ARCHIVE="$(mktemp -d)"
+export PONDER_M44_TEST_ROOT="$(mktemp -d)"
+python3 parity/simulation/super-assessment/capture_rpc.py "$PONDER_SUPER_ASSESSMENT_RPC_ARCHIVE"
+go test -tags 'simulation superassessmentarchive' -p 1 -count=1 -timeout=2h -v -run '^TestSimulationSuperAssessmentRPC$' ./historical
+```
+
+采集完成后，Go 测试只访问本机的 HTTP 回放服务和测试数据库。它检查三条链的扫描结束位置，然后重新打开业务库，逐行核对六张表。
+
 ## 复现 The Compact 历史对账
 
 在仓库根目录安装 PGlite 驱动，并通过 `PONDER_TEST_POSTGRES` 指定专用 PostgreSQL 测试库。回放直接读取仓库内的四链日志和历史合约调用结果。

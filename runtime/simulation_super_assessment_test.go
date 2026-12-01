@@ -11,15 +11,13 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/ysh0566/ponder-go/checkpoint"
 	"github.com/ysh0566/ponder-go/config"
 	"github.com/ysh0566/ponder-go/events"
-	"github.com/ysh0566/ponder-go/filter"
 	"github.com/ysh0566/ponder-go/indexing"
+	superassessment "github.com/ysh0566/ponder-go/parity/simulation/super-assessment"
 	"github.com/ysh0566/ponder-go/rpc"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
@@ -75,167 +73,6 @@ func (b simulationEventBlock) decode(chain events.Object, id uint64, callbacks [
 	return decoded, err
 }
 
-func superSchema() schema.Schema {
-	col := func(name, kind string) schema.Column {
-		c := schema.Column{Name: name, Type: kind, NotNull: true}
-		if kind == "int8" {
-			c.Mode = "number"
-		}
-		return c
-	}
-	model := schema.Schema{Tables: []schema.Table{{Name: "checkpoints", PrimaryKey: []string{"chain_id"}, Columns: []schema.Column{col("chain_id", "int8"), col("id", "varchar")}}}}
-	for _, t := range []struct {
-		name  string
-		extra []schema.Column
-	}{
-		{"blocks", []schema.Column{col("number", "int8"), col("hash", "text")}},
-		{"transactions", []schema.Column{col("transaction_index", "int8"), col("hash", "text")}},
-		{"transaction_receipts", []schema.Column{col("transaction_index", "int8"), col("hash", "text")}},
-		{"traces", []schema.Column{col("trace_address", "integer[]")}},
-		{"logs", []schema.Column{col("log_index", "int8")}},
-	} {
-		cols := []schema.Column{col("name", "text"), col("id", "varchar"), col("chain_id", "int8")}
-		model.Tables = append(model.Tables, schema.Table{Name: t.name, PrimaryKey: []string{"name", "id"}, Columns: append(cols, t.extra...)})
-	}
-	return model
-}
-
-func superHandler(name string) indexing.Handler {
-	return func(ctx context.Context, a *indexing.HandlerArgs) error {
-		_, chain, err := a.Context.ChainIdentity()
-		if err != nil {
-			return err
-		}
-		id, err := a.Event.EventID()
-		if err != nil {
-			return err
-		}
-		db := a.Context.DB
-		previous, err := db.Find(ctx, "checkpoints", store.Row{"chain_id": chain})
-		if err != nil {
-			return err
-		}
-		if previous != nil && id < previous["id"].(string) {
-			return fmt.Errorf("out-of-order %s on %d", id, chain)
-		}
-		_, err = db.InsertOne(ctx, "checkpoints", store.Row{"chain_id": chain, "id": id}, store.Conflict{Action: store.ConflictUpdate, Set: store.Row{"id": id}})
-		if err != nil {
-			return err
-		}
-		insert := func(table string, fields store.Row) error {
-			fields["name"], fields["id"], fields["chain_id"] = name, id, chain
-			_, err := db.InsertOne(ctx, table, fields, store.Conflict{})
-			return err
-		}
-		block, err := a.Event.BlockFields()
-		if err != nil {
-			return err
-		}
-		height, e1 := block.Number()
-		hash, e2 := block.Hash()
-		if err := errors.Join(e1, e2); err != nil {
-			return err
-		}
-		if err := insert("blocks", store.Row{"number": height.Uint64(), "hash": string(hash)}); err != nil {
-			return err
-		}
-		present := func(key string) bool { value := a.Event.Get(key); return value != nil && !filter.IsUndefined(value) }
-		if present("transaction") {
-			tx, err := a.Event.TransactionFields()
-			if err != nil {
-				return err
-			}
-			index, e1 := tx.TransactionIndex()
-			hash, e2 := tx.Hash()
-			if err := errors.Join(e1, e2); err != nil {
-				return err
-			}
-			fields := store.Row{"transaction_index": index, "hash": string(hash)}
-			if err := insert("transactions", fields); err != nil {
-				return err
-			}
-			if present("transactionReceipt") {
-				if err := insert("transaction_receipts", fields); err != nil {
-					return err
-				}
-			}
-		}
-		if present("trace") {
-			trace, err := a.Event.TraceFields()
-			if err != nil {
-				return err
-			}
-			path, err := trace.TraceAddress()
-			if err != nil {
-				return err
-			}
-			if err := insert("traces", store.Row{"trace_address": path}); err != nil {
-				return err
-			}
-		}
-		if present("log") {
-			log, err := a.Event.LogFields()
-			if err != nil {
-				return err
-			}
-			idx, err := log.LogIndex()
-			if err != nil {
-				return err
-			}
-			return insert("logs", store.Row{"log_index": idx})
-		}
-		return nil
-	}
-}
-
-type superSource struct {
-	Name   string
-	Filter map[string]any
-}
-
-// The upstream simulation filters its compiled callback list using the fixed seed.
-// Keep the native compiler's order and check the effective filters before decoding.
-func superCallbacks(t *testing.T, native []events.Object, want []superSource) []events.Object {
-	t.Helper()
-	active := make(map[string]bool)
-	for _, src := range want {
-		active[src.Name] = true
-	}
-	var selected []events.Object
-	for _, cb := range native {
-		if !active[cb["name"].(string)] {
-			continue
-		}
-		i := len(selected)
-		if i >= len(want) || cb["name"] != want[i].Name {
-			t.Fatalf("unexpected callback %v at position %d", cb["name"], i)
-		}
-		fields := maps.Clone(cb["filter"].(events.Object))
-		delete(fields, "include")
-		for k, v := range fields {
-			if filter.IsUndefined(v) {
-				delete(fields, k)
-			}
-		}
-		raw, err := json.Marshal(fields)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var projected map[string]any
-		if err := json.Unmarshal(raw, &projected); err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(projected, want[i].Filter) {
-			t.Fatalf("%s filter: got %s want %v", cb["name"], raw, want[i].Filter)
-		}
-		selected = append(selected, cb)
-	}
-	if len(selected) != len(want) {
-		t.Fatalf("compiled %d active callbacks, want %d", len(selected), len(want))
-	}
-	return selected
-}
-
 func TestSimulationSuperAssessment(t *testing.T) {
 	root := filepath.Join("..", "parity", "simulation", "super-assessment")
 	raw, err := os.ReadFile(filepath.Join(root, "plan.json"))
@@ -248,7 +85,7 @@ func TestSimulationSuperAssessment(t *testing.T) {
 	}
 	var plan struct {
 		Ordering  schema.Ordering
-		Callbacks map[string][]superSource
+		Callbacks map[string][]superassessment.Source
 	}
 	if err := json.Unmarshal(raw, &plan); err != nil {
 		t.Fatal(err)
@@ -257,7 +94,7 @@ func TestSimulationSuperAssessment(t *testing.T) {
 	readSimulationGzip(t, filepath.Join(root, "archive.json.gz"), &archive)
 	var tables map[string][]map[string]any
 	readSimulationGzip(t, filepath.Join(root, "tables.json.gz"), &tables)
-	model := superSchema()
+	model := superassessment.Schema()
 	if len(tables) != len(model.Tables) || len(archive) != 3 {
 		t.Fatal("incomplete historical reference")
 	}
@@ -270,11 +107,7 @@ func TestSimulationSuperAssessment(t *testing.T) {
 					return nil, fmt.Errorf("unexpected RPC request during historical replay")
 				}
 			}
-			var functions []config.SourceIndexingFunction
-			for _, name := range []string{"c:Transfer", "c.transfer()", "a:transaction:from", "a:transaction:to", "a:transfer:from", "a:transfer:to", "b:block"} {
-				functions = append(functions, config.SourceIndexingFunction{Name: name, Fn: superHandler(name)})
-			}
-			compiled, err := config.BuildRuntimeSourceIndexing(t.Context(), cfg, config.SourceBuildOptions{RPCTransports: transports}, functions)
+			compiled, err := config.BuildRuntimeSourceIndexing(t.Context(), cfg, config.SourceBuildOptions{RPCTransports: transports}, superassessment.Functions())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -289,7 +122,11 @@ func TestSimulationSuperAssessment(t *testing.T) {
 			for i, chain := range build.Chains {
 				name := chain["name"].(string)
 				want := plan.Callbacks[name]
-				build.EventCallbacks = append(build.EventCallbacks, superCallbacks(t, graph.EventCallbacks[i], want))
+				selected, err := superassessment.SelectCallbacks(graph.EventCallbacks[i], want)
+				if err != nil {
+					t.Fatal(err)
+				}
+				build.EventCallbacks = append(build.EventCallbacks, selected)
 				heights := map[uint64]bool{}
 				for _, cb := range want {
 					for n, end := uint64(cb.Filter["fromBlock"].(float64)), uint64(cb.Filter["toBlock"].(float64)); n <= end; n++ {
@@ -353,30 +190,8 @@ func TestSimulationSuperAssessment(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, table := range model.Tables {
-				order := `name COLLATE "C", id COLLATE "C"`
-				if table.Name == "checkpoints" {
-					order = "chain_id"
-				}
-				rows, err := db.QueryReadOnly(t.Context(), "SELECT row_to_json(t)::text AS row FROM "+table.Name+" AS t ORDER BY "+order)
-				if err != nil {
-					t.Fatal(err)
-				}
-				want := tables[table.Name]
-				if len(want) == 0 || len(want) != len(rows.Rows) {
-					t.Fatalf("%s: got %d rows, want %d", table.Name, len(rows.Rows), len(want))
-				}
-				for i, r := range rows.Rows {
-					var got map[string]any
-					dec := json.NewDecoder(strings.NewReader(r["row"].(string)))
-					dec.UseNumber()
-					if err := dec.Decode(&got); err != nil {
-						t.Fatal(err)
-					}
-					if !reflect.DeepEqual(got, want[i]) {
-						t.Fatalf("%s row %d: got %v want %v", table.Name, i, got, want[i])
-					}
-				}
+			if err := superassessment.CompareTables(t.Context(), db.QueryReadOnly, "", tables); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

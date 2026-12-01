@@ -3823,11 +3823,16 @@
       "implementation_files": [
         "parity/simulation/super-assessment/plan.json",
         "parity/simulation/super-assessment/capture.py",
+        "parity/simulation/super-assessment/capture_rpc.py",
+        "parity/simulation/super-assessment/app.go",
+        "parity/simulation/raw_rpc.py",
         "parity/simulation/super-assessment/oracle.test.mjs",
         "parity/simulation/reference-database.mjs"
       ],
       "native_test_files": [
-        "runtime/simulation_super_assessment_test.go"
+        "runtime/simulation_super_assessment_test.go",
+        "historical/simulation_super_assessment_rpc_test.go",
+        "historical/simulation_finalized_rpc_test.go"
       ],
       "upstream_sources": [
         "simulation-test/apps/super-assessment/ponder.config.ts",
@@ -3837,9 +3842,10 @@
         "packages/core/src/runtime/events.ts"
       ],
       "evidence": [
-        "parity/runs/native-super-assessment-history/RESULT.md"
+        "parity/runs/native-super-assessment-history/RESULT.md",
+        "parity/runs/native-super-assessment-rpc/RESULT.md"
       ],
-      "remaining": "The historical comparison covers one published seed from normalized data. Other seeds, end-to-end RPC scheduling, recovery and live forks for this application remain open."
+      "remaining": "Finalized historical indexing covers one published seed on both backends, including complete raw RPC replay. Additional seeds, application recovery and live forks remain open."
     },
     {
       "id": "native-the-compact-history",
