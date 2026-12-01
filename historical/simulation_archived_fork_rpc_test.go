@@ -1,0 +1,280 @@
+//go:build simulation
+
+package historical
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/crypto"
+)
+
+type archiveForkBlock struct {
+	Block        map[string]any
+	Logs, Traces json.RawMessage
+}
+
+type archiveForkNode struct {
+	start         uint64
+	address       string
+	capturedTopic string // Empty when all logs at the contract address were captured.
+	byHeight      map[uint64]*archiveForkBlock
+	byHash        map[string]*archiveForkBlock
+}
+
+type archiveForkRPC struct {
+	forkChain  string
+	forkHeight uint64
+	nodes      map[string]*archiveForkNode
+	sibling    *archiveForkBlock
+	// 0 serves the original tip, 1 its empty sibling, and 2 the last canonical block.
+	stage        atomic.Uint32
+	siblingReads atomic.Int32
+}
+
+func newArchiveForkRPC(chain string, height uint64) *archiveForkRPC {
+	return &archiveForkRPC{forkChain: chain, forkHeight: height, nodes: map[string]*archiveForkNode{}}
+}
+
+func newArchiveForkNode() *archiveForkNode {
+	return &archiveForkNode{byHeight: map[uint64]*archiveForkBlock{}, byHash: map[string]*archiveForkBlock{}}
+}
+
+func (n *archiveForkNode) add(t *testing.T, b *archiveForkBlock) uint64 {
+	t.Helper()
+	height, err := strconv.ParseUint(b.Block["number"].(string), 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.byHeight[height], n.byHash[b.Block["hash"].(string)] = b, b
+	return height
+}
+
+func (s *archiveForkRPC) makeSibling(node *archiveForkNode, seed string) {
+	original := node.byHeight[s.forkHeight]
+	header := maps.Clone(original.Block)
+	header["hash"] = fmt.Sprintf("0x%x", sha256.Sum256([]byte(seed+":"+original.Block["hash"].(string))))
+	emptyRoot := crypto.Keccak256Hash([]byte{0x80}).Hex()
+	header["transactionsRoot"], header["receiptsRoot"] = emptyRoot, emptyRoot
+	header["transactions"], header["logsBloom"], header["gasUsed"] = []any{}, "0x"+strings.Repeat("0", 512), "0x0"
+	s.sibling = &archiveForkBlock{header, json.RawMessage("[]"), json.RawMessage("[]")}
+	node.byHash[header["hash"].(string)] = s.sibling
+}
+
+func (s *archiveForkRPC) lookup(name, key string) (json.RawMessage, error) {
+	n := s.nodes[name]
+	pos := strings.IndexByte(key, '[')
+	if n == nil || pos < 0 {
+		return nil, fmt.Errorf("unknown chain or request %s %s", name, key)
+	}
+	method := key[:pos]
+	var args []any
+	if err := json.Unmarshal([]byte(key[pos:]), &args); err != nil {
+		return nil, err
+	}
+	phase := s.stage.Load()
+	height := n.start
+	if name == s.forkChain {
+		height = s.forkHeight
+		if phase == 2 {
+			height++
+		}
+	}
+	byNumber := func(tag any) *archiveForkBlock {
+		h := height
+		if tag != "latest" {
+			v, err := strconv.ParseUint(fmt.Sprint(tag), 0, 64)
+			if err != nil || v > height {
+				return nil
+			}
+			h = v
+		}
+		if name == s.forkChain && h == s.forkHeight && phase == 1 {
+			return s.sibling
+		}
+		return n.byHeight[h]
+	}
+	byHash := func(hash any) *archiveForkBlock {
+		b := n.byHash[fmt.Sprint(hash)]
+		if b != nil {
+			number, err := strconv.ParseUint(b.Block["number"].(string), 0, 64)
+			if err != nil || number > height {
+				return nil
+			}
+		}
+		return b
+	}
+	switch method {
+	case "eth_getBlockByNumber", "eth_getBlockByHash":
+		if len(args) != 2 || (args[1] != false && args[1] != true) {
+			break
+		}
+		var b *archiveForkBlock
+		if method == "eth_getBlockByNumber" {
+			if name == s.forkChain && phase == 1 && args[0] == "latest" && s.siblingReads.Add(1) == 1 {
+				return nil, errArchivedHeadUnavailable
+			}
+			b = byNumber(args[0])
+		} else {
+			b = byHash(args[0])
+		}
+		if b == nil {
+			break
+		}
+		// Parent fixtures contain headers and transaction hashes only.
+		if args[1] == true && b.Logs == nil {
+			break
+		}
+		block := b.Block
+		if args[1] == false && b.Logs != nil {
+			block = maps.Clone(block)
+			hashes := []any{}
+			for _, tx := range block["transactions"].([]any) {
+				hashes = append(hashes, tx.(map[string]any)["hash"])
+			}
+			block["transactions"] = hashes
+		}
+		return json.Marshal(block)
+	case "debug_traceBlockByHash", "debug_traceBlockByNumber":
+		if len(args) != 2 || assessmentRPCKey("", args[1]) != `{"tracer":"callTracer"}` {
+			break
+		}
+		b := byHash(args[0])
+		if method == "debug_traceBlockByNumber" {
+			b = byNumber(args[0])
+		}
+		if b != nil && b.Traces != nil {
+			return b.Traces, nil
+		}
+	case "eth_getLogs":
+		if len(args) != 1 {
+			break
+		}
+		q, ok := args[0].(map[string]any)
+		if !ok {
+			break
+		}
+		var filter struct {
+			Address                       json.RawMessage
+			Topics                        []json.RawMessage
+			FromBlock, ToBlock, BlockHash string
+		}
+		raw, err := json.Marshal(q)
+		if err != nil {
+			return nil, err
+		}
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err = decoder.Decode(&filter); err != nil {
+			return nil, err
+		}
+		var addr string
+		if err = json.Unmarshal(filter.Address, &addr); err != nil {
+			var addresses []string
+			if err = json.Unmarshal(filter.Address, &addresses); err != nil || len(addresses) != 1 {
+				break
+			}
+			addr = addresses[0]
+		}
+		if !strings.EqualFold(addr, n.address) || len(filter.Topics) > 1 {
+			break
+		}
+		var topics []string
+		if len(filter.Topics) == 1 && string(filter.Topics[0]) != "null" {
+			var topic string
+			if err = json.Unmarshal(filter.Topics[0], &topic); err == nil {
+				topics = []string{topic}
+			} else if err = json.Unmarshal(filter.Topics[0], &topics); err != nil {
+				break
+			}
+		}
+		if n.capturedTopic != "" && (len(topics) != 1 || topics[0] != n.capturedTopic) {
+			break
+		}
+		var blocks []*archiveForkBlock
+		if filter.BlockHash != "" && filter.FromBlock == "" && filter.ToBlock == "" {
+			blocks = []*archiveForkBlock{byHash(filter.BlockHash)}
+		} else if filter.BlockHash == "" {
+			lo, e1 := strconv.ParseUint(filter.FromBlock, 0, 64)
+			hi, e2 := strconv.ParseUint(filter.ToBlock, 0, 64)
+			if e1 != nil || e2 != nil || hi < lo || hi > height || lo < n.start {
+				break
+			}
+			for i := lo; i <= hi; i++ {
+				blocks = append(blocks, byNumber(i))
+			}
+		} else {
+			break
+		}
+		result := []json.RawMessage{}
+		for _, b := range blocks {
+			if b == nil || b.Logs == nil {
+				return nil, fmt.Errorf("logs outside capture: %s", key)
+			}
+			var logs []json.RawMessage
+			if err := json.Unmarshal(b.Logs, &logs); err != nil {
+				return nil, err
+			}
+			for _, log := range logs {
+				var row struct{ Topics []string }
+				if err := json.Unmarshal(log, &row); err != nil {
+					return nil, err
+				}
+				if len(topics) == 0 || (len(row.Topics) > 0 && slices.Contains(topics, row.Topics[0])) {
+					result = append(result, log)
+				}
+			}
+		}
+		return json.Marshal(result)
+	}
+	return nil, fmt.Errorf("unrecorded %s %s", name, key)
+}
+
+func TestArchivedForkRPCLogCoverage(t *testing.T) {
+	node := newArchiveForkNode()
+	node.address = "0xcontract"
+	node.start = node.add(t, &archiveForkBlock{
+		Block: map[string]any{"hash": "0xblock", "number": "0x1"},
+		Logs:  json.RawMessage(`[{"topics":["0xfirst"]},{"topics":["0xsecond"]}]`),
+	})
+	rpc := newArchiveForkRPC("test", 1)
+	rpc.nodes["test"] = node
+	for _, tc := range []struct {
+		name, filter, captured string
+		want                   int // A negative count means the archive cannot answer the filter.
+	}{
+		{"all contract logs", `{"address":"0xcontract","blockHash":"0xblock","topics":[[]]}`, "", 2},
+		{"one selector", `{"address":["0xcontract"],"fromBlock":"0x1","toBlock":"0x1","topics":[["0xsecond"]]}`, "", 1},
+		{"multiple selectors", `{"address":"0xcontract","blockHash":"0xblock","topics":[["0xfirst","0xsecond"]]}`, "", 2},
+		{"different contract", `{"address":"0xother","blockHash":"0xblock"}`, "", -1},
+		{"unrecorded selector", `{"address":"0xcontract","blockHash":"0xblock","topics":["0xsecond"]}`, "0xfirst", -1},
+		{"wildcard on partial archive", `{"address":"0xcontract","blockHash":"0xblock"}`, "0xfirst", -1},
+		{"unrecognized constraint", `{"address":"0xcontract","blockHash":"0xblock","extra":1}`, "", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			node.capturedTopic = tc.captured
+			raw, err := rpc.lookup("test", "eth_getLogs["+tc.filter+"]")
+			if tc.want < 0 {
+				if err == nil {
+					t.Fatalf("expected unrecorded filter, got %s", raw)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs []json.RawMessage
+			if err := json.Unmarshal(raw, &logs); err != nil || len(logs) != tc.want {
+				t.Fatalf("got %s, %v; want %d logs", raw, err, tc.want)
+			}
+		})
+	}
+}

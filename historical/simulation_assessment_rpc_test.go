@@ -36,7 +36,7 @@ func assessmentRPCKey(method string, params any) string {
 	return method + string(data)
 }
 
-func readAssessmentGzip(t *testing.T, path string, target any) {
+func readArchivedGzip(t *testing.T, path string, target any) {
 	t.Helper()
 	file, err := os.Open(path)
 	if err != nil {
@@ -56,7 +56,7 @@ func readAssessmentGzip(t *testing.T, path string, target any) {
 func assessmentRPCServer(t *testing.T, path string) *httptest.Server {
 	t.Helper()
 	var archive map[string][]assessmentRPCRecord
-	readAssessmentGzip(t, path, &archive)
+	readArchivedGzip(t, path, &archive)
 	chains := make(map[string]map[string]json.RawMessage)
 	for name, records := range archive {
 		chain := make(map[string]json.RawMessage)
@@ -69,7 +69,7 @@ func assessmentRPCServer(t *testing.T, path string) *httptest.Server {
 		}
 		chains[name] = chain
 	}
-	return serveAssessmentRPC(t, func(name, key string) (json.RawMessage, error) {
+	return serveArchivedRPC(t, func(name, key string) (json.RawMessage, error) {
 		if result, ok := chains[name][key]; ok {
 			return result, nil
 		}
@@ -77,9 +77,9 @@ func assessmentRPCServer(t *testing.T, path string) *httptest.Server {
 	})
 }
 
-var errAssessmentHeadUnavailable = errors.New("assessment head temporarily unavailable")
+var errArchivedHeadUnavailable = errors.New("archived head temporarily unavailable")
 
-func serveAssessmentRPC(t *testing.T, lookup func(name, key string) (json.RawMessage, error)) *httptest.Server {
+func serveArchivedRPC(t *testing.T, lookup func(name, key string) (json.RawMessage, error)) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -94,7 +94,7 @@ func serveAssessmentRPC(t *testing.T, lookup func(name, key string) (json.RawMes
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		key := assessmentRPCKey(req.Method, req.Params)
 		result, err := lookup(name, key)
-		if errors.Is(err, errAssessmentHeadUnavailable) {
+		if errors.Is(err, errArchivedHeadUnavailable) {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
@@ -137,7 +137,7 @@ func runAssessmentRPC(t *testing.T, root, file string, run assessmentRun, newSer
 		Streams map[string]assessment.Stream
 		Rows    []map[string]any
 	}
-	readAssessmentReference(t, filepath.Join(root, file), &reference)
+	readArchivedJSON(t, filepath.Join(root, file), &reference)
 	if len(reference.Rows) != 3 || len(reference.Streams) != 3 || len(reference.Heads) != 3 {
 		t.Fatal("incomplete three-chain reference")
 	}

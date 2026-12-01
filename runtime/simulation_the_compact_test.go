@@ -14,11 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ysh0566/ponder-go/abi"
 	"github.com/ysh0566/ponder-go/checkpoint"
 	"github.com/ysh0566/ponder-go/config"
 	"github.com/ysh0566/ponder-go/events"
 	"github.com/ysh0566/ponder-go/indexing"
+	compact "github.com/ysh0566/ponder-go/parity/simulation/the-compact"
 	"github.com/ysh0566/ponder-go/rpc"
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
@@ -142,10 +142,6 @@ func TestSimulationTheCompact(t *testing.T) {
 			t.Fatalf("%s: expected %d event-bearing blocks and %d logs", name, sizes[0], sizes[1])
 		}
 	}
-	tokenABI, err := abi.Parse(`[{"type":"function","name":"name","inputs":[],"outputs":[{"name":"","type":"string"}]},{"type":"function","name":"symbol","inputs":[],"outputs":[{"name":"","type":"string"}]},{"type":"function","name":"decimals","inputs":[],"outputs":[{"name":"","type":"uint8"}]}]`)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
 			db := simulationStore(t, dialect, model, schema.Multichain)
@@ -157,9 +153,9 @@ func TestSimulationTheCompact(t *testing.T) {
 			}
 			got := map[string][][2]string{}
 			record := func(chain, id, name string) { got[chain] = append(got[chain], [2]string{id, name}) }
-			var functions []config.SourceIndexingFunction
-			for _, name := range []string{"AllocatorRegistered", "Transfer", "ForcedWithdrawalStatusUpdated", "Claim", "CompactRegistered", "Approval", "OperatorSet"} {
-				functions = append(functions, config.SourceIndexingFunction{Name: "TheCompact:" + name, Fn: compactHandler(name, tokenABI, record)})
+			functions, err := compact.Functions(record)
+			if err != nil {
+				t.Fatal(err)
 			}
 			compiled, err := config.BuildRuntimeSourceIndexing(t.Context(), cfg, config.SourceBuildOptions{RPCTransports: transports}, functions)
 			if err != nil {
@@ -241,19 +237,7 @@ func TestSimulationTheCompact(t *testing.T) {
 				}
 			}
 			for _, table := range model.Tables {
-				keys := slices.Clone(table.PrimaryKey)
-				var fields, ordering []string
-				for _, col := range table.Columns {
-					field := schema.Quote(col.Name)
-					fields = append(fields, field+"::text AS "+field)
-					if col.Primary {
-						keys = append(keys, col.Name)
-					}
-				}
-				for _, key := range keys {
-					ordering = append(ordering, schema.Quote(key)+`::text COLLATE "C"`)
-				}
-				query := "SELECT " + strings.Join(fields, ", ") + " FROM " + schema.Quote(table.Name) + " ORDER BY " + strings.Join(ordering, ", ")
+				query := compact.RowsQuery(db.Namespace, table)
 				rows, err := db.QueryReadOnly(t.Context(), query)
 				if err != nil {
 					t.Fatal(err)
