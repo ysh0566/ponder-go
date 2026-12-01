@@ -31,7 +31,8 @@
     "poolConfig": {
       "max": 30,
       "ssl": true,
-      "connectionTimeoutMillis": 2500
+      "connectionTimeoutMillis": 2500,
+      "idleTimeoutMillis": 30000
     }
   }
 }
@@ -42,6 +43,8 @@
 `ssl: true` 要求 TCP 连接通过 TLS 校验主机名和受信任的证书链。使用私有 CA 或双向认证时，将 `ssl` 设为对象。`ca` 接受 PEM 文本或 PEM 字符串数组，`cert` 和 `key` 接受配对的 PEM 文本，`servername` 可显式指定证书中的服务器名。程序也识别布尔值 `rejectUnauthorized`。存有密码或私钥的项目文件应按凭据保存。URL 指定的 `sslmode` 或证书路径优先于 JSON TLS 对象。省略 `ssl` 时，Go 驱动沿用 URL 及 `PGSSLMODE` 的连接策略。
 
 `connectionTimeoutMillis` 同时限制建立连接和等待空闲池连接的时间。已经取得连接的 SQL 及事务使用调用方的 context。配置为 `0` 时关闭此项超时。查询、部署锁和独立通知连接使用同一套登录及 TLS 设置。自行打开数据库时，可将 `pgx.ParseConfig` 返回的配置传入 `store.PostgresConnectionSettings{ConnConfig: cfg}`，然后用 `store.OpenPostgresConfig` 打开。[连接配置与超时验证](../parity/runs/native-postgres-project-settings/RESULT.md)
+
+`idleTimeoutMillis` 从连接归还池中开始计时。上例允许空闲 30 秒。项目默认 10 秒，设为 `0` 可以关闭按空闲时间回收。Go 的 `database/sql` 定期清理，毫秒值是空闲时长阈值，实际关闭可能稍晚。已借出的事务和部署持有的锁连接可以跨过这一时长继续工作。单库写入、独立 `serve` 和双库运行器都使用这个设置。直接调用 Go 存储 API 时，可用 `store.PostgresConnectionSettings.IdleTimeout` 指向相应的 `time.Duration`。传入 `nil` 会沿用 `database/sql` 自身的默认空闲策略。[连接池验证](../parity/runs/native-postgres-idle-timeout/RESULT.md)
 
 ### 配置 PostgreSQL 连接预算
 

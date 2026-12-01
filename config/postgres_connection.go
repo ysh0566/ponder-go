@@ -17,7 +17,7 @@ import (
 	"github.com/ysh0566/ponder-go/internal/pgpool"
 )
 
-// PostgresConnectionSettings holds a pgx transport and the configured pool wait timeout.
+// PostgresConnectionSettings holds the pgx transport and SQL pool timeouts.
 type PostgresConnectionSettings = pgpool.Connection
 
 // PostgresConnection returns the compiled project's connection settings, or nil for PGlite.
@@ -93,20 +93,37 @@ func (pool PostgresPoolConfig) ConnectionConfig(storageURL string) (*PostgresCon
 	}
 	settings := &PostgresConnectionSettings{ConnConfig: cfg}
 	if raw := pool["connectionTimeoutMillis"]; raw != nil {
-		ms, err := sourceUint(raw)
-		if n, ok := raw.(int); ok && n >= 0 {
-			ms, err = uint64(n), nil
+		settings.AcquireTimeout, err = poolMilliseconds("connectionTimeoutMillis", raw)
+		if err != nil {
+			return nil, err
 		}
-		if err != nil || ms > math.MaxInt64/uint64(time.Millisecond) {
-			return nil, errors.New("poolConfig.connectionTimeoutMillis requires a nonnegative integer in range")
-		}
-		settings.AcquireTimeout = time.Duration(ms) * time.Millisecond
 		cfg.ConnectTimeout = settings.AcquireTimeout
 		// ParseConfig can install a second timeout in DialFunc from the URL.
 		dialer := &net.Dialer{}
 		cfg.DialFunc = dialer.DialContext
 	}
+	if pool != nil {
+		idle := 10 * time.Second // pg-pool's default for a project connection.
+		if raw, ok := pool["idleTimeoutMillis"]; ok {
+			idle, err = poolMilliseconds("idleTimeoutMillis", raw)
+			if err != nil {
+				return nil, err
+			}
+		}
+		settings.IdleTimeout = &idle
+	}
 	return settings, nil
+}
+
+func poolMilliseconds(field string, value any) (time.Duration, error) {
+	ms, err := sourceUint(value)
+	if n, ok := value.(int); ok && n >= 0 {
+		ms, err = uint64(n), nil
+	}
+	if err != nil || ms > math.MaxInt64/uint64(time.Millisecond) {
+		return 0, fmt.Errorf("poolConfig.%s requires a nonnegative integer in range", field)
+	}
+	return time.Duration(ms) * time.Millisecond, nil
 }
 
 func addPoolAddress(q url.Values, u *url.URL, pool PostgresPoolConfig) error {
