@@ -168,3 +168,35 @@ func TestPostgresStatementTimeoutBounds(t *testing.T) {
 		t.Fatalf("explicit keyword DSN did not take precedence: %v", err)
 	}
 }
+
+func TestPostgresPoolRetentionSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pool PostgresPoolConfig
+		min  int
+		age  time.Duration
+	}{
+		{"defaults", PostgresPoolConfig{}, 0, 0},
+		{"disabled", PostgresPoolConfig{"min": 0, "maxLifetimeSeconds": 0}, 0, 0},
+		{"fractional seconds", PostgresPoolConfig{"min": json.Number("3"), "maxLifetimeSeconds": json.Number("0.125")}, 3, 125 * time.Millisecond},
+		{"Go integers", PostgresPoolConfig{"min": 40, "maxLifetimeSeconds": 90}, 40, 90 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := tc.pool.ConnectionConfig("postgres://localhost/test")
+			if err != nil || cfg.Min != tc.min || cfg.MaxLifetime != tc.age {
+				t.Fatalf("min=%d age=%v expected, error=%v", tc.min, tc.age, err)
+			}
+		})
+	}
+	for field, values := range map[string][]any{
+		"min":                {-1, 0.25, json.Number("9007199254740992"), "private-marker", true},
+		"maxLifetimeSeconds": {-1, json.Number("0.0000000001"), json.Number("9223372037"), "private-marker", true},
+	} {
+		for _, v := range values {
+			_, err := (PostgresPoolConfig{field: v}).ConnectionConfig("postgres://localhost/test")
+			if err == nil || !strings.Contains(err.Error(), field) || strings.Contains(err.Error(), "private-marker") {
+				t.Fatalf("invalid %s accepted or input disclosed", field)
+			}
+		}
+	}
+}

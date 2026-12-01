@@ -50,7 +50,8 @@ func generatedGoTemplate(t *testing.T, ctx context.Context, template string) str
 
 func setProjectPostgres(t *testing.T, root, address string, max int) {
 	t.Helper()
-	project := map[string]any{"database": map[string]any{"kind": "postgres", "connectionString": address, "poolConfig": map[string]any{"max": max, "connectionTimeoutMillis": 1500, "statement_timeout": 1000}}}
+	pool := map[string]any{"max": max, "min": 1, "idleTimeoutMillis": 60000, "maxLifetimeSeconds": 3, "connectionTimeoutMillis": 1500, "statement_timeout": 1000}
+	project := map[string]any{"database": map[string]any{"kind": "postgres", "connectionString": address, "poolConfig": pool}}
 	raw, err := json.Marshal(project)
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +102,7 @@ func TestGeneratedGoServe(t *testing.T) {
 	}
 	options := readOnly.Query()
 	options.Set("default_transaction_read_only", "on")
+	options.Set("application_name", ns)
 	readOnly.RawQuery = options.Encode()
 	setProjectPostgres(t, root, readOnly.String(), 3)
 	t.Setenv("PONDER_LOCAL_RPC_URL", "")
@@ -140,6 +142,43 @@ func TestGeneratedGoServe(t *testing.T) {
 	}
 	statement := "SELECT id,balance FROM account"
 	params := url.Values{"sql": {`{"json":{"sql":"SELECT id,balance FROM account","params":[]}}`}}
+	t.Run("session lifetime from project", func(t *testing.T) {
+		check, cancel := context.WithTimeout(ctx, 12*time.Second)
+		defer cancel()
+		// /status reads the deployment. The listener has its own long-lived connection.
+		var pid string
+		for pid == "" {
+			resp, err := health.Get(base + "/status")
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status returned %s", resp.Status)
+			}
+			r, err := b.Query(check, "SELECT pid::text AS pid FROM pg_stat_activity WHERE application_name=$1 AND state='idle' AND query NOT ILIKE 'LISTEN %'", ns)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Rows) > 0 {
+				pid = fmt.Sprint(r.Rows[0]["pid"])
+			}
+		}
+		for {
+			r, err := b.Query(check, "SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND pid::text=$2", ns, pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Rows) == 0 {
+				break
+			}
+			select {
+			case <-check.Done():
+				t.Fatal("reader session survived its configured lifetime", check.Err())
+			case <-time.After(75 * time.Millisecond):
+			}
+		}
+	})
 	t.Run("statement timeout from project", func(t *testing.T) {
 		tx, err := b.Begin(ctx)
 		if err != nil {

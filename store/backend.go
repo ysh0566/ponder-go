@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/ysh0566/ponder-go/bridge"
 	"github.com/ysh0566/ponder-go/internal/pgpool"
 	"github.com/ysh0566/ponder-go/metrics"
@@ -98,7 +97,7 @@ func OpenPostgresConfig(ctx context.Context, cfg *PostgresConnectionSettings, op
 }
 
 func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, pool string, limit int, serve bool) (Backend, error) {
-	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 || (settings.IdleTimeout != nil && *settings.IdleTimeout < 0) {
+	if settings.ConnConfig == nil || settings.AcquireTimeout < 0 || (settings.IdleTimeout != nil && *settings.IdleTimeout < 0) || settings.Min < 0 || settings.MaxLifetime < 0 {
 		return nil, errors.New("invalid PostgreSQL connection settings")
 	}
 	cfg := settings.ConnConfig.Copy()
@@ -120,12 +119,7 @@ func openPostgres(ctx context.Context, settings *PostgresConnectionSettings, poo
 			}
 		}
 	}
-	db := stdlib.OpenDB(*cfg)
-	db.SetMaxOpenConns(limit)
-	if settings.IdleTimeout != nil {
-		db.SetMaxIdleConns(limit)
-		db.SetConnMaxIdleTime(*settings.IdleTimeout)
-	}
+	db := settings.OpenDB(cfg, limit)
 	if e := db.PingContext(ctx); e != nil {
 		db.Close()
 		return nil, e
