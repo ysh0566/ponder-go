@@ -1,0 +1,219 @@
+{
+  "project": {
+    "ordering": "multichain",
+    "chains": {
+      "mainnet": {
+        "id": 1,
+        "rpc": "http://assessment.invalid/mainnet",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      },
+      "optimism": {
+        "id": 10,
+        "rpc": "http://assessment.invalid/optimism",
+        "reorgWindow": 1,
+        "cacheRpcRequests": false
+      },
+      "base": {
+        "id": 8453,
+        "rpc": "http://assessment.invalid/base",
+        "reorgWindow": 0,
+        "cacheRpcRequests": false
+      }
+    },
+    "contracts": {
+      "weth9": {
+        "chain": {
+          "mainnet": {
+            "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+            "startBlock": 22547400,
+            "endBlock": 22547400
+          },
+          "optimism": {
+            "address": "0x4200000000000000000000000000000000000006",
+            "startBlock": 136213300,
+            "endBlock": 136213302
+          },
+          "base": {
+            "address": "0x4200000000000000000000000000000000000006",
+            "startBlock": 30618000,
+            "endBlock": 30618000
+          }
+        },
+        "abi": [
+          {
+            "type": "event",
+            "name": "Transfer",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "from",
+                "indexed": true
+              },
+              {
+                "type": "address",
+                "name": "to",
+                "indexed": true
+              },
+              {
+                "type": "uint256",
+                "name": "value"
+              }
+            ]
+          },
+          {
+            "type": "function",
+            "name": "transfer",
+            "stateMutability": "nonpayable",
+            "inputs": [
+              {
+                "type": "address",
+                "name": "to"
+              },
+              {
+                "type": "uint256",
+                "name": "amount"
+              }
+            ],
+            "outputs": [
+              {
+                "type": "bool"
+              }
+            ]
+          }
+        ],
+        "includeCallTraces": true
+      }
+    }
+  },
+  "canonical": {
+    "rows": [
+      {
+        "chain_id": 1,
+        "block_number": "22547400",
+        "block_hash": "0xf54d1fdaed2e893ff828cdb9af6c40fbfa372b244a610bc6c9d8af668fdffab3",
+        "log_index": 254,
+        "transaction_hash": "0x7680d9145c9750feba9f939b816b6176832c953d80c83b7dc4761c2bb0ab6d09",
+        "transaction_index": 154
+      },
+      {
+        "chain_id": 10,
+        "block_number": "136213301",
+        "block_hash": "0x3890c223963c5576265ef7b3aa3db2c5087f72add82fd14458df299814d6ba3a",
+        "log_index": 18,
+        "transaction_hash": "0x6e0f5534033bbe0d927f9484f36310bf8150d6b76af2e6955f9c4f31ddb0105a",
+        "transaction_index": 13
+      },
+      {
+        "chain_id": 8453,
+        "block_number": "30618000",
+        "block_hash": "0x567df646f67f27c38567e93a7fb231b3873a507d9e26bdc4a74e3aa47b2569c7",
+        "log_index": 826,
+        "transaction_hash": "0xb53f771df222a8e648879a178d71937a11423dbec930ae6d1ac7b621948a87a3",
+        "transaction_index": 232
+      }
+    ],
+    "streams": {
+      "base": {
+        "logs": 114,
+        "calls": 90,
+        "sha256": "54fcaa805ae7394a01486af5a2e3958087f56a904c132ec701523ba92c9c9a58"
+      },
+      "mainnet": {
+        "logs": 29,
+        "calls": 27,
+        "sha256": "00c2724024cda9e2d50ad8cd93e7e286edd1a5a006ab309d98f2995574129ec7"
+      },
+      "optimism": {
+        "logs": 6,
+        "calls": 6,
+        "sha256": "a4b3331400edfa96c6c4fb9ffb9e54b1c713ab574f548b635f351dfe54988bc3"
+      }
+    },
+    "heads": {
+      "1": {
+        "hash": "0xf54d1fdaed2e893ff828cdb9af6c40fbfa372b244a610bc6c9d8af668fdffab3",
+        "parentHash": "0xbc0d88f55b52bbf036d1086b0281a2244eed5c4be87d8eef10a501e4334f37f1",
+        "checkpoint": "174802545500000000000000010000000022547400999999999999999999999999999999999"
+      },
+      "10": {
+        "hash": "0x3890c223963c5576265ef7b3aa3db2c5087f72add82fd14458df299814d6ba3a",
+        "parentHash": "0xaaee8d329683995962e6054318ccae4c7d0444044db839b0650ea1d5eff3e64f",
+        "checkpoint": "174802537900000000000000100000000136213301999999999999999999999999999999999"
+      },
+      "8453": {
+        "hash": "0x567df646f67f27c38567e93a7fb231b3873a507d9e26bdc4a74e3aa47b2569c7",
+        "parentHash": "0x8312efe3369a1e960013a1a53fa9af4f032dd3a5b1a746da0431bf767216f580",
+        "checkpoint": "174802534700000000000084530000000030618000999999999999999999999999999999999"
+      }
+    }
+  },
+  "siblingHash": "0x1b8610bcc63e38f869c0c28f0b42cf835a4a09f84f981247e784e28d70078f2a",
+  "finish": {
+    "rows": [
+      {
+        "chain_id": 1,
+        "block_number": "22547400",
+        "block_hash": "0xf54d1fdaed2e893ff828cdb9af6c40fbfa372b244a610bc6c9d8af668fdffab3",
+        "log_index": 254,
+        "transaction_hash": "0x7680d9145c9750feba9f939b816b6176832c953d80c83b7dc4761c2bb0ab6d09",
+        "transaction_index": 154
+      },
+      {
+        "chain_id": 10,
+        "block_number": "136213302",
+        "block_hash": "0xb5bc1d9c7622133881276c75054dfc7f38e065acf20b0b4b09dbdf4f4390729c",
+        "log_index": 48,
+        "transaction_hash": "0xef7e30e529d7e4edff16f428525fc64296637086c12b3229528d50da57ac282d",
+        "transaction_index": 16
+      },
+      {
+        "chain_id": 8453,
+        "block_number": "30618000",
+        "block_hash": "0x567df646f67f27c38567e93a7fb231b3873a507d9e26bdc4a74e3aa47b2569c7",
+        "log_index": 826,
+        "transaction_hash": "0xb53f771df222a8e648879a178d71937a11423dbec930ae6d1ac7b621948a87a3",
+        "transaction_index": 232
+      }
+    ],
+    "heads": {
+      "1": {
+        "hash": "0xf54d1fdaed2e893ff828cdb9af6c40fbfa372b244a610bc6c9d8af668fdffab3",
+        "parentHash": "0xbc0d88f55b52bbf036d1086b0281a2244eed5c4be87d8eef10a501e4334f37f1",
+        "checkpoint": "174802545500000000000000010000000022547400999999999999999999999999999999999"
+      },
+      "10": {
+        "hash": "0xb5bc1d9c7622133881276c75054dfc7f38e065acf20b0b4b09dbdf4f4390729c",
+        "parentHash": "0x3890c223963c5576265ef7b3aa3db2c5087f72add82fd14458df299814d6ba3a",
+        "checkpoint": "174802538100000000000000100000000136213302999999999999999999999999999999999"
+      },
+      "8453": {
+        "hash": "0x567df646f67f27c38567e93a7fb231b3873a507d9e26bdc4a74e3aa47b2569c7",
+        "parentHash": "0x8312efe3369a1e960013a1a53fa9af4f032dd3a5b1a746da0431bf767216f580",
+        "checkpoint": "174802534700000000000084530000000030618000999999999999999999999999999999999"
+      }
+    }
+  },
+  "restored": {
+    "logs": 3,
+    "calls": 3,
+    "sha256": "161e485cb161750e51b3ca1e126af292e2afe672e87933e530d5b695e494e0dc"
+  },
+  "afterReopen": {
+    "base": {
+      "logs": 0,
+      "calls": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "mainnet": {
+      "logs": 0,
+      "calls": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "optimism": {
+      "logs": 6,
+      "calls": 5,
+      "sha256": "670b6d9fa9acbd3bcf4edd9fa07cc7053776c141192b3ab9c464217b11c82a8c"
+    }
+  }
+}
