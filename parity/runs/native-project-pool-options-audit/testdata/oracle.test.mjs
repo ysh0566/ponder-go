@@ -23,6 +23,12 @@ for (const role of ["writer", "reader"]) {
     });
     const pool = role === "writer" ? driver.user : driver.readonly;
     try {
+      if (role === "writer") {
+        for (const [pool, name] of [[driver.admin, "pool_audit_internal"], [driver.sync, "ponder_sync"]]) {
+          const { rows: [row] } = await pool.query("SELECT current_setting('application_name') AS app");
+          expect(row.app).toBe(name);
+        }
+      }
       const results = [];
       for (let i = 0; i < 2; i++) {
         const { rows: [row] } = await pool.query(`SELECT pg_backend_pid() AS pid,

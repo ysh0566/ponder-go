@@ -461,6 +461,10 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 				if code, _ := get(readerAddr + "/ready"); code != 503 {
 					t.Fatalf("standalone readiness before catchup %d", code)
 				}
+				names, err := admin.Query(ctx, "SELECT 1 FROM pg_stat_activity WHERE usename='query_reader' AND application_name=$1 LIMIT 1", namespace+"_readonly")
+				if err != nil || len(names.Rows) != 1 {
+					t.Fatalf("standalone query connection name: %v, %v", names.Rows, err)
+				}
 				if code, _ := get(readerAddr + "/sql/live" + arg); code != 503 {
 					t.Fatalf("standalone live query during backfill %d", code)
 				}

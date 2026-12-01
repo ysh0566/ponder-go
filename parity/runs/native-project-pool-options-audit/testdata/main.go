@@ -61,7 +61,7 @@ func probe(useURL bool) error {
 }
 
 func session(ctx context.Context, settings *config.PostgresConnectionSettings, serve bool) error {
-	db, err := store.OpenPostgresConfig(ctx, settings, store.PostgresPoolOptions{Max: 30, Serve: serve})
+	db, err := store.OpenPostgresConfig(ctx, settings, store.PostgresPoolOptions{Max: 30, Serve: serve, Namespace: "pool_audit"})
 	if err != nil {
 		return err
 	}

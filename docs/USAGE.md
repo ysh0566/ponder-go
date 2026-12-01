@@ -106,8 +106,30 @@ Go 项目会按连接用途设置以下默认值。写入进程的 HTTP 只读�
 
 例如，给连接 URL 追加 `?lock_timeout=2s&idle_in_transaction_session_timeout=15min&work_mem=32MB`，即可为这套项目连接指定相同设置。URL 已带查询参数时用 `&` 追加。将任一超时参数设为 `0` 可关闭该项时限。可用 `SHOW lock_timeout`、`SHOW idle_in_transaction_session_timeout` 和 `SHOW work_mem` 查看当前会话。排序和哈希等操作分别使用工作内存，多个查询可以同时分配内存。
 
-等锁超过时限会收到 SQLSTATE `55P03`。若语句执行时限更短，则先收到 `57014`。给不同进程分别设置 URL 参数 `application_name`，可以在 `pg_stat_activity` 中识别写入器和查询服务。[数据库角色与实际等锁验证](../parity/runs/native-postgres-session-defaults/RESULT.md)
+等锁超过时限会收到 SQLSTATE `55P03`。若语句执行时限更短，则先收到 `57014`。[数据库角色与实际等锁验证](../parity/runs/native-postgres-session-defaults/RESULT.md)
 
+
+### 在 PostgreSQL 中查看索引器连接
+
+Go 项目会把部署的业务 schema 和连接用途写入 PostgreSQL 的 `application_name`。例如，在启动时指定 `--schema ponder_go_orders`，可以在运维账号的 SQL 会话中执行以下查询。
+
+```sql
+SELECT pid, application_name, state, wait_event_type, wait_event
+FROM pg_stat_activity
+WHERE datname = current_database()
+  AND application_name IN ('ponder_go_orders_user', 'ponder_go_orders_readonly',
+                           'ponder_go_orders_internal', 'ponder_sync')
+ORDER BY application_name, pid;
+```
+
+| 连接名称 | 对应操作 |
+| --- | --- |
+| `ponder_go_orders_user` | 业务索引和写入 |
+| `ponder_go_orders_readonly` | 独立 `serve` 查询、HTTP 只读 SQL 和通知监听 |
+| `ponder_go_orders_internal` | 双库部署的控制连接，或单库部署的持锁连接 |
+| `ponder_sync` | 双库部署的同步连接。同库中多个部署可使用这个名称 |
+
+进程内的 HTTP 查询借用写入连接时，在查询事务内使用只读名称。查询成功或回滚后，同一 PID 恢复原名。可给连接 URL 设置 `application_name=orders_eu` 来统一命名，也可通过 `PGAPPNAME` 提供名称。URL 优先于环境变量，项目的 `poolConfig.application_name` 沿用上游按角色命名的规则。自行通过 `store.OpenPostgresConfig` 创建项目连接时，在 `store.PostgresPoolOptions.Namespace` 中传入实际业务 schema。单库使用默认 schema 时，可通过 `store.DefaultNamespace(model, ordering)` 取得名称。[连接验证](../parity/runs/native-postgres-application-names/RESULT.md)
 
 ### 配置 PostgreSQL 连接预算
 

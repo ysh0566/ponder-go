@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ysh0566/ponder-go/schema"
 )
@@ -156,7 +155,7 @@ func (p *pgBackend) listen(ctx context.Context, channel string) (NotificationLis
 	if closed {
 		return nil, ErrNotificationsClosed
 	}
-	conn, e := pgx.ConnectConfig(ctx, p.connection)
+	conn, e := p.connectAs(ctx, "readonly")
 	if e != nil {
 		return nil, e
 	}
