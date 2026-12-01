@@ -170,7 +170,7 @@ func (f archivedForkRun) run(t *testing.T, backend string) {
 			t.Fatal(err)
 		}
 		heads[f.forkID] = ancestor
-		// Restart rewinds the unfinalized sibling before retrying the mint.
+		// Restart rewinds the unfinalized sibling before retrying the canonical block.
 		checkCold("interrupted", heads)
 	}
 	o.Historical.Build = build(f.functions())
