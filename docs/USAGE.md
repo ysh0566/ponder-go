@@ -699,6 +699,8 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 `length` 适用于 `char` 和 `varchar`。`numeric` 的 `precision` 为 1 至 1000，省略 `scale` 时小数位数为零。负数或大于精度的 `scale` 需要 PostgreSQL 15 或更新的引擎。`timestamp`、`time` 和 `interval` 的 `precision` 为 0 至 6；`timestamp` 和 `time` 还可以设置 `withTimezone`。在数组列上，这些选项作用于元素。改变已部署列的选项后，需要在新的业务命名空间重建索引。[两种数据库的写入、查询和回滚验证](../parity/runs/native-column-options/RESULT.md)
 
+声明一维数组时，可以用 `{"name":"samples","type":"integer[]"}` 建列，在 Go 回调中显式写入数组值。将 `"default":[1,2]` 放在该列上会使新部署建表失败。索引声明需要填写 `name` 和 `columns`。可用 `unique: true` 约束全表，附加的 `where` 字段当前会被忽略。[数组和索引声明的实测范围](RUNTIME_SUPPORT.md#native-schema-declarations)
+
 ### 在 Go 模型中使用数据库枚举
 
 例如，在 `schema.json` 中声明 `trade_type`，让交易表的 `kind` 列使用它。
