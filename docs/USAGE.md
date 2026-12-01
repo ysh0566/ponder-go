@@ -46,6 +46,21 @@
 
 `idleTimeoutMillis` 从连接归还池中开始计时。上例允许空闲 30 秒。项目默认 10 秒，设为 `0` 可以关闭按空闲时间回收。Go 的 `database/sql` 定期清理，毫秒值是空闲时长阈值，实际关闭可能稍晚。已借出的事务和部署持有的锁连接可以跨过这一时长继续工作。单库写入、独立 `serve` 和双库运行器都使用这个设置。直接调用 Go 存储 API 时，可用 `store.PostgresConnectionSettings.IdleTimeout` 指向相应的 `time.Duration`。传入 `nil` 会沿用 `database/sql` 自身的默认空闲策略。[连接池验证](../parity/runs/native-postgres-idle-timeout/RESULT.md)
 
+### 限制 PostgreSQL 语句执行时间
+
+要给索引器新建的 PostgreSQL 会话设置 30 秒的默认语句执行上限，在 PostgreSQL 连接 URL 中加入 `statement_timeout=30000`。这个参数的整数单位是毫秒。已有查询参数时用 `&` 追加。在 Go 项目中可以这样配置。
+
+```json
+{
+  "database": {
+    "kind": "postgres",
+    "connectionString": "postgres://indexer@pg.example.com/index?sslmode=verify-full&statement_timeout=30000"
+  }
+}
+```
+
+这个设置会传给使用该 URL 的新连接。服务端中止超时语句时返回 SQLSTATE `57014`。省略时，Go 连接沿用数据库或角色的设置。可在对应会话执行 `SHOW statement_timeout` 核对。项目 JSON 中的 `poolConfig.statement_timeout` 目前不会设置这个上限。`connectionTimeoutMillis` 控制建立或等待连接的时间，`idleTimeoutMillis` 控制已归还连接的保留时间。[写入和查询池实测](../parity/runs/native-postgres-statement-timeout-audit/RESULT.md)
+
 ### 配置 PostgreSQL 连接预算
 
 在项目根目录的 `ponder.json` 中配置 `database.poolConfig.max`。如果已有这个文件，将 `database` 合并到已有配置中。生成的 Go 模板与独立多链示例都支持项目连接配置或数据库 URL 环境变量。
