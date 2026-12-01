@@ -4,8 +4,9 @@ import { createRequire } from "node:module";
 import { oracleConfig } from "../oracle-config.mjs";
 
 const config = await oracleConfig("reference-erc20", import.meta.dirname);
+config.test.include.push("log-pages.test.mjs");
 const root = path.resolve(process.env.PONDER_UPSTREAM);
-execFileSync("git", ["-C", root, "diff", "--quiet", "HEAD", "--", "simulation-test/src"]);
+execFileSync("git", ["-C", root, "diff", "--quiet", "HEAD", "--", "simulation-test/src", "simulation-test/README.md", "simulation-test/schema.ts"]);
 const deps = createRequire(path.join(root, "simulation-test/package.json"));
 const core = createRequire(path.join(root, "packages/core/package.json"));
 // The original simulator resolves these three core modules through its own tsconfig.

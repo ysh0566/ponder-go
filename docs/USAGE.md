@@ -2027,6 +2027,14 @@ go test -tags simulation -count=1 -timeout=1h -v -run '^TestSimulationReferenceE
 
 测试按种子在 39 个区块高度首次读取时返回错误。索引器完成重试和回填后，测试按主键比较每个账户余额、每个地址组合的授权额度，以及每条事件的 ID、金额、时间和参与地址。该模拟应用按上游回调规则将新账户的首笔余额写为零，后续转账再增减。参考数据的生成命令和四张表的行数见[验收记录](../parity/runs/native-seeded-erc20/RESULT.md)。
 
+要单独检查 Go 客户端的历史日志分页，可用仓库自带的归档运行以下命令。这条用例只需 Go 工具链。
+
+```sh
+go test -tags simulation -count=1 -run '^TestSimulationERC20LogPages$' ./runtime
+```
+
+每个种子使用一个新的客户端，先查询全部匹配事件，再在同一客户端上查询 `Approval` 和 `Transfer`。测试检查每次请求和重试的区块范围，以及三个查询各自返回的有序日志。如果要对照实际服务商的网关行为，可另行运行在线用例。[8 个种子的结果](../parity/runs/native-erc20-seeded-log-pages/RESULT.md) · [在线 RPC 用例](HISTORICAL_LOG_RPC.md)
+
 要复现实时追块中断后的恢复，使用同一套数据库和归档，执行以下命令。
 
 ```sh
