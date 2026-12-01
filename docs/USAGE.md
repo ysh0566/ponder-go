@@ -1485,7 +1485,7 @@ options.Live = &historical.RuntimeLiveOptions{
 
 #### 为新部署复用已确认的静态日志缓存
 
-改写 Go 回调后，可以复用旧部署已经同步的静态合约日志，让新回调从空业务表开始执行。这个入口用于双库 Omnichain 的最终确认回填。将新部署配置为 `ordering: "omnichain"`，将 `RuntimeOptions.Live` 留空，并在两套配置中为要复用的链启用缓存。
+改写 Go 回调后，可以复用旧部署已经同步的静态合约日志，让新回调从空业务表开始执行。双库的默认多链、Isolated 和 Omnichain 均可使用这个入口。新部署保留所需的排序，把 `RuntimeOptions.Live` 留空，并在两套配置中为要复用的链启用缓存。默认多链与 Isolated 的有限区间回填也会保存这次新取的已确认静态日志，供以后的部署使用。
 
 先停止旧写入进程，用旧部署原有的配置、`BuildID` 和一枚新的 `OpenID` 重开旧库。新部署使用自己的业务和同步命名空间。在 PGlite 上，每个部署还需要自己的一对数据目录。以下函数接收已通过 `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGlite` 打开的两个运行器，调用方负责关闭它们。
 
@@ -1499,7 +1499,7 @@ func rebuild(ctx context.Context, previous, next *historical.RuntimeRunner, chai
 }
 ```
 
-要预热多条链，在第一次调用 `Run` 前对每个链 ID 调用一次 `SeedFinalizedLogs`。复制时两个运行器都应空闲。请选择由自己管理、链数据来源可信的旧部署。新部署通过自己的 RPC 核对旧部署首次打开时记录的最终确认区块，只复用该高度以内、两套区间重叠且匹配过滤条件的缓存。缓存缺失的区间和其他链由 `Run` 正常回填。工厂地址发现、调用轨迹及回调发起的 RPC 读取沿用各自的获取流程。旧部署的业务行、进度和恢复记录均保存在原库。日志数据与覆盖区间在目标同步库的同一事务中提交，重复预热同一区间是安全的。[双库测试](../historical/finalized_log_cache_test.go)
+要预热多条链，在第一次调用 `Run` 前对每个链 ID 调用一次 `SeedFinalizedLogs`。复制时两个运行器都应空闲。请选择由自己管理、链数据来源可信的旧部署。新部署通过自己的 RPC 核对旧部署首次打开时记录的最终确认区块，只复用该高度以内、两套区间重叠且匹配过滤条件的缓存。例如，旧部署在链 A 同步了高度 1 至 3，在链 B 只同步了高度 1。新部署在两条链上都回填 1 至 3 时，链 A 的静态日志直接从库中读取，链 B 还会通过 RPC 获取高度 2 和 3 的日志。运行器仍会核验规范链的区块头，区块回调也会照常执行。若旧库只保留了日志行，缺少可证明查询完整的覆盖区间，目标会向 RPC 重新获取该段日志。工厂地址发现、调用轨迹及回调发起的 RPC 读取沿用各自的获取流程。旧部署的业务行、进度和恢复记录均保存在原库。日志数据与覆盖区间在目标同步库的同一事务中提交，重复预热同一区间是安全的。[默认多链和 Isolated 实测](../parity/runs/native-bounded-log-cache/RESULT.md) · [Omnichain 双库测试](../historical/finalized_log_cache_test.go)
 
 #### 分次回填双库 Omnichain
 

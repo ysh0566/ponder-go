@@ -3,23 +3,56 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	protocol "github.com/ysh0566/ponder-go/events"
 	"github.com/ysh0566/ponder-go/filter"
 	"github.com/ysh0566/ponder-go/metrics"
 	"github.com/ysh0566/ponder-go/rpc"
 	"github.com/ysh0566/ponder-go/store"
-	"strings"
 )
 
 type PreparedManagedSourceBlock struct {
-	chain      protocol.Object
-	callbacks  []protocol.Object
-	session    *filter.Session
-	children   *SourceHistoricalChildren
-	id, number uint64
-	expected   filter.Object
-	data       sourceHistoricalAcquisition
-	factories  []store.SourceFactoryChildren
+	chain         protocol.Object
+	callbacks     []protocol.Object
+	session       *filter.Session
+	children      *SourceHistoricalChildren
+	id, number    uint64
+	expected      filter.Object
+	data          sourceHistoricalAcquisition
+	factories     []store.SourceFactoryChildren
+	logIntervals  []store.SourceFilterInterval
+	useStoredLogs bool
+}
+
+// NewManagedHistoricalBlockSync prepares the per-chain synchronizer used by the
+// managed block runner. A reader enables SQL-backed static logs on the finalized
+// lineage. Load coverage once per epoch, before concurrent block acquisition.
+func NewManagedHistoricalBlockSync(ctx context.Context, chain uint64, requester rpc.Requester, children *SourceHistoricalChildren, options SourceHistoricalOptions, filters []filter.Object, reader SourceIntervalReader) (*SourceHistoricalSync, error) {
+	syncer, err := NewSourceHistoricalSync(chain, requester, nil, children, options)
+	if err != nil || reader == nil {
+		return syncer, err
+	}
+	var logs []filter.Object
+	for _, f := range filters {
+		if f["type"] == "log" && len(filter.GetFilterFactories(f)) == 0 {
+			logs = append(logs, f)
+		}
+	}
+	if len(logs) == 0 {
+		return syncer, nil
+	}
+	coverage, err := GetSourceCachedIntervals(ctx, true, logs, reader)
+	if err != nil {
+		return nil, err
+	}
+	syncer.finalizedLogIntervals = make(map[string][]store.SourceInterval)
+	for _, entry := range coverage {
+		for _, part := range entry.Values {
+			syncer.finalizedLogIntervals[filter.EncodeFragment(part.Fragment)] = part.Intervals
+		}
+	}
+	return syncer, nil
 }
 
 // PrepareManagedSourceBlock does all RPC acquisition before taking the sync
@@ -39,11 +72,17 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	if err != nil {
 		return nil, err
 	}
-	required, _, err := RequiredSourceIntervals(filters, span, cached)
-	if err != nil {
-		return nil, err
+	if syncer.finalizedLogIntervals != nil {
+		for _, entry := range cached {
+			if entry.Key["type"] != "log" || len(filter.GetFilterFactories(entry.Key)) != 0 {
+				continue
+			}
+			for i, part := range entry.Values {
+				entry.Values[i].Intervals = syncer.finalizedLogIntervals[filter.EncodeFragment(part.Fragment)]
+			}
+		}
 	}
-	_, factories, err := RequiredSourceIntervals(filters, span, cached)
+	required, factories, err := RequiredSourceIntervals(filters, span, cached)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +100,15 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	if err = managedSourceHeaderEqual(data.RawBlock, expected); err != nil {
 		return nil, err
 	}
-	return &PreparedManagedSourceBlock{chain: chain, callbacks: callbacks, session: session, children: children, id: id, number: number, expected: expected, data: data, factories: prepared.children}, nil
+	p := &PreparedManagedSourceBlock{chain: chain, callbacks: callbacks, session: session, children: children, id: id, number: number, expected: expected, data: data, factories: prepared.children, useStoredLogs: syncer.finalizedLogIntervals != nil}
+	if syncer.finalizedLogIntervals != nil {
+		for _, item := range required {
+			if item.Filter["type"] == "log" && len(filter.GetFilterFactories(item.Filter)) == 0 {
+				p.logIntervals = append(p.logIntervals, item)
+			}
+		}
+	}
+	return p, nil
 }
 func managedSourceHeaderEqual(actual, expected filter.Object) error {
 	for _, k := range []string{"number", "timestamp"} {
@@ -122,7 +169,16 @@ func (p *PreparedManagedSourceBlock) PersistAndDecodeWithLimit(ctx context.Conte
 			return nil, fmt.Errorf("projected source block differs from acquired identity")
 		}
 	}
-	return p.decode(metrics.Historical(ctx), data)
+	events, err := p.decode(metrics.Historical(ctx), data)
+	if err != nil {
+		return nil, err
+	}
+	if len(p.logIntervals) != 0 {
+		if err := s.InsertIntervals(ctx, p.id, p.logIntervals, nil); err != nil {
+			return nil, err
+		}
+	}
+	return events, nil
 }
 
 func (p *PreparedManagedSourceBlock) decode(registry *metrics.Registry, data store.SourceEventData) ([]protocol.Object, error) {
@@ -134,10 +190,13 @@ func (p *PreparedManagedSourceBlock) decode(registry *metrics.Registry, data sto
 }
 
 func (p *PreparedManagedSourceBlock) DecodeInMemory() ([]protocol.Object, error) {
-	return p.decode(nil, p.data.SourceEventData)
+	return p.DecodeInMemoryContext(context.Background())
 }
 
 // DecodeInMemoryContext attributes event building and decoding to a historical run.
 func (p *PreparedManagedSourceBlock) DecodeInMemoryContext(ctx context.Context) ([]protocol.Object, error) {
+	if p.useStoredLogs {
+		return nil, fmt.Errorf("finalized log cache requires SQL event extraction")
+	}
 	return p.decode(metrics.Historical(ctx), p.data.SourceEventData)
 }
