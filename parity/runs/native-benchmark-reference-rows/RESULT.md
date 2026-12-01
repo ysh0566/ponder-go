@@ -29,6 +29,30 @@ python3 "$proof/verify_rows.py" uniswap "$UNISWAP_SCHEMA"
 
 Within a chain, rows are ordered by primary key. Each row contributes one compact UTF-8 JSON object with sorted SQL column names and a terminating LF. The benchmark's arbitrary-precision amounts, balances, liquidity and square-root prices use decimal strings. Hex fields use lowercase `0x` strings. Signed swaps retain their sign. The query streams 2,000 rows at a time. The comparison takes place after the timed interval.
 
+## Full rETH archive in PostgreSQL
+
+The Go ABI decoder and checkpoint encoder processed the 590,113 archived logs from Ethereum blocks 18,600,000 through 23,200,000. PostgreSQL loaded the two event tables and derived the final accounts and allowances in event order. The read-only verifier matched all four counts and SHA-256 digests against the original handlers, for 696,336 business rows. This archive check covers decoding, event IDs and final business data. The timed writer also needs its sync store, canonical block reads, handler execution and first HTTP 200 from `/ready`. [Archive loader](load_reth.go) · [Expected digests](results.json) · [Warm writer measurements](../native-paired-benchmark-startup/RESULT.md)
+
+| Business table | Verified rows | Table and primary index, bytes |
+| --- | ---: | ---: |
+| `account` | 51,227 | 8,028,160 |
+| `allowance` | 54,996 | 14,041,088 |
+| `transfer_event` | 382,727 | 122,773,504 |
+| `approval_event` | 207,386 | 69,148,672 |
+| **Total** | **696,336** | **213,991,424** |
+
+The sizes are `pg_total_relation_size` observations from this load on PostgreSQL 14.24. A full deployment needs additional space for the sync store, recovery data, WAL and temporary files.
+
+From the repository root, point the PostgreSQL connection settings at a disposable database and set `RETH_ARCHIVE` to the directory of 461 compressed RPC windows. The loader creates `ponder_go_reth_reference` in one transaction and requires that schema name to be free. Set the same connection settings for the independent reader.
+
+```sh
+proof=parity/runs/native-benchmark-reference-rows
+go run "$proof/load_reth.go" "$RETH_ARCHIVE"
+python3 "$proof/verify_rows.py" reth ponder_go_reth_reference
+```
+
+The first transfer involving an address creates an account with zero balance. Later transfers apply their signed amounts in checkpoint order, with the sender processed first for a self-transfer. An allowance takes the amount from the last approval for the owner and spender. The loader rejected a null window, a missing log index and a log marked as removed. An altered transaction hash in the final window failed the full archive digest after all 590,113 logs had been processed. The transaction rolled back the new schema and its contents. Running the loader again against the populated database failed at schema creation and preserved all four digests. Changing one allowance by one unit kept every row count intact and caused the verifier to identify the allowance table.
+
 ## Rebuild the reference
 
 Use Node.js 24.19 with the pinned upstream checkout and its locked dependencies installed. `PONDER_UPSTREAM` points to that checkout. For rETH, store each window's original, timestamped RPC logs as a gzip-compressed JSON array named `<start>-<end>.json.gz`. The 461 windows start at block 18,600,000 and end at 23,200,000 inclusive. For each Uniswap chain, use the capture tool and corresponding manifest to obtain its archive of compressed JSON lines. [rETH query, bounds and window digest format](../native-benchmark-input-coverage/RESULT.md#reth-log-archive) · [Uniswap capture commands and file layout](../native-uniswap-ethereum-input/RESULT.md#reproduce-the-archive)
