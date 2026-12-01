@@ -3712,13 +3712,16 @@
         "parity/simulation/reference-erc20/oracle.test.mjs",
         "parity/simulation/reference-erc20/config.json",
         "parity/simulation/reference-erc20/live-forks.json",
+        "parity/simulation/reference-erc20/deep-fork.json",
+        "parity/simulation/reference-erc20/capture_live.py",
         "parity/simulation/reference-erc20/completion-headers.json"
       ],
       "native_test_files": [
         "runtime/simulation_erc20_test.go",
         "runtime/simulation_erc20_live_test.go",
         "runtime/simulation_archive_test.go",
-        "runtime/simulation_erc20_fork_test.go"
+        "runtime/simulation_erc20_fork_test.go",
+        "runtime/simulation_erc20_deep_fork_test.go"
       ],
       "upstream_sources": [
         "simulation-test/apps/reference-erc20/ponder.config.ts",
@@ -3732,9 +3735,10 @@
       "evidence": [
         "parity/runs/native-seeded-erc20/RESULT.md",
         "parity/runs/native-erc20-live-restart/RESULT.md",
-        "parity/runs/native-erc20-live-forks/RESULT.md"
+        "parity/runs/native-erc20-live-forks/RESULT.md",
+        "parity/runs/native-erc20-deep-fork/RESULT.md"
       ],
-      "remaining": "Two shallow ERC-20 forks selected by a second public seed, a cold reopen on an empty branch, and canonical RPC/SQL fault recovery are covered. Deeper forks and additional combinations of RPC outages and process interruption remain open."
+      "remaining": "Two shallow replacements and a five-block rollback with RPC caching have been verified on both engines, including cold reopen on the empty branch and canonical replay. Additional seeded fork, provider outage and database interruption schedules remain open."
     },
     {
       "id": "native-uniswap-v4-history",

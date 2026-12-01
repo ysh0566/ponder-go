@@ -42,6 +42,16 @@ async function replayTables(mainnet, abi, ordering, through) {
   });
 }
 
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+
+async function snapshot(mainnet, abi, ordering, height) {
+  const tables = await replayTables(mainnet, abi, ordering, height);
+  return Object.fromEntries(Object.entries(tables).map(([name, rows]) => {
+    const lines = rows.map((row) => JSON.stringify(row, Object.keys(row).sort())).sort();
+    return [name, { rows: lines.length, sha256: sha(lines.join("\n")) }];
+  }));
+}
+
 test("compare four reference-erc20 tables with the original indexing store", async () => {
   const cfg = JSON.parse(fs.readFileSync(path.join(here, "config.json")));
   process.env.ORDERING = pick(["multichain", "omnichain"], "ordering");
@@ -96,14 +106,6 @@ test("derive shallow forks and ERC-20 table snapshots from the published seed", 
     reorgWindow: choice([0, 0, 50, 100, 250, 300], "unfinalized-blocks"),
     cacheRpcRequests: choice([true, false], "cache-rpc-requests"), forks: [],
   };
-  const sha = (text) => createHash("sha256").update(text).digest("hex");
-  async function snapshot(height) {
-    const tables = await replayTables(mainnet, appConfig.contracts.ERC20.abi, ordering, height);
-    return Object.fromEntries(Object.entries(tables).map(([name, rows]) => {
-      const lines = rows.map((row) => JSON.stringify(row, Object.keys(row).sort())).sort();
-      return [name, { rows: lines.length, sha256: sha(lines.join("\n")) }];
-    }));
-  }
   // rpc-sim.ts selects the shallow empty header with draws keyed by the next block.
   // Pick the first two such heights that would otherwise emit both application events.
   for (let i = 2; i < mainnet.blocks.length - 2 && result.forks.length < 2; i++) {
@@ -119,7 +121,8 @@ test("derive shallow forks and ERC-20 table snapshots from the published seed", 
       blockNumber: BigInt(height), transactionIndex: BigInt(log.transactionIndex), eventType: EVENT_TYPES.logs, eventIndex: BigInt(log.logIndex) }));
     result.forks.push({ height, canonicalHash: block.hash,
       emptyHash: "0x" + sha(forkSeed + "_reorg_1_" + next.number + "_shallow"), ids,
-      before: await snapshot(height - 1), canonical: await snapshot(height) });
+      before: await snapshot(mainnet, appConfig.contracts.ERC20.abi, ordering, height - 1),
+      canonical: await snapshot(mainnet, appConfig.contracts.ERC20.abi, ordering, height) });
   }
   assert.equal(result.forks.length, 2);
   const file = path.join(here, "live-forks.json");
@@ -128,4 +131,74 @@ test("derive shallow forks and ERC-20 table snapshots from the published seed", 
   } else {
     assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));
   }
+});
+
+test("derive a lower replacement head from the published deep reorg schedule", async () => {
+  const forkSeed = "f6ed9fe614a4e988f7274f566a5a98d61028de8f1de5428b9398b0b195177438";
+  const choice = (options, tag) => options[Math.floor(seedrandom(forkSeed + tag)() * options.length)];
+  const ordering = choice(["multichain", "omnichain"], "ordering");
+  process.env.ORDERING = ordering;
+  const { default: app } = await import("@app/ponder.config.ts?deep-fork");
+  assert.equal(app.ordering, ordering);
+  assert.equal(app.chains.mainnet.reorgWindow, undefined);
+  const { mainnet } = JSON.parse(gunzipSync(fs.readFileSync(path.join(here, "archive.json.gz"))));
+  const end = app.contracts.ERC20.endBlock;
+  const unfinalizedBlocks = choice([0, 0, 50, 100, 250, 300], "unfinalized-blocks");
+  const first = end - unfinalizedBlocks + 1;
+  const get = (height) => mainnet.blocks[height - Number(mainnet.blocks[0].number)];
+  const params = {
+    ORDERING: ordering,
+    REALTIME_SHUTDOWN_RATE: choice([0, 0.001, 0.002], "realtime-shutdown-rate"),
+    REALTIME_FAST_FORWARD_RATE: choice([0, 0.25, 0.5, 0.75], "realtime-fast-forward-rate"),
+    REALTIME_REORG_RATE: choice([0, 0.02, 0.05], "realtime-reorg-rate"),
+    REALTIME_DEEP_REORG_RATE: choice([0, 0.01, 0.02], "realtime-deep-reorg-rate"),
+    REALTIME_BLOCK_HAS_TRANSACTIONS: choice([true, false], "realtime-block-has-transactions"),
+  };
+  const publications = await referenceTables("erc20-fork-stream", ordering, schemaExports, async () => {}, async (client) => {
+    await client.query('CREATE SCHEMA rpc_cache');
+    await client.query('CREATE TABLE rpc_cache."eth_getBlock" (chain_id bigint NOT NULL, number bigint NOT NULL, hash text NOT NULL, body jsonb NOT NULL, PRIMARY KEY (chain_id, number))');
+    const { drizzle } = req("drizzle-orm/node-postgres");
+    // Replace the CLI entry point that normally starts the entire simulation.
+    // The pinned generator, its block cache, seed draws and hash derivation execute here.
+    vi.doMock(path.join(upstream, "simulation-test/src/index.ts"), () => ({
+      DB: drizzle(client, { casing: "snake_case" }), SEED: forkSeed, SIM_PARAMS: params,
+      restart: () => assert.fail("unexpected restart before the deep fork"),
+    }));
+    const { realtimeBlockEngine } = await import("@erc20-rpc-sim");
+    const request = async ({ method, params }) => {
+      assert.equal(method, "eth_getBlockByNumber");
+      assert.equal(params[1], true);
+      return get(Number(params[0]));
+    };
+    const engine = await realtimeBlockEngine(new Map([[1, { request, interval: [first, end] }]]));
+    const heads = [];
+    for await (const block of engine(1)) {
+      const height = Number(block.number);
+      heads.push({ height, hash: block.hash });
+      // Stop at the first canonical publication following a lower noncanonical head.
+      if (heads.length >= 3) {
+        const [preceding, alternate, recovered] = heads.slice(-3);
+        if (alternate.height < preceding.height && alternate.hash !== get(alternate.height).hash &&
+            recovered.height > preceding.height && recovered.hash === get(recovered.height).hash) return heads;
+      }
+      assert.ok(heads.length <= end - first);
+    }
+    assert.fail("the simulator completed without publishing a deep fork and recovery");
+  });
+  const [previous, alternate, restored] = publications.slice(-3);
+  assert.equal(alternate.height, first + 1);
+  const ids = (through) => mainnet.logs.filter(log => Number(log.blockNumber) > first && Number(log.blockNumber) <= through)
+    .map(log => encodeCheckpoint({ blockTimestamp: BigInt(get(Number(log.blockNumber)).timestamp), chainId: 1,
+      blockNumber: BigInt(log.blockNumber), transactionIndex: BigInt(log.transactionIndex),
+      eventType: EVENT_TYPES.logs, eventIndex: BigInt(log.logIndex) }));
+  const snapshots = {};
+  for (const height of [first, previous.height, restored.height]) {
+    snapshots[height] = await snapshot(mainnet, app.contracts.ERC20.abi, ordering, height);
+  }
+  const result = { seed: forkSeed, ordering, unfinalizedBlocks, cacheRpcRequests: choice([true, false], "cache-rpc-requests"),
+    ancestor: first, publications, previous, alternate, restored, canonicalReplacementHash: get(alternate.height).hash,
+    previousIDs: ids(previous.height), restoredIDs: ids(restored.height), snapshots };
+  const file = path.join(here, "deep-fork.json");
+  if (process.env.PONDER_WRITE_REFERENCE === "1") fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
+  else assert.deepEqual(result, JSON.parse(fs.readFileSync(file)));
 });
