@@ -1,0 +1,168 @@
+{
+  "go": "1.25.11",
+  "node": "24.19.0",
+  "upstream": "17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334",
+  "goRevision": "236061d2db4edf6f56f6a4dbb974ca538f9a92c0",
+  "pollIntervalMs": 50,
+  "poolConfigMax": 30,
+  "rpcMaxConcurrency": 256,
+  "workloads": {
+    "reth": {
+      "inclusiveBlocks": {
+        "1": [
+          23199993,
+          23200000
+        ]
+      },
+      "tables": {
+        "account": {
+          "rows": 6,
+          "sha256": "c6080506d4f730e80983a62b2466a8233ce130a44d54c9ceadcfd401b8bce614"
+        },
+        "allowance": {
+          "rows": 1,
+          "sha256": "50d4ae4140a9706cf03056e5003e6c04637ad161decac928fabb63e0b621b9ad"
+        },
+        "transfer_event": {
+          "rows": 4,
+          "sha256": "2e73b0138f0cb1619f29aadf31c5da1e55168ac5a675b3d4a85389d8835a3ba4"
+        },
+        "approval_event": {
+          "rows": 1,
+          "sha256": "fdfe1c6edfc8c9ea3031a226011e7fbd89eb859ab69cb96598f3b53293798dbf"
+        }
+      },
+      "trialOrder": [
+        "go",
+        "upstream",
+        "upstream",
+        "go",
+        "go",
+        "upstream"
+      ],
+      "engines": {
+        "go": {
+          "secondsToFirstHTTP200": [
+            3.819337,
+            3.899198,
+            4.113577
+          ],
+          "medianSeconds": 3.899198,
+          "rpcRequestsPerTrial": {
+            "eth_getBlockByNumber": 35,
+            "eth_getLogs": 0
+          },
+          "connectionsAtReadyInSeparateRun": {
+            "ponder_go_bench_reth_run1_internal": 1,
+            "ponder_go_bench_reth_run1_readonly": 1,
+            "ponder_go_bench_reth_run1_user": 2,
+            "ponder_sync": 2
+          }
+        },
+        "upstream": {
+          "secondsToFirstHTTP200": [
+            2.076591,
+            1.758095,
+            1.963626
+          ],
+          "medianSeconds": 1.963626,
+          "rpcRequestsPerTrial": {
+            "eth_getBlockByNumber": 4,
+            "eth_chainId": 1,
+            "eth_getLogs": 0
+          },
+          "connectionsAtReadyInSeparateRun": {
+            "paired_run1_internal": 1,
+            "paired_run1_readonly": 1,
+            "paired_run1_user": 1,
+            "ponder_sync": 3
+          }
+        }
+      }
+    },
+    "uniswap": {
+      "inclusiveBlocks": {
+        "1": [
+          22500000,
+          22500000
+        ],
+        "130": [
+          15500000,
+          15500000
+        ],
+        "10": [
+          136000000,
+          136000000
+        ],
+        "8453": [
+          28500000,
+          28500000
+        ]
+      },
+      "tables": {
+        "swap": {
+          "rows": 18,
+          "sha256": "2d25d3f46d5cabb45eb465475ede0b70350bf330ac1d47189cefb75946db4314"
+        },
+        "pool": {
+          "rows": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "trialOrder": [
+        "go",
+        "upstream",
+        "upstream",
+        "go",
+        "go",
+        "upstream"
+      ],
+      "engines": {
+        "go": {
+          "secondsToFirstHTTP200": [
+            3.674966,
+            2.987844,
+            3.280255
+          ],
+          "medianSeconds": 3.280255,
+          "rpcRequestsPerTrial": {
+            "eth_getBlockByNumber": 28,
+            "eth_getLogs": 0
+          },
+          "connectionsAtReadyInSeparateRun": {
+            "ponder_go_bench_uniswap_run1_internal": 1,
+            "ponder_go_bench_uniswap_run1_readonly": 1,
+            "ponder_go_bench_uniswap_run1_user": 2,
+            "ponder_sync": 2
+          }
+        },
+        "upstream": {
+          "secondsToFirstHTTP200": [
+            2.684727,
+            2.215234,
+            2.028684
+          ],
+          "medianSeconds": 2.215234,
+          "rpcRequestsPerTrial": {
+            "eth_getBlockByNumber": 16,
+            "eth_chainId": 4,
+            "eth_getLogs": 0
+          },
+          "connectionsAtReadyInSeparateRun": {
+            "paired_run1_internal": 2,
+            "paired_run1_readonly": 1,
+            "paired_run1_user": 4,
+            "ponder_sync": 6
+          }
+        }
+      }
+    }
+  },
+  "postgres": {
+    "server_version": "14.24",
+    "synchronous_commit": "off",
+    "shared_buffers": "16MB",
+    "max_connections": "100",
+    "fsync": "on"
+  }
+}

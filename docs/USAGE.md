@@ -417,6 +417,20 @@ ponder_historical_end_timestamp_seconds - ponder_historical_start_timestamp_seco
 
 区块查询、状态读取、存储证明和费用历史可使用显式十六进制高度。支持 EIP-1898 的状态读取也可传仅含 `blockNumber` 的对象。对于 `eth_getLogs`，同时指定数值 `fromBlock` 和 `toBlock` 时，以结束高度判断整个区间能否复用。只给区块哈希、动态标签或自定义方法的结果会在该链分叉时清除。需要随新区块变化的数据应使用 `Call`。[两种数据库上的分叉测试](../parity/runs/native-rpc-rewind-heights/RESULT.md)
 
+### 测量索引器启动到就绪的时间
+
+先构建 CLI，再选一个空闲的本机端口。下面的命令使用项目已有的数据库和 RPC 配置，计时包含 CLI 构建并启动项目的时间。测量已编译的索引器时，在 `--` 后直接填写该二进制的启动命令。将 `INDEXER_ROOT` 设为项目目录，将 `BENCHMARK_SCHEMA` 设为本轮测试的部署命名空间。
+
+```sh
+python3 parity/simulation/benchmarks/ready.py --port 42079 --timeout 3600 -- \
+  ./bin/ponder start --root "$INDEXER_ROOT" --schema "$BENCHMARK_SCHEMA" \
+  --hostname 127.0.0.1 --port 42079
+```
+
+脚本从启动指定进程开始计时，每次未就绪后等待 50 毫秒再请求 `/ready`。首次收到 HTTP 200 后，脚本停止本轮写入器，向标准输出写入 `secondsToFirstHTTP200`，单位为秒。超时或进程提前退出会使脚本以非零状态退出。索引器日志写到标准错误。
+
+比较预热后的历史回填时，每轮都应给目标部署准备相同的同步缓存，并查验各业务表的行数为零。两端使用相同的区块范围、节点响应和 PostgreSQL 设置。计时后按主键核对各业务表的行数和内容。[Go 缓存预热](#为新部署复用已确认的静态日志缓存) · [两套程序的对照记录](../parity/runs/native-paired-benchmark-startup/RESULT.md)
+
 ### 查看数据库操作
 
 写入进程和独立的 `ponder serve` 进程分别在自己的 `/metrics` 中报告数据库操作。PostgreSQL 和 PGlite 都记录带方法名的操作，包括同步块读写、区间查询、RPC 缓存读写和通过校验后执行的只读 SQL。比如，要查看最近五分钟只读 SQL 的第 95 百分位耗时（毫秒），可在 Prometheus 中查询：
