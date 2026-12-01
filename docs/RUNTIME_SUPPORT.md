@@ -38,6 +38,20 @@ The PGlite driver honors cancellation while a request waits for the single conne
 
 The dual-store live writer can resume after a database process exits while replaying a transaction to a factory child. With the factory log, contract CALL and incoming-account handlers active together, the default, Isolated and Omnichain writers recover a replacement-chain transaction. Omnichain also recovers a transaction on the peer chain and checks callback order across the shared business row. With factory logs and native transfers, all three orderings recover an interrupted replacement credit. Omnichain also recovers an interrupted internal debit on the peer. Both engines verify the canonical net amount per child at each reopen. Host power loss remains open. [Transfer recovery](../parity/runs/native-factory-transfer-engine/RESULT.md) [Account transaction recovery](../parity/runs/native-mixed-account-engine/RESULT.md)
 
+## Native schema declarations
+
+The following differences affect new Go indexers on a fresh database. The check used Ponder 0.18.2's schema builder and Go commit `078f6464`, then inspected PostgreSQL 14.24's catalog after creating each schema. The Go input used `schema.Schema`, JSON decoding and `store.New`. [Go column and index declarations](../schema/schema.go) · [Go index creation](../store/store.go) · [Pinned upstream schema builder](https://github.com/ponder-sh/ponder/blob/17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334/packages/core/src/build/schema.ts)
+
+| Declaration | Ponder 0.18.2 on PostgreSQL | Go result |
+| --- | --- | --- |
+| Fixed precision and scale | `numeric(12,4)` stored `12.34567` as `12.3457` | `numeric` with extra `precision` and `scale` JSON keys created unconstrained `numeric`. |
+| Length and time zone | `varchar(32)` and `timestamp(3) with time zone` | The base types produced unbounded `character varying` and `timestamp without time zone`. |
+| Nested arrays | `integer[][]` stored and returned `[[1,2],[3,4]]`. | The declaration `integer[][]` failed type validation. One-dimensional `integer[]` is available. |
+| Index direction and predicate | `btree (amount DESC NULLS LAST) WHERE amount > 0` | The declared columns produced `btree (amount)`, covering all rows. |
+| Index method | `USING hash (label)` | The declared column produced `USING btree (label)`. |
+
+Go accepts supported base type names and column lists. Spelling a complete SQL type such as `numeric(12,4)` as the type name fails validation. Extra JSON properties such as `scale` and `where` can be silently dropped. For an existing deployment, inspect `format_type(atttypid, atttypmod)` in `pg_attribute` and `indexdef` in `pg_indexes` to see the actual definitions. [Go SQL types and table creation](../schema/schema.go) · [Supported native column tests](../graphql/native_column_types_test.go)
+
 ## Native regression checks
 
 A managed live store rejects direct atomic event writes and block-completion writes at the public entry point. With a valid lease and active context, the caller receives `ErrManagedLiveLegacyMutation`. A closed owner returns `ErrManagedLiveClosed`. Canceled calls and lost leases retain their respective errors. This also covers a call with a missing handler. [Store entry points](../store/store.go) · [Guard tests](../store/managed_live_test.go)
