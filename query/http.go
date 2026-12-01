@@ -58,7 +58,7 @@ func (s *Server) Status(ctx context.Context) (map[string]ChainStatus, error) {
 	if !s.HasDatabase() {
 		return nil, fmt.Errorf("database unavailable")
 	}
-	progress, err := s.database().Progress(ctx)
+	progress, err := s.QueryReader().Progress(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -107,18 +107,20 @@ func OpenManaged(ctx context.Context, backend store.Backend, model schema.Schema
 	return server, nil
 }
 
-func (s *Server) database() store.QueryReader {
+// QueryReader borrows the business database for read-only handlers.
+// The database owner must remain open while the handlers serve requests.
+func (s *Server) QueryReader() store.QueryReader {
 	if s.Store != nil {
 		return s.Store.QueryReader()
 	}
 	return s.reader
 }
 
-func (s *Server) HasDatabase() bool { return s.database().Available() }
+func (s *Server) HasDatabase() bool { return s.QueryReader().Available() }
 
 // SetApplicationMetrics publishes the active command and business database to /metrics.
 func (s *Server) SetApplicationMetrics(command string) {
-	reader := s.database()
+	reader := s.QueryReader()
 	if s.Metrics != nil && reader.Available() {
 		s.Metrics.SetSettings(command, reader.Dialect(), string(reader.Ordering()))
 	}
@@ -151,7 +153,7 @@ func (s *Server) changes() *store.QueryChanges {
 	if s.published != nil {
 		return s.published
 	}
-	return s.database().Changes()
+	return s.QueryReader().Changes()
 }
 
 // StartQueryNotifications subscribes to the writer's live-query channel.
@@ -161,9 +163,9 @@ func (s *Server) StartQueryNotifications(ctx context.Context) (*store.QueryNotif
 	}
 	namespace := s.queryNamespace
 	if namespace == "" {
-		namespace = s.database().Namespace()
+		namespace = s.QueryReader().Namespace()
 	}
-	return s.database().Listen(ctx, s.changes(), namespace)
+	return s.QueryReader().Listen(ctx, s.changes(), namespace)
 }
 
 // Close releases the database listener opened by NewReader or NewAtNamespace.
@@ -177,10 +179,10 @@ func (s *Server) Close() error {
 func (s *Server) queryResult(ctx context.Context, key string, q request, relations []string, ready bool) (*store.Result, error) {
 	namespace := s.queryNamespace
 	if namespace == "" {
-		namespace = s.database().Namespace()
+		namespace = s.QueryReader().Namespace()
 	}
 	load := func(read context.Context) (store.Result, error) {
-		return s.database().QueryReadOnlyInNamespace(read, namespace, q.SQL, q.Params...)
+		return s.QueryReader().QueryReadOnlyInNamespace(read, namespace, q.SQL, q.Params...)
 	}
 	if !ready {
 		result, err := load(ctx)
@@ -254,7 +256,7 @@ func (s *Server) validate(q request) ([]string, error) {
 		return nil, e
 	}
 	allowed := map[string]bool{}
-	for name := range s.database().Relations() {
+	for name := range s.QueryReader().Relations() {
 		allowed[name] = true
 	}
 	for _, name := range ctes {
@@ -265,7 +267,7 @@ func (s *Server) validate(q request) ([]string, error) {
 			return nil, fmt.Errorf("relation %q does not exist", r)
 		}
 	}
-	return s.database().QueryDependencies(relations)
+	return s.QueryReader().QueryDependencies(relations)
 }
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -437,7 +439,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, queryKey string,
 				continue
 			}
 			result, e := s.queryResult(r.Context(), queryKey, q, relations, true)
-			for stopped != nil && s.database().Dialect() == "postgres" && store.PostgresConnectionInterrupted(e) {
+			for stopped != nil && s.QueryReader().Dialect() == "postgres" && store.PostgresConnectionInterrupted(e) {
 				select {
 				case <-r.Context().Done():
 					return

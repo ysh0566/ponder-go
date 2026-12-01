@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -321,11 +322,14 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 					}
 				}
 			}
-			get := func(path string) (int, []byte) {
+			request := func(method, path string, input io.Reader) (int, []byte) {
 				t.Helper()
-				req, err := http.NewRequestWithContext(ctx, "GET", path, nil)
+				req, err := http.NewRequestWithContext(ctx, method, path, input)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if input != nil {
+					req.Header.Set("Content-Type", "application/json")
 				}
 				res, err := http.DefaultClient.Do(req)
 				if err != nil {
@@ -337,6 +341,10 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 					t.Fatal(err)
 				}
 				return res.StatusCode, body
+			}
+			get := func(path string) (int, []byte) {
+				t.Helper()
+				return request(http.MethodGet, path, nil)
 			}
 			const sql = `{"json":{"sql":"select chain, count(*)::text as n from indexed_block group by chain order by chain","params":[]}}`
 			arg := "?sql=" + url.QueryEscape(sql)
@@ -366,6 +374,25 @@ func TestManagedMultichainCLIStart(t *testing.T) {
 				var status map[string]query.ChainStatus
 				if code != 200 || json.Unmarshal(data, &status) != nil || status["one"].ID != 1 || status["two"].ID != 2 || status["one"].Block.Number != uint64(n1) || status["two"].Block.Number != uint64(n2) {
 					t.Fatalf("status: %d %s", code, data)
+				}
+				const gql = `{"query":"{ indexed_blocks { items { chain } } _meta { status } }"}`
+				code, data = request(http.MethodPost, addr+"/graphql", strings.NewReader(gql))
+				var graph struct {
+					Data struct {
+						Blocks struct{ Items []struct{ Chain string } }      `json:"indexed_blocks"`
+						Meta   struct{ Status map[string]query.ChainStatus } `json:"_meta"`
+					}
+					Errors []json.RawMessage
+				}
+				if code != http.StatusOK || json.Unmarshal(data, &graph) != nil || len(graph.Errors) > 0 {
+					t.Fatalf("GraphQL: %d %s", code, data)
+				}
+				counts := map[string]int{}
+				for _, block := range graph.Data.Blocks.Items {
+					counts[block.Chain]++
+				}
+				if len(counts) != 2 || counts["one"] != n1 || counts["two"] != n2 || !maps.Equal(graph.Data.Meta.Status, status) {
+					t.Fatalf("GraphQL rows or checkpoints differ from SQL and /status: %s", data)
 				}
 			}
 			ready := func(addr string) {

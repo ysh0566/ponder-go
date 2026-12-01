@@ -819,6 +819,30 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 原始 `client.Request(ctx, "eth_call", params)` 直接返回节点结果。自动查询单次最多执行 8 层合约回调、8 层批量查询、64 次 HTTP 尝试和 64 个批量成员，网关响应正文累计上限为 4 MiB。调用方取消上下文会中断请求。[链下读取实测](../parity/runs/native-ccip-read/RESULT.md)
 
+## 在双库 Go 索引器中挂载 GraphQL
+
+在索引进程中，先用 `runner.QueryServer(ctx)` 取得业务库的查询服务。独立 PostgreSQL 进程用 `query.OpenManaged` 取得同一类型的服务。两者都可以在启动 HTTP 监听前把 GraphQL 挂到 Go 路由上。以下代码中的 `routes` 是打开的 `*query.Server`。
+
+```go
+graph, err := graphql.NewReader(routes.QueryReader(), graphql.Options{})
+if err != nil {
+    return err
+}
+mux := http.NewServeMux()
+mux.Handle("/graphql", graph)
+routes.API = mux
+```
+
+已有 `http.ServeMux` 的项目可直接在原路由上调用 `Handle`。处理器默认查询业务命名空间，独立服务使用其 PostgreSQL 账号的读取权限。HTTP 服务停止后再关闭查询服务和数据库。单库项目也可用 `graphql.New(db, opts)` 从 `*store.Store` 创建处理器。[完整 Go 示例](../examples/managed-multichain/main.go)
+
+运行 `managed-multichain` 示例后，以下请求返回被索引的区块和已提交的链进度。若更改了监听端口，请替换 URL 中的端口。
+
+```sh
+curl -sS http://127.0.0.1:42069/graphql \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"{ indexed_blocks(limit: 5) { items { id chain } } _meta { status } }"}'
+```
+
 ## 列类型与 GraphQL 表示
 
 ### 声明字符长度、数值精度和时区

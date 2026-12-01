@@ -79,7 +79,7 @@ func (s *Server) loadOne(ctx context.Context, table schema.Table, cols []schema.
 }
 
 func (s *Server) readKeys(ctx context.Context, table schema.Table, columns []schema.Column, entries []*oneResult) error {
-	params := queryParams{model: s.database.Schema}
+	params := queryParams{model: s.model}
 	aliases := []string{"ord"}
 	predicates := make([]string, len(columns))
 	for i, c := range columns {

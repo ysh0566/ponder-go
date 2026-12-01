@@ -750,6 +750,10 @@ func cloneManagedSchema(in schema.Schema) schema.Schema {
 		return &n
 	}
 	column := func(c schema.Column) schema.Column {
+		if c.GoCodec != nil {
+			codec := *c.GoCodec
+			c.GoCodec = &codec
+		}
 		c.Length = cloneInt(c.Length)
 		c.Precision = cloneInt(c.Precision)
 		c.Scale = cloneInt(c.Scale)

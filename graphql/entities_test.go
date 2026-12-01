@@ -13,6 +13,15 @@ import (
 	"github.com/ysh0566/ponder-go/store"
 )
 
+func TestGraphQLRequiresDatabase(t *testing.T) {
+	if _, err := New(nil, Options{}); err == nil {
+		t.Fatal("accepted a nil store")
+	}
+	if _, err := NewReader(store.QueryReader{}, Options{}); err == nil {
+		t.Fatal("accepted an unavailable business reader")
+	}
+}
+
 func TestWriterGraphQL(t *testing.T) {
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {

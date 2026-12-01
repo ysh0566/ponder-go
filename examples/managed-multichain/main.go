@@ -7,12 +7,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
 
 	"github.com/ysh0566/ponder-go/config"
+	"github.com/ysh0566/ponder-go/graphql"
 	"github.com/ysh0566/ponder-go/historical"
 	"github.com/ysh0566/ponder-go/indexing"
 	"github.com/ysh0566/ponder-go/query"
@@ -139,6 +141,13 @@ func serveExisting(ctx context.Context, storage store.IndependentStorageOptions)
 }
 
 func serve(ctx context.Context, indexer runtime.ApplicationIndexer, routes *query.Server) error {
+	graph, err := graphql.NewReader(routes.QueryReader(), graphql.Options{})
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/graphql", graph)
+	routes.API = mux
 	app, err := runtime.LaunchApplication(ctx, indexer, routes, "127.0.0.1", 42069)
 	if err != nil {
 		return err
