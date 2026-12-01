@@ -1857,6 +1857,16 @@ go test -tags simulation -p 1 -count=1 -timeout=20m -v -run '^TestSimulationUnis
 
 核对区间是 Ethereum 主网第 20,000,000 至 20,372,000 块，包含两端。测试根据官方工厂的 `PoolCreated` 记录筛出 40 个池，按链上顺序将 318 条 `Flash` 交给 Go 回调。两个数据库都要核对事件顺序，以及 `token_borrowed` 和 `token_paid` 中每个代币的金额。上游在代币首次入表时用 `paid0/paid1` 初始化 `token_paid`，后续事件按借出量 `amount0/amount1` 累加。[来源、金额规则和参考结果](../parity/runs/native-uniswap-v3-flash-history/RESULT.md)
 
+### 验证 Flash 池的分叉与重启
+
+准备同一套测试数据库和本地 Anvil 1.8.5，然后从仓库根目录运行以下命令。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=12m -v -run '^TestSimulationUniswapV3FlashLiveFork$' ./cmd/ponder
+```
+
+测试启动生成的 Go 项目，用两个主网池的原始事件参数在本地节点制造两块分叉。被替换的分支创建过第二个池。新区块在重新创建该池前就发出一条 Flash，索引器应忽略它，并从两张累计金额表中撤销旧分支的记录。测试还会让替换高度的一次 RPC 读取失败，在该分支停止并重新启动写入进程，再核对该池重新创建后的借出和支付金额。[分叉过程与四份快照](../parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md)
+
 ## 复现 super-assessment 历史对账
 
 从仓库根目录运行下列命令。准备好 PGlite 驱动，并将 `PONDER_TEST_POSTGRES` 指向专用的测试数据库。Go 回放读取仓库内的链上记录。
