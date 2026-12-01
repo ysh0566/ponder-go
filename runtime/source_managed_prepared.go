@@ -13,46 +13,93 @@ import (
 )
 
 type PreparedManagedSourceBlock struct {
-	chain         protocol.Object
-	callbacks     []protocol.Object
-	session       *filter.Session
-	children      *SourceHistoricalChildren
-	id, number    uint64
-	expected      filter.Object
-	data          sourceHistoricalAcquisition
-	factories     []store.SourceFactoryChildren
-	logIntervals  []store.SourceFilterInterval
-	useStoredLogs bool
+	chain            protocol.Object
+	callbacks        []protocol.Object
+	session          *filter.Session
+	children         *SourceHistoricalChildren
+	id, number       uint64
+	expected         filter.Object
+	data             sourceHistoricalAcquisition
+	factories        []store.SourceFactoryChildren
+	logIntervals     []store.SourceFilterInterval
+	factoryIntervals []store.SourceFactoryInterval
+	useStoredLogs    bool
 }
 
 // NewManagedHistoricalBlockSync prepares the per-chain synchronizer used by the
-// managed block runner. A reader enables SQL-backed static logs on the finalized
-// lineage. Load coverage once per epoch, before concurrent block acquisition.
+// managed block runner. Load confirmed SQL log and factory coverage once per
+// epoch, before concurrent block acquisition.
 func NewManagedHistoricalBlockSync(ctx context.Context, chain uint64, requester rpc.Requester, children *SourceHistoricalChildren, options SourceHistoricalOptions, filters []filter.Object, reader SourceIntervalReader) (*SourceHistoricalSync, error) {
 	syncer, err := NewSourceHistoricalSync(chain, requester, nil, children, options)
 	if err != nil || reader == nil {
 		return syncer, err
 	}
-	var logs []filter.Object
+	// An interval-only reader can still serve static logs. Reusing a discovery
+	// interval also requires the registrations observed inside that interval.
+	registrations, canReadChildren := reader.(SourceChildReader)
+	var sources []filter.Object
 	for _, f := range filters {
-		if f["type"] == "log" && len(filter.GetFilterFactories(f)) == 0 {
-			logs = append(logs, f)
+		hasFactory := len(filter.GetFilterFactories(f)) != 0
+		if (!hasFactory && f["type"] == "log") || (hasFactory && canReadChildren) {
+			sources = append(sources, f)
 		}
 	}
-	if len(logs) == 0 {
+	if len(sources) == 0 {
 		return syncer, nil
 	}
-	coverage, err := GetSourceCachedIntervals(ctx, true, logs, reader)
+	coverage, err := GetSourceCachedIntervals(ctx, true, sources, reader)
 	if err != nil {
 		return nil, err
 	}
 	syncer.finalizedLogIntervals = make(map[string][]store.SourceInterval)
+	syncer.finalizedFactoryPrefixes = make(map[string]store.SourceInterval)
+	syncer.finalizedFactoryBirths = make(map[uint64][]managedFactoryBirth)
 	for _, entry := range coverage {
-		for _, part := range entry.Values {
-			syncer.finalizedLogIntervals[filter.EncodeFragment(part.Fragment)] = part.Intervals
+		if _, factory := entry.Key["childAddressLocation"]; factory {
+			if err := syncer.loadFinalizedFactory(ctx, entry, registrations); err != nil {
+				return nil, err
+			}
+		} else if entry.Key["type"] == "log" && len(filter.GetFilterFactories(entry.Key)) == 0 {
+			for _, part := range entry.Values {
+				syncer.finalizedLogIntervals[filter.EncodeFragment(part.Fragment)] = part.Intervals
+			}
 		}
 	}
 	return syncer, nil
+}
+
+func (s *SourceHistoricalSync) loadFinalizedFactory(ctx context.Context, entry store.SourceIntervalEntry, reader SourceChildReader) error {
+	id, ok := entry.Key["id"].(string)
+	if !ok {
+		return fmt.Errorf("source factory id must be a string")
+	}
+	if _, loaded := s.finalizedFactoryPrefixes[id]; loaded {
+		return nil
+	}
+	bounds, err := sourceFilterTotalInterval(entry.Key)
+	if err != nil {
+		return err
+	}
+	// GetChildAddresses combines all parents of this factory. Only trust a
+	// prefix covered by every parent, stopping at the first missing height.
+	common := sourceIntervalIntersectionMany(entry.Values)
+	spans := sourceIntervalIntersection([]store.SourceInterval{bounds}, common)
+	if len(spans) == 0 || spans[0][0] != bounds[0] {
+		return nil
+	}
+	births, err := reader.GetChildAddresses(ctx, entry.Key)
+	if err != nil {
+		return err
+	}
+	prefix := spans[0]
+	s.finalizedFactoryPrefixes[id] = prefix
+	for _, birth := range births.Entries {
+		height := birth.BlockNumber
+		if float64(height) >= prefix[0] && float64(height) <= prefix[1] {
+			s.finalizedFactoryBirths[height] = append(s.finalizedFactoryBirths[height], managedFactoryBirth{id, birth.Address})
+		}
+	}
+	return nil
 }
 
 // PrepareManagedSourceBlock does all RPC acquisition before taking the sync
@@ -74,6 +121,15 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	}
 	if syncer.finalizedLogIntervals != nil {
 		for _, entry := range cached {
+			if _, factory := entry.Key["childAddressLocation"]; factory {
+				id, _ := entry.Key["id"].(string)
+				if prefix, ok := syncer.finalizedFactoryPrefixes[id]; ok {
+					for i := range entry.Values {
+						entry.Values[i].Intervals = []store.SourceInterval{prefix}
+					}
+				}
+				continue
+			}
 			if entry.Key["type"] != "log" || len(filter.GetFilterFactories(entry.Key)) != 0 {
 				continue
 			}
@@ -86,7 +142,12 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	if err != nil {
 		return nil, err
 	}
-	prepared, err := syncer.prepareBlockRangeData(ctx, span, required, factories)
+	// Advance the active map at the actual birth block. Live handoff and
+	// replacement branches keep their own branch-bound reconstruction.
+	for _, birth := range syncer.finalizedFactoryBirths[number] {
+		children.Upsert(birth.id, filter.ChildAddress{Address: birth.address, Block: number})
+	}
+	prepared, err := syncer.prepareBlockRangeData(ctx, span, required, factories, expected)
 	if err != nil {
 		return nil, err
 	}
@@ -100,8 +161,9 @@ func PrepareManagedSourceBlock(ctx context.Context, chain protocol.Object, callb
 	if err = managedSourceHeaderEqual(data.RawBlock, expected); err != nil {
 		return nil, err
 	}
-	p := &PreparedManagedSourceBlock{chain: chain, callbacks: callbacks, session: session, children: children, id: id, number: number, expected: expected, data: data, factories: prepared.children, useStoredLogs: syncer.finalizedLogIntervals != nil}
+	p := &PreparedManagedSourceBlock{chain: chain, callbacks: callbacks, session: session, children: children, id: id, number: number, expected: expected, data: data, factories: prepared.children, useStoredLogs: len(syncer.finalizedLogIntervals) != 0}
 	if syncer.finalizedLogIntervals != nil {
+		p.factoryIntervals = factories
 		for _, item := range required {
 			if item.Filter["type"] == "log" && len(filter.GetFilterFactories(item.Filter)) == 0 {
 				p.logIntervals = append(p.logIntervals, item)
@@ -173,8 +235,8 @@ func (p *PreparedManagedSourceBlock) PersistAndDecodeWithLimit(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
-	if len(p.logIntervals) != 0 {
-		if err := s.InsertIntervals(ctx, p.id, p.logIntervals, nil); err != nil {
+	if len(p.logIntervals) != 0 || len(p.factoryIntervals) != 0 {
+		if err := s.InsertIntervals(ctx, p.id, p.logIntervals, p.factoryIntervals); err != nil {
 			return nil, err
 		}
 	}

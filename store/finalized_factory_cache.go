@@ -12,8 +12,8 @@ import (
 // chain, parent address, event, child location and configured discovery bounds.
 func (d *ManagedLiveDomains) SeedFinalizedFactoryDiscovery(ctx context.Context, donor *ManagedLiveDomains, chain uint64, factories []filter.Object, verify func(context.Context, ManagedLiveHead) error) error {
 	return d.withFinalizedCache(ctx, donor, chain, verify, func(finalized uint64) error {
-		if !d.live().opts.runtimeOmnichain || !d.live().opts.runtimeFactories || len(factories) == 0 {
-			return fmt.Errorf("factory discovery import requires a finalized Omnichain writer with factory sources")
+		if !d.live().opts.runtimeFactories || len(factories) == 0 {
+			return fmt.Errorf("factory discovery import requires a managed writer with factory sources")
 		}
 		source, err := donor.storage.syncBackend.Begin(ctx)
 		if err != nil {

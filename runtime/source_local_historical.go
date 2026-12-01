@@ -345,7 +345,7 @@ func sourceRunLocalSync(ctx context.Context, o SourceLocalHistoricalOptions, fil
 			planningFilters, cached := sourceLocalPlanning(o, filters)
 			p.required, p.factories, p.err = RequiredSourceIntervals(planningFilters, span, cached)
 			if p.err == nil && (len(p.required) > 0 || len(p.factories) > 0) {
-				p.data, p.err = syncer.prepareBlockRangeData(owned, span, p.required, p.factories)
+				p.data, p.err = syncer.prepareBlockRangeData(owned, span, p.required, p.factories, nil)
 			}
 			result <- p
 			close(result)
