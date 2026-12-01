@@ -30,7 +30,7 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 本清单覆盖用 Go 编写、运行和查询新索引器的功能，数据库按当前格式验收。用 Go 新写索引器，普通入口 `runtime.NewIndexer` 已支持默认多链、Isolated 和 Omnichain 的历史回填、持续追块和重组恢复。使用编译后的 Go 来源配置时可选 `runtime.NewIndexerFromSource`。两个入口都使用 `runtime.Handler`。[运行模式矩阵](docs/RUNTIME_SUPPORT.md) · [选择运行入口](docs/USAGE.md#选择-go-索引器的运行入口)
 
-跨部署缓存仍需覆盖事件源的调用轨迹（trace）。另有一项 PGlite 引擎限制。在 Go 和 Ponder 0.18.2 上，相同的 CPU 密集写入都超过了已设置的 SQL 时限并执行完毕。下表也列出了恢复、参考应用、性能、服务商和全量回归的验收进度。
+合约 CALL 和原生转账已经可以索引。新部署回填这些事件时仍需向节点重读调用轨迹（trace），已确认轨迹的跨部署缓存复用尚待实现。另有一项 PGlite 引擎限制。在 Go 和 Ponder 0.18.2 上，相同的 CPU 密集写入都超过了已设置的 SQL 时限并执行完毕。下表也列出了恢复、参考应用、性能、服务商和全量回归的验收进度。
 
 | 类别 | 项目 | 已验证到哪里，还差什么 |
 | --- | --- | --- |
