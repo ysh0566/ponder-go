@@ -17,6 +17,17 @@ type cacheSeedDonorKey struct{}
 // from an idle managed indexer. Call it for each desired chain before Run. Both deployments
 // retain their own business tables, checkpoints and recovery ledgers.
 func (r *RuntimeRunner) SeedFinalizedLogs(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
+	return r.seedFinalizedCache(ctx, donor, chainID, false)
+}
+
+// SeedFinalizedRPCResults imports block-numbered RPC responses from an idle
+// donor before this writer's first Run. The recipient verifies the donor's
+// original finalized block on its own node. This also works for block-only jobs.
+func (r *RuntimeRunner) SeedFinalizedRPCResults(ctx context.Context, donor *RuntimeRunner, chainID uint64) error {
+	return r.seedFinalizedCache(ctx, donor, chainID, true)
+}
+
+func (r *RuntimeRunner) seedFinalizedCache(ctx context.Context, donor *RuntimeRunner, chainID uint64, rpcResultsOnly bool) error {
 	if donor == nil || donor == r {
 		return fmt.Errorf("a separate managed cache donor is required")
 	}
@@ -28,16 +39,6 @@ func (r *RuntimeRunner) SeedFinalizedLogs(ctx context.Context, donor *RuntimeRun
 	for i, chain := range r.build.Chains {
 		if runtimeChainID(chain) != chainID {
 			continue
-		}
-		var filters []filter.Object
-		for _, cb := range r.build.EventCallbacks[i] {
-			f := cb["filter"].(filter.Object)
-			if f["type"] == "log" && len(filter.GetFilterFactories(f)) == 0 {
-				filters = append(filters, f)
-			}
-		}
-		if len(filters) == 0 {
-			return fmt.Errorf("chain %d has no static log sources", chainID)
 		}
 		verify := func(ctx context.Context, anchor store.ManagedLiveHead) error {
 			cp, err := checkpoint.Decode(anchor.Checkpoint)
@@ -64,6 +65,19 @@ func (r *RuntimeRunner) SeedFinalizedLogs(ctx context.Context, donor *RuntimeRun
 				return fmt.Errorf("chain %d finalized header differs at block %d", chainID, cp.BlockNumber)
 			}
 			return nil
+		}
+		if rpcResultsOnly {
+			return r.domains.SeedFinalizedRPCResults(ctx, donor.domains, chainID, verify)
+		}
+		var filters []filter.Object
+		for _, cb := range r.build.EventCallbacks[i] {
+			f := cb["filter"].(filter.Object)
+			if f["type"] == "log" && len(filter.GetFilterFactories(f)) == 0 {
+				filters = append(filters, f)
+			}
+		}
+		if len(filters) == 0 {
+			return fmt.Errorf("chain %d has no static log sources", chainID)
 		}
 		return r.domains.SeedFinalizedLogs(ctx, donor.domains, chainID, filters, verify)
 	}

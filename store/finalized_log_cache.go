@@ -14,6 +14,34 @@ import (
 // new managed deployment. Both owners must be idle. Verify must check the
 // donor's original finalized header against the recipient's canonical chain.
 func (d *ManagedLiveDomains) SeedFinalizedLogs(ctx context.Context, donor *ManagedLiveDomains, chain uint64, filters []filter.Object, verify func(context.Context, ManagedLiveHead) error) error {
+	return d.withFinalizedCache(ctx, donor, chain, verify, func(finalized uint64) error {
+		ids := map[string]bool{}
+		for _, f := range filters {
+			if f["type"] != "log" || len(filter.GetFilterFactories(f)) != 0 {
+				return fmt.Errorf("only static log filters can be seeded")
+			}
+			fragments, err := filter.GetFragments(f)
+			if err != nil {
+				return err
+			}
+			for _, part := range fragments {
+				for _, id := range part["adjacentIds"].([]any) {
+					ids[fmt.Sprint(id)] = true
+				}
+			}
+		}
+		from := max(d.live().opts.runtimeStarts[chain], donor.live().opts.runtimeStarts[chain])
+		to := min(finalized, d.live().opts.EndBlocks[chain], donor.live().opts.EndBlocks[chain])
+		if len(ids) == 0 || from > to {
+			return nil
+		}
+		return d.copyFinalizedLogs(ctx, donor, chain, from, to, ids)
+	})
+}
+
+// withFinalizedCache keeps both owners idle while reading and importing rows
+// that were already finalized when the donor first opened.
+func (d *ManagedLiveDomains) withFinalizedCache(ctx context.Context, donor *ManagedLiveDomains, chain uint64, verify func(context.Context, ManagedLiveHead) error, copyThrough func(uint64) error) error {
 	if donor == nil || donor == d || verify == nil {
 		return fmt.Errorf("a separate cache donor and a canonical header check are required")
 	}
@@ -78,27 +106,7 @@ func (d *ManagedLiveDomains) SeedFinalizedLogs(ctx context.Context, donor *Manag
 	if err = verify(ctx, anchor); err != nil {
 		return err
 	}
-	ids := map[string]bool{}
-	for _, f := range filters {
-		if f["type"] != "log" || len(filter.GetFilterFactories(f)) != 0 {
-			return fmt.Errorf("only static log filters can be seeded")
-		}
-		fragments, err := filter.GetFragments(f)
-		if err != nil {
-			return err
-		}
-		for _, part := range fragments {
-			for _, id := range part["adjacentIds"].([]any) {
-				ids[fmt.Sprint(id)] = true
-			}
-		}
-	}
-	from := max(d.live().opts.runtimeStarts[chain], donor.live().opts.runtimeStarts[chain])
-	to := min(fromHead.BlockNumber, d.live().opts.EndBlocks[chain], donor.live().opts.EndBlocks[chain])
-	if len(ids) == 0 || from > to {
-		return nil
-	}
-	return d.copyFinalizedLogs(ctx, donor, chain, from, to, ids)
+	return copyThrough(fromHead.BlockNumber)
 }
 
 func (d *ManagedLiveDomains) copyFinalizedLogs(ctx context.Context, donor *ManagedLiveDomains, chain, from, to uint64, ids map[string]bool) error {
