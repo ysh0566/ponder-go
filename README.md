@@ -30,21 +30,26 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 本清单覆盖用 Go 编写、运行和查询新索引器的功能，数据库按当前格式验收。用 Go 新写索引器，普通入口 `runtime.NewIndexer` 已支持默认多链、Isolated 和 Omnichain 的历史回填、持续追块和重组恢复。使用编译后的 Go 来源配置时可选 `runtime.NewIndexerFromSource`。两个入口都使用 `runtime.Handler`。[运行模式矩阵](docs/RUNTIME_SUPPORT.md) · [选择运行入口](docs/USAGE.md#选择-go-索引器的运行入口)
 
+**尚缺 PostgreSQL 连接池大小配置。** Go 配置能读出 `database.poolConfig.max`，但普通索引器和双库运行器打开的每个 `database/sql` 连接池都固定为 8。需要按部署的连接预算调整并发时，这个设置还不能生效。[配置与实测](parity/runs/native-postgres-pool-audit/RESULT.md)
+
+**PGlite 有一个已确认的运行限制。** 已提交的长 SQL 会在引擎中继续运行。Go 调用方可以取消排队请求，也可以让已提交的只读查询或显式事务语句提前返回。连接要等语句结束并清理事务后才能再次使用。固定上游使用的 PGlite 0.2.13 在同类 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
+
+| 待验收项 | 已验证到哪里，还差什么 |
+| --- | --- |
+| 故障恢复 | PostgreSQL 和 PGlite 已覆盖数据库进程中断。双库 Isolated 还覆盖 Go 进程在重组记录写入、业务回滚提交、同步库确认三个时点退出，连续两次重启后两条链的数据均正确。还需验证真实主机掉电和其他混合来源的中断时机。[Isolated 应用退出](parity/runs/native-isolated-app-exit/RESULT.md) · [数据库中断与恢复](docs/RUNTIME_SUPPORT.md) |
+| 参考应用 | 8 个应用已在两种数据库上完成固定区间逐表对账。ERC-20 已验证五块回滚，三链 WETH 已验证跨链回调重放。BasePaint、assessment、super-assessment、The Compact、Uniswap V3 Flash 和 Uniswap V4 仍需补充随机故障、实时分叉与重启的组合。[应用清单](docs/RUNTIME_SUPPORT.md#application-verification) · [ERC-20 五块回滚](parity/runs/native-erc20-deep-fork/RESULT.md) · [WETH 三链恢复](parity/runs/native-weth-live-fork/RESULT.md) |
+| 性能 | rETH 的 Ethereum 长区间和 Uniswap V4 的四链区间均缺少同条件实测。两边需分别预热同步缓存，使用相同链数据、相同 PostgreSQL 配置和空业务表，比较从启动到 `/ready` 首次返回 HTTP 200 的耗时。[各链区块范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |
+| 服务商 RPC 行为 | 16 条服务商用例在最近一次实测中仍为失败，断言涉及特定网关何时按区块范围或响应大小拒绝请求。自建节点可验证历史数据，包括 Swell 的 58 条日志。复现商业网关策略还取决于端点和套餐。[逐项实测](parity/runs/provider-policy-assertions/RESULT.md) · [Swell 验收](parity/runs/native-swell-archive/RESULT.md) |
+| 当前版本全量回归 | 新功能有各自的定向验证。当前主线仍需一份覆盖全模块的普通测试和竞态测试结果。[已归档的全量基线](parity/runs/complete-module-regression/RESULT.md) |
+
+### 已验证的 Go 用法
+
 双库 Omnichain 也能按全局顺序持续处理多条链。启用 `RuntimeOptions.Live` 后，快链会等到慢链的进度足以确定回调顺序。分叉时，运行器会撤销共同祖先之后受影响的跨链写入，再按新顺序执行回调。只处理已最终确认数据的作业仍可分次回填。[多链实时配置](docs/USAGE.md#双库-omnichain-在多条链上持续追块) · [分次回填](docs/USAGE.md#分次回填双库-omnichain)
 
 Go 建表已支持字符长度、数值精度、带时区的时间戳和 `interval` 的字段范围。例如，`numeric(12,4)` 会把 `12.34567` 存为 `12.3457`。[Go 列定义示例](docs/USAGE.md#声明字符长度数值精度和时区)
 
 - **业务表列**。可以用 `integer[][]` 保存矩阵，也可以给数组声明默认值。例如，回调插入时省略 `samples` 列，就能从默认值读回 `[[1,2],[3,4]]`。同一维度的子数组须等长。[Go 多维数组用法](docs/USAGE.md#读写多维数组) · [建表对照](docs/RUNTIME_SUPPORT.md#native-schema-declarations)
 - **数据库索引**。Go 可以声明 B-tree 和哈希索引，为每个键指定排序方向和空值位置，并设置 `fillfactor` 等存储参数。例如，可用 `lower(label)` 对忽略大小写后的值建立唯一索引，再用 `where` 将约束限定为部分行。索引名称可省略。[Go 索引声明示例](docs/USAGE.md#声明索引方法排序和表达式) · [双库验证](parity/runs/native-index-options/RESULT.md)
-
-**已确认的运行限制是 PGlite 无法立即停止正在执行的长 SQL。** Go 调用方可以用 `context` 取消排队请求，也可以在只读查询或显式事务发送语句后提前返回。引擎会继续计算，直到语句结束并完成事务清理。固定上游使用的 PGlite 0.2.13 在相同类型的 CPU 密集查询中也未按 `statement_timeout` 中止。[PGlite 使用说明](docs/USAGE.md#使用本地-pglite) · [事务取消验证](parity/runs/native-pglite-submitted-cancel/RESULT.md)
-
-以下场景仍待验收。
-
-- **故障恢复**。双库三种排序均已验证工厂子合约分叉后，在重放新分支的 CALL 时中断数据库并恢复。Omnichain 还覆盖了另一条链重放 CALL 时的中断，恢复后核对了跨链写入顺序、子合约地址和交易回执。中断目标包括 PostgreSQL、PGlite 业务库和 PGlite 同步库。三种排序也已覆盖在重放转入工厂子地址的账户交易时中断数据库。在工厂子地址的原生币转账回调内中断数据库后，三种排序均可恢复新分支的入账。Omnichain 还覆盖了另一条链重放内部转出时的中断，重启后两条链的净转账金额均与上游事件一致。主机掉电和其他中断时机仍待验证。[原生币转账恢复](parity/runs/native-factory-transfer-engine/RESULT.md) [账户交易恢复](parity/runs/native-mixed-account-engine/RESULT.md) [Omnichain](parity/runs/native-omnichain-mixed-engine/RESULT.md) · [默认多链](parity/runs/native-dual-mixed-engine/RESULT.md) · [Isolated](parity/runs/native-isolated-mixed-engine/RESULT.md) · [已覆盖的恢复场景](docs/RUNTIME_SUPPORT.md)
-- **应用结果**。8 个参考应用都已在固定历史区间核对业务表，其中部分用例从预先筛选的链上事件开始回放。BasePaint 在 PostgreSQL 和 PGlite 上复现了 96,641 次事件回调和 8 张表的 74,704 行。ERC-20 已覆盖实时 RPC 故障、回调内 SQL 失败和重启，还验证了两次同高度分叉后的余额、授权和事件历史。另一条真实种子使主链回滚五块，撤销了 8 次转账与 3 次授权。两种数据库都已在空分支上冷重启，恢复主链后核对了四张业务表的 6,925 行，以及分叉高度的 133 笔缓存交易。[五块回滚与缓存恢复](parity/runs/native-erc20-deep-fork/RESULT.md) [ERC-20 分叉验收](parity/runs/native-erc20-live-forks/RESULT.md) 三链 WETH 已覆盖节点落后、RPC 重试和跨链回调中断，也验证了 Base 分叉时 Ethereum 和 Optimism 同一时间戳的 7 笔存款按序重放，冷重启后最终 332 个地址的余额与上游一致。[三链分叉验收](parity/runs/native-weth-live-fork/RESULT.md) `assessment` 已通过原始 HTTP RPC 回放全部 753 个已最终确认的区块，在 PostgreSQL 和 PGlite 上核对了 56,186 次回调、三个扫描结束位置和三行状态。`super-assessment` 也已用三条链的原始 RPC 响应回放 1,104 个区块，在两种数据库上逐行核对六张表的 32,536 行。[assessment 对账](parity/runs/native-assessment-rpc-range/RESULT.md) · [super-assessment 对账](parity/runs/native-super-assessment-rpc/RESULT.md) 更多应用的随机故障、较深分叉与重启组合也待验证。[BasePaint 复现方法](docs/USAGE.md#复现-basepaint-历史对账) · [应用清单](docs/RUNTIME_SUPPORT.md#application-verification)
-- **性能**。rETH 的基准使用 Ethereum 第 18,600,000 至 23,200,000 块，Uniswap 的基准使用 Ethereum、Unichain、Optimism 和 Base 四条链。两项均需在相同链数据、PostgreSQL 配置及各自已预热的同步缓存下，对比 Go 与上游从启动到 `/ready` 首次返回 200 的耗时。[性能基准范围](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks)
-- **节点行为**。16 条在线 RPC 用例断言特定服务商会在指定区块范围或响应大小下拒绝请求。这些限额随服务商和套餐变化。Swell 的 58 条历史日志已通过自建节点与原版用例核对。[Swell 验收](parity/runs/native-swell-archive/RESULT.md) [逐项实测](parity/runs/provider-policy-assertions/RESULT.md)
 
 | 使用场景 | 当前能用什么 | 还缺什么 |
 | --- | --- | --- |
@@ -57,7 +62,7 @@ Go 建表已支持字符长度、数值精度、带时区的时间戳和 `interv
 | 在 RPC 故障或链重组时保持索引一致 | PostgreSQL 和 PGlite 均已验证同一条日志命中三个 Go 回调、同一笔 CALL 命中两个函数选择器相同的回调，以及回调失败后的重启和链重组重放。默认多链和 Omnichain 在同链节点切换、分支改变后均会重放受影响的跨链回调。 | 服务商对日志请求区间和响应大小的限制，仍待逐项在具备相应策略的端点复验。Swell 指定区间的全部日志已通过本地网关核验。[Swell 历史数据](parity/runs/native-swell-archive/RESULT.md) [节点实测](parity/runs/provider-policy-assertions/RESULT.md) · [节点切换测试](parity/runs/native-rpc-pool-reorg/RESULT.md) · [回调重放测试](parity/runs/native-callback-overlap/RESULT.md) |
 | 在分叉后复用 RPC 结果 | 普通 Go 索引器会保留共同祖先及更早高度的回调 RPC 结果，替换分支上的请求会重新读取。有限日志区间按结束高度判断，未参与回滚的链保留缓存。[用法与边界](docs/USAGE.md#在分叉后复用按高度读取的-rpc-结果) | 仅给出区块哈希、动态标签或无法确定高度的请求，在该链回滚时仍会清除。 |
 | 用 Prometheus 监控索引器 | 写入进程和独立查询进程的 `/metrics` 提供 Go 版本、运行命令和数据库类型。写入进程还报告排序模式、按链和事件统计的回调耗时、历史回填每批等待取数与处理的累计耗时、各步骤耗时、按链和方法统计的 RPC 耗时与失败次数，以及每条链成功处理的分叉次数。写入进程可按链查看已处理的区块高度、区块时间和实时或完成状态。用 `ponder_indexing_timestamp` 可查看已提交事件的链上时间，Omnichain 各链共享同一个值。普通 Go 索引器和双库持续索引作业还会按链记录出块到接收、接收到提交的耗时。写入进程按链报告回填区块总数、可复用区块数、本次补齐区块数，以及开始与结束时间。[回填区块数](docs/USAGE.md#查看历史回填的区块数) [回填起止时间](docs/USAGE.md#查看历史回填的起止时间) 可按动作查看回调查链耗时，按链和方法查看请求由预取、数据库或节点满足的次数。[回调 RPC 指标](docs/USAGE.md#查看回调查链耗时和请求来源) 写入进程可按链查看预测合约读取时查缓存和发起 RPC 的次数。[RPC 预取计数](docs/USAGE.md#查看-rpc-预取次数) 写入进程可查看回调 SQL、缓存查库与刷盘耗时。[回调数据库耗时](docs/USAGE.md#查看回调-sql-和缓存耗时) 写入与查询进程都可查看已标记数据库操作的耗时、错误次数，以及 PostgreSQL 各连接池的 SQL 提交次数。[数据库指标](docs/USAGE.md#查看数据库操作) · [同步位置与状态](docs/USAGE.md#查看每条链的同步位置) · [查询进程信息](docs/USAGE.md#查看版本与运行配置) · [回调耗时](docs/USAGE.md#查看-go-回调耗时) · [实时区块延迟](docs/USAGE.md#查看实时区块延迟) · [回填指标](docs/USAGE.md#查看历史回填耗时) · [RPC 指标](docs/USAGE.md#查看-rpc-耗时与错误数) · [分叉指标](docs/USAGE.md#查看发生分叉的链) | Go 写入进程已注册上游全部 39 个具名指标族。有限历史运行器、单库和双库的各个历史回填入口均发布总链上秒数、已缓存秒数和本轮完成秒数。[按链上秒数查看进度](docs/USAGE.md#查看回填覆盖的链上秒数) [各运行入口的指标覆盖](docs/RUNTIME_SUPPORT.md#prometheus-coverage) |
-| 验收生产部署 | 单库已验证受限账号写入、分叉回滚、发布与清理，以及写事务中断后的恢复。双库默认多链已验证在重组的三个提交时点恢复。双库 Omnichain 的已确认区间已验证初始化、运行回调、就绪后的应用退出，以及区块回填后就绪事务提交前的数据库中断。仅监听日志时，还覆盖写入首个区块头分页后和就绪事务提交前中断数据库。[日志扫描恢复](parity/runs/native-omnichain-scan-activation/RESULT.md) · [PostgreSQL 账号配置](docs/USAGE.md#postgresql-写入与部署管理账号) · [原生多链恢复](parity/runs/native-multichain-engine-recovery/RESULT.md) · [双库默认多链恢复](parity/runs/native-coordinated-engine-recovery/RESULT.md) · [双库 Omnichain 中断恢复](docs/USAGE.md#独立业务库与同步库的中断恢复) 双库 PostgreSQL 已验证写入账号在撤销数据库级建 schema 权限后完成回填、重启和默认多链重组，缓存对象由独立角色持有。[双库账号配置](docs/USAGE.md#双库-postgresql-的写入与管理权限) | 仍需验收主机掉电和其他 PGlite 运行模式的应用异常退出。 |
+| 验收生产部署 | 单库已验证受限账号写入、分叉回滚、发布与清理，以及写事务中断后的恢复。双库默认多链与 Isolated 都已验证 Go 进程在重组的三个提交时点异常退出后恢复。[Isolated 恢复步骤](docs/USAGE.md#独立业务库与同步库的中断恢复) 双库 Omnichain 的已确认区间已验证初始化、运行回调、就绪后的应用退出，以及区块回填后就绪事务提交前的数据库中断。仅监听日志时，还覆盖写入首个区块头分页后和就绪事务提交前中断数据库。[日志扫描恢复](parity/runs/native-omnichain-scan-activation/RESULT.md) · [PostgreSQL 账号配置](docs/USAGE.md#postgresql-写入与部署管理账号) · [原生多链恢复](parity/runs/native-multichain-engine-recovery/RESULT.md) · [双库默认多链恢复](parity/runs/native-coordinated-engine-recovery/RESULT.md) · [双库 Omnichain 中断恢复](docs/USAGE.md#独立业务库与同步库的中断恢复) 双库 PostgreSQL 已验证写入账号在撤销数据库级建 schema 权限后完成回填、重启和默认多链重组，缓存对象由独立角色持有。[双库账号配置](docs/USAGE.md#双库-postgresql-的写入与管理权限) | 仍需验收主机掉电和其他 PGlite 运行模式的应用异常退出。 |
 
 双库索引器还支持以下回调和回填选项。
 
