@@ -191,6 +191,8 @@ func TestColumnTypeModifiers(t *testing.T) {
 		{Column{Type: "timestamp[]", Precision: number(3), WithTimezone: true}, "timestamp(3) with time zone[]", "timestamp with time zone[]"},
 		{Column{Type: "time", WithTimezone: true}, "time with time zone", "time with time zone"},
 		{Column{Type: "interval", Precision: number(6)}, "interval(6)", "interval"},
+		{Column{Type: "interval", Fields: "DAY TO SECOND", Precision: number(0)}, "interval day to second(0)", "interval"},
+		{Column{Type: "interval[]", Fields: "year to month"}, "interval year to month[]", "interval[]"},
 	} {
 		got, err := (Schema{}).columnSQLType(tc.column, "", true)
 		if err != nil || got != tc.declaration {
@@ -202,6 +204,8 @@ func TestColumnTypeModifiers(t *testing.T) {
 		}
 	}
 	for _, c := range []Column{
+		{Type: "interval", Fields: "year to second"}, {Type: "interval", Fields: "day", Precision: number(3)},
+		{Type: "interval", Fields: " "}, {Type: "text", Fields: "day"},
 		{Type: "text", Length: number(4)}, {Type: "varchar", Length: number(0)}, {Type: "char", Length: number(10485761)},
 		{Type: "numeric", Scale: number(2)}, {Type: "numeric", Precision: number(0)}, {Type: "numeric", Precision: number(1001)},
 		{Type: "numeric", Precision: number(8), Scale: number(-1001)}, {Type: "bigint", Precision: number(3)}, {Type: "time", Precision: number(7)},

@@ -172,7 +172,10 @@ func TestNativeColumnOptions(t *testing.T) {
 		{"name":"label","type":"varchar","length":4},
 		{"name":"codes","type":"char[]","length":3},
 		{"name":"seen","type":"timestamp","precision":3,"withTimezone":true},
-		{"name":"clock","type":"time","precision":0,"withTimezone":true}
+		{"name":"clock","type":"time","precision":0,"withTimezone":true},
+		{"name":"elapsed","type":"interval","fields":"day to second","precision":3},
+		{"name":"whole_days","property":"wholeDays","type":"interval","fields":"day"},
+		{"name":"periods","type":"interval[]","fields":"year to month"}
 	]}]}`), &model)
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +189,11 @@ func TestNativeColumnOptions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantTypes := map[string]string{"id": "integer", "amount": "numeric(12,4)", "label": "character varying(4)", "codes": "character(3)[]", "seen": "timestamp(3) with time zone", "clock": "time(0) with time zone"}
+			wantTypes := map[string]string{
+				"id": "integer", "amount": "numeric(12,4)", "label": "character varying(4)", "codes": "character(3)[]",
+				"seen": "timestamp(3) with time zone", "clock": "time(0) with time zone",
+				"elapsed": "interval day to second(3)", "whole_days": "interval day", "periods": "interval year to month[]",
+			}
 			r, err := backend.Query(ctx, "SELECT attname, format_type(atttypid,atttypmod) AS typ FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0", ns+".quote")
 			if err != nil {
 				t.Fatal(err)
@@ -207,7 +214,11 @@ func TestNativeColumnOptions(t *testing.T) {
 			next := store.Event{ID: "change", Checkpoint: checkpoint.Block(2, 1, 2, true)}
 			when := time.Date(2026, 1, 1, 1, 2, 3, 456700000, time.FixedZone("offset", 7200))
 			if err := db.Apply(ctx, first, func(w *store.Writer) error {
-				_, err := w.Indexing().InsertOne(ctx, "quote", store.Row{"id": 1, "amount": "12.34567", "label": "good", "codes": []string{"ab", "xyz"}, "seen": when, "clock": "12:30:02.9+02"}, store.Conflict{})
+				_, err := w.Indexing().InsertOne(ctx, "quote", store.Row{
+					"id": 1, "amount": "12.34567", "label": "good", "codes": []string{"ab", "xyz"},
+					"seen": when, "clock": "12:30:02.9+02", "elapsed": "2 days 04:05:06.1236",
+					"wholeDays": "2 days 04:05:06", "periods": []string{"1 year 2 mons 3 days"},
+				}, store.Conflict{})
 				return err
 			}); err != nil {
 				t.Fatal(err)
@@ -230,7 +241,10 @@ func TestNativeColumnOptions(t *testing.T) {
 				}
 			}
 			if err := db.Apply(ctx, next, func(w *store.Writer) error {
-				_, err := w.Indexing().Update(ctx, "quote", store.Row{"id": 1}, store.Row{"amount": "99", "codes": []string{"x"}, "seen": when.Add(time.Hour)})
+				_, err := w.Indexing().Update(ctx, "quote", store.Row{"id": 1}, store.Row{
+					"amount": "99", "codes": []string{"x"}, "seen": when.Add(time.Hour),
+					"elapsed": "1 hour", "wholeDays": "1 day", "periods": []string{"1 year"},
+				})
 				return err
 			}); err != nil {
 				t.Fatal(err)
@@ -254,7 +268,10 @@ func TestNativeColumnOptions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			query := `{quotes(where:{seen:"2026-01-01T01:02:03.457+02:00",amount_gt:"12.34569",codes_has:"xyz"}){items{id amount label codes clock}}}`
+			query := `{quotes(where:{
+				seen:"2026-01-01T01:02:03.457+02:00", amount_gt:"12.34569", codes_has:"xyz",
+				elapsed_not:"2 days 04:05:06.1239", wholeDays_not:"2 days 1 hour", periods_has:"1 year 2 mons"
+			}){items{id amount label codes clock elapsed wholeDays}}}`
 			result := server.Execute(ctx, Request{Query: query})
 			if result.HasErrors() {
 				t.Fatal(result.Errors)
@@ -264,8 +281,16 @@ func TestNativeColumnOptions(t *testing.T) {
 				t.Fatal(result.Data)
 			}
 			row := rows[0].(map[string]any)
-			if row["amount"] != "12.3457" || row["label"] != "good" || fmt.Sprint(row["codes"]) != "[ab  xyz]" || row["clock"] != "12:30:03+02" {
-				t.Fatalf("incorrect restored row %v", row)
+			for field, want := range map[string]string{
+				"amount": "12.3457", "label": "good", "clock": "12:30:03+02",
+				"elapsed": "2 days 04:05:06.124", "wholeDays": "2 days",
+			} {
+				if got := row[field]; got != want {
+					t.Errorf("restored %s = %q, want %q", field, got, want)
+				}
+			}
+			if got := fmt.Sprint(row["codes"]); got != "[ab  xyz]" {
+				t.Errorf("restored codes = %q", got)
 			}
 		})
 	}

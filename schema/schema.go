@@ -32,6 +32,7 @@ type Column struct {
 	Length              *int                   `json:"length,omitempty"`
 	Precision           *int                   `json:"precision,omitempty"`
 	Scale               *int                   `json:"scale,omitempty"`
+	Fields              string                 `json:"fields,omitempty"` // PostgreSQL interval field range.
 	WithTimezone        bool                   `json:"withTimezone,omitempty"`
 	GoCodec             *GoColumnCodec         `json:"goCodec,omitempty"`
 	Primary             bool                   `json:"primary,omitempty"`

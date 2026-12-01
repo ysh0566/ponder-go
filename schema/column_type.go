@@ -49,12 +49,30 @@ func (s Schema) columnSQLType(c Column, namespace string, declaration bool) (str
 		default:
 			return "", fmt.Errorf("precision requires numeric, timestamp, time or interval: %s", c.Name)
 		}
-		if declaration {
-			if c.Scale != nil {
-				base = fmt.Sprintf("%s(%d,%d)", base, precision, *c.Scale)
-			} else {
-				base = fmt.Sprintf("%s(%d)", base, precision)
+	}
+	if c.Fields != "" {
+		fields := strings.ToLower(strings.Join(strings.Fields(c.Fields), " "))
+		if base != "interval" {
+			return "", fmt.Errorf("fields requires an interval column: %s", c.Name)
+		}
+		switch fields {
+		case "second", "day to second", "hour to second", "minute to second":
+		case "year", "month", "day", "hour", "minute", "year to month", "day to hour", "day to minute", "hour to minute":
+			if c.Precision != nil {
+				return "", fmt.Errorf("interval precision requires a range ending in second: %s", c.Name)
 			}
+		default:
+			return "", fmt.Errorf("invalid interval field range %q: %s", c.Fields, c.Name)
+		}
+		if declaration {
+			base += " " + fields
+		}
+	}
+	if declaration && c.Precision != nil {
+		if c.Scale != nil {
+			base = fmt.Sprintf("%s(%d,%d)", base, *c.Precision, *c.Scale)
+		} else {
+			base = fmt.Sprintf("%s(%d)", base, *c.Precision)
 		}
 	}
 	// The SQL cast ::char silently truncates to one character, while

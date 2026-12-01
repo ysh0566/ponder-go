@@ -699,6 +699,8 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 `length` 适用于 `char` 和 `varchar`。`numeric` 的 `precision` 为 1 至 1000，省略 `scale` 时小数位数为零。负数或大于精度的 `scale` 需要 PostgreSQL 15 或更新的引擎。`timestamp`、`time` 和 `interval` 的 `precision` 为 0 至 6；`timestamp` 和 `time` 还可以设置 `withTimezone`。在数组列上，这些选项作用于元素。改变已部署列的选项后，需要在新的业务命名空间重建索引。[两种数据库的写入、查询和回滚验证](../parity/runs/native-column-options/RESULT.md)
 
+对于 `interval`，可以用 `fields` 限定保存到哪一位。例如，`{"name":"elapsed","type":"interval","fields":"day to second","precision":3}` 会将 `2 days 04:05:06.1236` 存为 `2 days 04:05:06.124`。`fields: "day"` 则将 `2 days 04:05:06` 存为 `2 days`。同样的选项适用于一维 `interval[]` 的元素。指定小数秒精度时，范围须以 `second` 结束，或省略 `fields`。[字段范围和查询验证](../parity/runs/native-interval-fields/RESULT.md)
+
 声明一维数组时，可以用 `{"name":"samples","type":"integer[]"}` 建列，在 Go 回调中显式写入数组值。将 `"default":[1,2]` 放在该列上会使新部署建表失败。[数组和索引声明的实测范围](RUNTIME_SUPPORT.md#native-schema-declarations)
 
 ### 只对部分行建立索引
