@@ -1865,6 +1865,16 @@ go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationUnis
 
 测试在两个数据库上分别核对 `pool` 的 3 行和 `swap` 的 1,016 行，覆盖池子与链的复合主键、兑换事件 ID、带符号的代币数量、价格和流动性。参考表由固定版上游应用写入独立 PostgreSQL 数据库生成。[区块范围、数据来源和复算命令](../parity/runs/native-uniswap-v4-history/RESULT.md)
 
+### 复现 Uniswap V4 三链分叉与重启
+
+沿用上面的 PostgreSQL 和 PGlite 配置。在仓库根目录运行以下命令即可用归档重放这个场景，无需外部 RPC。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=10m -v -run '^TestSimulationUniswapV4LiveFork$' ./runtime
+```
+
+测试先处理三条链上的事件，直到 Base 第 30,750,908 块。随后本地节点将链头换为第 30,750,902 块的空分支，并让第一次读取这个链头失败。重试成功后，Go 索引器撤销受影响的跨链写入。此时关闭并重开数据库，应该读到 0 个池、17 条兑换及三条链各自的检查点。恢复原分支后，索引器会按原顺序重放 16 次回调，最终得到 1 个池和 40 条兑换。分叉用例覆盖 54 个业务区块，上一节的完整历史对账覆盖 753 个。[区间、各阶段行数和参考数据](../parity/runs/native-uniswap-v4-live-fork/RESULT.md)
+
 ## 复现 assessment 历史对账
 
 `assessment` 在 Ethereum、Optimism 和 Base 各回放 251 个连续区块。日志回调记下本链最后一条 WETH 转账的位置，`transfer()` 调用回调再读取这一行，核对它所属的区块和交易。设置测试专用的 `PONDER_TEST_POSTGRES` 并安装 PGlite 驱动后，在仓库根目录运行以下命令。

@@ -39,7 +39,30 @@ func simulationPoolManager(ctx context.Context, c *Context) error {
 	return err
 }
 
-func TestSimulationUniswapV4(t *testing.T) {
+type v4Simulation struct {
+	project    *config.SourceConfiguration
+	chains     map[string]simulationArchive
+	model      schema.Schema
+	tables     map[string][]map[string]any
+	transports map[string]rpc.TransportFunc
+}
+
+const v4InitializeTopic = "0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438"
+const v4SwapTopic = "0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f"
+
+var v4Networks = []struct {
+	name    string
+	id      uint64
+	address string
+	events  int
+}{
+	{"mainnet", 1, "0x000000000004444c5dc75cb358380d2e3de08a90", 621},
+	{"optimism", 10, "0x9a13f98cb987694c9f086b1f5eb990eea8264ec3", 82},
+	{"base", 8453, "0x498581ff718922c3f8e6a244956af099b2652b2b", 316},
+}
+
+func readV4Simulation(t *testing.T) v4Simulation {
+	t.Helper()
 	root := filepath.Join("..", "parity", "simulation", "uniswap-v4")
 	source, err := os.ReadFile(filepath.Join(root, "config.json"))
 	if err != nil {
@@ -65,36 +88,33 @@ func TestSimulationUniswapV4(t *testing.T) {
 		t.Fatal(err)
 	}
 	transports := map[string]rpc.TransportFunc{}
-	for _, chain := range []struct {
-		name    string
-		id      uint64
-		address string
-		events  int
-	}{
-		{"mainnet", 1, "0x000000000004444c5dc75cb358380d2e3de08a90", 621},
-		{"optimism", 10, "0x9a13f98cb987694c9f086b1f5eb990eea8264ec3", 82},
-		{"base", 8453, "0x498581ff718922c3f8e6a244956af099b2652b2b", 316},
-	} {
-		archive := chains[chain.name]
-		if len(archive.Blocks) != 251 || len(archive.Logs) != chain.events {
-			t.Fatalf("%s has %d headers and %d events", chain.name, len(archive.Blocks), len(archive.Logs))
+	for _, chain := range v4Networks {
+		a := chains[chain.name]
+		if len(a.Blocks) != 251 || len(a.Logs) != chain.events {
+			t.Fatalf("%s has %d headers and %d events", chain.name, len(a.Blocks), len(a.Logs))
 		}
-		transports[chain.name] = archive.transport(chain.id, chain.address,
-			"0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438",
-			"0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f")
+		transports[chain.name] = a.transport(chain.id, chain.address, v4InitializeTopic, v4SwapTopic)
 	}
+	return v4Simulation{project: input, chains: chains, model: model, tables: tables, transports: transports}
+}
+
+func v4Callbacks(handler Handler) []config.SourceIndexingFunction {
+	return []config.SourceIndexingFunction{
+		{Name: "PoolManager:Initialize", Fn: handler},
+		{Name: "PoolManager:Swap", Fn: handler},
+	}
+}
+
+func TestSimulationUniswapV4(t *testing.T) {
+	f := readV4Simulation(t)
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
-			db := simulationStore(t, dialect, model, schema.Omnichain)
-			base, err := config.BuildSourceConfig(input, config.SourceBuildOptions{RPCTransports: transports})
+			db := simulationStore(t, dialect, f.model, schema.Omnichain)
+			base, err := config.BuildSourceConfig(f.project, config.SourceBuildOptions{RPCTransports: f.transports})
 			if err != nil {
 				t.Fatal(err)
 			}
-			callbacks := []config.SourceIndexingFunction{
-				{Name: "PoolManager:Initialize", Fn: Handler(simulationPoolManager)},
-				{Name: "PoolManager:Swap", Fn: Handler(simulationPoolManager)},
-			}
-			build, err := config.BuildSourceIndexing(t.Context(), input, base, callbacks)
+			build, err := config.BuildSourceIndexing(t.Context(), f.project, base, v4Callbacks(simulationPoolManager))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +132,7 @@ func TestSimulationUniswapV4(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					compareSimulationRows(t, name, got.Rows, tables[name])
+					compareSimulationRows(t, name, got.Rows, f.tables[name])
 				})
 			}
 		})

@@ -8,6 +8,7 @@ import { ponder } from "ponder:registry";
 import * as schemaExports from "@app/ponder.schema.ts";
 import "@app/src/index.ts";
 
+import { liveFork } from "./live-fork.mjs";
 import { referenceTables } from "../reference-database.mjs";
 
 const here = import.meta.dirname;
@@ -37,14 +38,14 @@ test("compare both uniswap-v4 tables with the original indexing store", async ()
       const decoded = decodeEventLog({ abi: source.abi, topics: log.topics, data: log.data, strict: true });
       const id = encodeCheckpoint({ blockTimestamp: heights.get(log.blockHash), chainId: cfg.chains[name].id, blockNumber: BigInt(log.blockNumber),
         transactionIndex: BigInt(log.transactionIndex), eventType: EVENT_TYPES.logs, eventIndex: BigInt(log.logIndex) });
-      events.push({ decoded, id, chain: appConfig.chains[name] });
+      events.push({ decoded, id, chain: appConfig.chains[name], time: Number(heights.get(log.blockHash)) });
     }
   }
   events.sort((a, b) => a.id.localeCompare(b.id, "en"));
   assert.equal(new Set(events.map((event) => event.id)).size, events.length);
   const handlers = new Map(ponder.fns.map(({ name, fn }) => [name, fn]));
-  const tables = await referenceTables("v4-reference", appConfig.ordering, schemaExports, async (db) => {
-    for (const { decoded, id, chain } of events) {
+  const writeTables = (selected) => referenceTables("v4-reference", appConfig.ordering, schemaExports, async (db) => {
+    for (const { decoded, id, chain } of selected) {
       await handlers.get("PoolManager:" + decoded.eventName)({ event: { args: decoded.args, id }, context: { db, chain } });
     }
   }, async (client) => {
@@ -53,11 +54,14 @@ test("compare both uniswap-v4 tables with the original indexing store", async ()
     tables.swap = (await client.query('SELECT * FROM public.swap ORDER BY id COLLATE "C"')).rows;
     return tables;
   });
-  const file = path.join(here, "tables.json.gz");
-  if (process.env.PONDER_WRITE_REFERENCE === "1") {
-    fs.writeFileSync(file, gzipSync(JSON.stringify(tables), { level: 9 }));
-  } else {
-    assert.deepEqual(tables, JSON.parse(gunzipSync(fs.readFileSync(file))));
+  const tables = await writeTables(events);
+  const fork = await liveFork(capture, events, seedrandom, writeTables);
+  for (const [name, expected] of [["tables", tables], ["live-fork", fork]]) {
+    const file = path.join(here, name + ".json.gz");
+    if (process.env.PONDER_WRITE_REFERENCE === "1") {
+      fs.writeFileSync(file, gzipSync(JSON.stringify(expected), { level: 9 }));
+    } else {
+      assert.deepEqual(expected, JSON.parse(gunzipSync(fs.readFileSync(file))));
+    }
   }
-  console.log(Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.length])));
 });
