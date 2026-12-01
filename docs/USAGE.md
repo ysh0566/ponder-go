@@ -699,7 +699,17 @@ result, err := client.ReadContract(ctx, call, indexing.ReadContractOptions{
 
 `length` 适用于 `char` 和 `varchar`。`numeric` 的 `precision` 为 1 至 1000，省略 `scale` 时小数位数为零。负数或大于精度的 `scale` 需要 PostgreSQL 15 或更新的引擎。`timestamp`、`time` 和 `interval` 的 `precision` 为 0 至 6；`timestamp` 和 `time` 还可以设置 `withTimezone`。在数组列上，这些选项作用于元素。改变已部署列的选项后，需要在新的业务命名空间重建索引。[两种数据库的写入、查询和回滚验证](../parity/runs/native-column-options/RESULT.md)
 
-声明一维数组时，可以用 `{"name":"samples","type":"integer[]"}` 建列，在 Go 回调中显式写入数组值。将 `"default":[1,2]` 放在该列上会使新部署建表失败。索引声明需要填写 `name` 和 `columns`。可用 `unique: true` 约束全表，附加的 `where` 字段当前会被忽略。[数组和索引声明的实测范围](RUNTIME_SUPPORT.md#native-schema-declarations)
+声明一维数组时，可以用 `{"name":"samples","type":"integer[]"}` 建列，在 Go 回调中显式写入数组值。将 `"default":[1,2]` 放在该列上会使新部署建表失败。[数组和索引声明的实测范围](RUNTIME_SUPPORT.md#native-schema-declarations)
+
+### 只对部分行建立索引
+
+在表的 `indexes` 列表中声明索引名称、列名和可选的 PostgreSQL 条件表达式。下面的索引只要求 `id > 10` 的行具有互不相同的 `label`。
+
+```json
+{"name":"reading_positive","columns":["label"],"unique":true,"where":"id > 10"}
+```
+
+用 Go 构建同一索引可写 `schema.Index{Name: "reading_positive", Columns: []string{"label"}, Unique: true, Where: "id > 10"}`。省略 `unique` 可建普通的条件索引，省略 `where` 会索引全表。表达式使用数据库列名。部署后改变条件，需要用新业务命名空间重新索引。[两种数据库的写入、回滚与重开](../parity/runs/native-partial-indexes/RESULT.md)
 
 ### 在 Go 模型中使用数据库枚举
 
