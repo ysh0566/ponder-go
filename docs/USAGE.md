@@ -1087,6 +1087,8 @@ Go 应用通过 `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGli
 
 `RuntimeOptions.Historical.QuerySize` 控制历史事件 SQL 查询的初始行数。取值为 1 到 12000，传 0 使用默认预算 12000。默认多链和 Omnichain 按参与链数分摊预算。Isolated 先将预算按链数整除，再由单链回填器计算查询行数。例如，两条链共用预算 12 时，默认多链每次从 10 行开始，Isolated 从 9 行开始。若一个区块的事件填满查询结果，同步库会扩大查询，直到能完整读取该区块。关闭 RPC 缓存的链直接从内存解码。这个设置也适用于默认多链和 Isolated 持续运行时的历史回填及最终确认区块的缓存读取。[小预算回填与中断恢复](../parity/runs/native-historical-query-size/RESULT.md)
 
+关闭某条链的 `cacheRpcRequests` 后，使用内存历史回填时，同一链的来源可以覆盖相隔很远的区间。扫描器会直接跳到下一个来源区间，批次进度仍覆盖中间的空档。两个区块回调在同一高度命中时，区块只读取一次，两个回调都会执行。[不连续区间与结束位置验证](../parity/runs/native-sparse-history-scan/RESULT.md)
+
 要让默认多链等待尚未出现的结束区块，给每个来源设置有限的 `endBlock`，并设置 `RuntimeOptions.Live = &historical.RuntimeLiveOptions{}`。提前启动后，运行器先处理现有区块，再轮询各链，所有链都达到各自的结束高度时返回 `Completed`。到达结束高度时仍在重组窗口内的区块，重启后可能从安全检查点重新执行。[双链未来结束高度与重放测试](../historical/live_runtime_continuous_test.go)
 
 可在同一个构建中注册合约的 `合约名:setup` 回调，并逐链配置 `cacheRpcRequests`。setup 在首个事件前提交。第二条链的 setup 失败时，两条链的初始化写入会一起回滚。用相同的 `BuildID`、存储位置和新的 `OpenID` 重试后可重新执行初始化。对关闭缓存的链，回调通过 RPC 读取区块状态，已有的 RPC 缓存记录会保留。独立存储的 Omnichain 有自己的来源与最终确认要求。[双后端测试](../parity/runs/native-bounded-setup-cache/RESULT.md) · [运行模式矩阵](RUNTIME_SUPPORT.md)

@@ -30,6 +30,81 @@ func sourceHistoricalTestResult(value, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
+func TestSourceHistoricalMemoryDisjointRanges(t *testing.T) {
+	const end = 1 << 40
+	block := func(n uint64) filter.Object {
+		return filter.Object{
+			"number": Hex(n), "hash": fmt.Sprintf("0x%064x", n), "parentHash": fmt.Sprintf("0x%064x", n-1),
+			"timestamp": "0x1", "logsBloom": "0x", "transactions": []any{},
+		}
+	}
+	var requested []uint64
+	requester := sourceHistoricalTestRequester(func(ctx context.Context, method string, params, out any) error {
+		if method != "eth_getBlockByNumber" {
+			return fmt.Errorf("unexpected request %s", method)
+		}
+		n, err := sourceHistoricalNumber(params.([]any)[0])
+		if err != nil {
+			return err
+		}
+		requested = append(requested, n)
+		return sourceHistoricalTestResult(block(n), out)
+	})
+	callback := func(name string, from, to, interval float64) filter.Object {
+		return filter.Object{"name": name, "type": "block", "filter": filter.Object{
+			"type": "block", "chainId": float64(1), "fromBlock": from, "toBlock": to,
+			"interval": interval, "offset": float64(0), "include": []any{"block.number"},
+		}}
+	}
+	options := SourceLocalHistoricalOptions{
+		ChainID: 1, Requester: requester, Children: NewSourceHistoricalChildren(nil),
+		Progress: &SourceSyncProgress{ChainID: 1, Start: block(1), Finalized: block(end + 3)},
+		EventCallbacks: []filter.Object{
+			callback("Even:block", end-2, end, 2),
+			callback("Early:block", 1, 2, 1),
+			callback("Overlap:block", end, end+1, 1),
+		},
+	}
+	var err error
+	options.From, err = sourceLocalCheckpoint(1, options.Progress.Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.To, err = sourceLocalCheckpoint(1, options.Progress.Finalized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filters, err := sourceLocalFilters(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.CachedIntervals, err = EmptySourceCachedIntervals(filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ranges [][2]float64
+	var callbacks []int
+	var lastCheckpoint string
+	for batch, err := range LocalSourceInMemoryEvents(t.Context(), options) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		ranges = append(ranges, batch.BlockRange)
+		lastCheckpoint = batch.Checkpoint
+		for _, event := range batch.Events {
+			callbacks = append(callbacks, event.EventCallbackIndex)
+		}
+	}
+	wantRanges := [][2]float64{{1, 1}, {2, 2}, {3, end - 2}, {end - 1, end}, {end + 1, end + 1}, {end + 2, end + 3}}
+	if !reflect.DeepEqual(requested, []uint64{1, 2, end - 2, end, end + 1}) ||
+		!reflect.DeepEqual(ranges, wantRanges) || !reflect.DeepEqual(callbacks, []int{1, 1, 0, 0, 2, 2}) {
+		t.Fatalf("requested %v, batch ranges %v, callback indices %v", requested, ranges, callbacks)
+	}
+	if lastCheckpoint != options.To || !reflect.DeepEqual(options.Progress.Current, options.Progress.Finalized) {
+		t.Fatalf("scan ended at %s, progress %v", lastCheckpoint, options.Progress.Current)
+	}
+}
+
 // Supplementary observable acquisition controls, separate from original cases.
 func TestSourceHistoricalMemoryBound(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

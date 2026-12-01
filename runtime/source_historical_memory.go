@@ -411,6 +411,24 @@ func (s *SourceInMemoryHistoricalSync) SyncBlockData(ctx context.Context, requir
 					}
 				}
 				if !needed {
+					if len(filters) == 0 {
+						// A merged page can span a gap between source ranges. Resume at
+						// the first possible filter or already buffered log in this page.
+						next := uint64(span[1]) + 1
+						for _, item := range required {
+							if start := uint64(item.Interval[0]); start > number {
+								next = min(next, start)
+							}
+						}
+						logsMu.Lock()
+						for height := range perBlockLogs {
+							if height > number {
+								next = min(next, height)
+							}
+						}
+						logsMu.Unlock()
+						number = next - 1
+					}
 					continue
 				}
 				var blockLogs []filter.Object
