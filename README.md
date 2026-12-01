@@ -87,6 +87,8 @@ ERC-20 转账和工厂创建交易对这两个上游端到端场景均已移植�
 
 8 个上游模拟应用都已完成固定历史区间对账。`feature-multichain` 回放三条链的 11,756 条 WETH 存款，核对 332 个地址的合并余额。`reference-erc20` 回放 Ethereum 上的 4,970 条 Adventure Gold 事件，校验余额、授权额度和两张事件历史表，共 6,925 行。该用例还按上游种子在 39 个高度首次读取区块时注入故障，验证重试后的数据。在 Ethereum、Optimism 和 Base 上，Uniswap V4 的 Go 回调也已逐行核对 3 个新建资金池和 1,016 笔兑换。`assessment` 已对照三条链上的 31,078 条 WETH 转账日志和 25,108 次 `transfer()` 调用，核对每条链的回调顺序及 `state` 表的全部字段。[复现 assessment 对账](docs/USAGE.md#复现-assessment-历史对账) Uniswap V3 Flash 的 Go 模板处理了主网上 40 个官方池的 318 条事件，两张累计金额表各 37 行，与上游逐行一致。[复现 Uniswap V3 Flash 对账](docs/USAGE.md#复现-uniswap-v3-flash-历史对账)
 
+Go 的历史日志分页已用上游全部 8 个公开种子验证。每次先读 Adventure Gold 的 4,970 条日志，再用同一个 RPC 客户端分别读出 1,213 条授权和 3,757 条转账，逐条核对区块、交易、日志位置和内容。[分页与重试记录](parity/runs/native-erc20-seeded-log-pages/RESULT.md)
+
 `super-assessment` 按一个上游公开种子选择三条链上的回调，在 PostgreSQL 和 PGlite 上核对六张表的全部 32,536 行。Optimism 的指定区间没有匹配事件。Go 和上游应用都只写入 Ethereum 和 Base 的业务检查点，Go 运行器另行保存三条链的扫描终点。[复现六表对账](docs/USAGE.md#复现-super-assessment-历史对账)
 
 `the-compact` 在 Ethereum、Optimism、Unichain 和 Base 的固定区间共触发 951 次回调，Go 在 PostgreSQL 和 PGlite 上都复现了全部 12 张表的 1,215 行记录。[复现四链历史对账](docs/USAGE.md#复现-the-compact-历史对账)
