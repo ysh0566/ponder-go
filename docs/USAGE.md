@@ -1485,7 +1485,7 @@ options.Live = &historical.RuntimeLiveOptions{
 
 #### 为新部署复用已确认的静态日志缓存
 
-改写 Go 回调后，可以复用旧部署已经同步的静态合约日志，让新回调从空业务表开始执行。双库的默认多链、Isolated 和 Omnichain 均可使用这个入口。新部署保留所需的排序，把 `RuntimeOptions.Live` 留空，并在两套配置中为要复用的链启用缓存。默认多链与 Isolated 的有限区间回填也会保存这次新取的已确认静态日志，供以后的部署使用。
+改写 Go 回调后，可以复用旧部署已经同步的静态合约日志，让新回调从空业务表开始执行。双库的默认多链、Isolated 和 Omnichain 均可使用这个入口。在两套配置中为要复用的链启用缓存。一次性的历史回填可把 `RuntimeOptions.Live` 留空。需要持续跟链时，给新部署设置 `RuntimeOptions.Live` 并省略来源的 `endBlock`。进入实时阶段后，运行器从节点获取尚未确认的事件，遇到分叉会撤销旧分支的业务写入，再处理替换分支。[持续追块与分叉用例](../historical/finalized_log_cache_live_test.go)
 
 先停止旧写入进程，用旧部署原有的配置、`BuildID` 和一枚新的 `OpenID` 重开旧库。新部署使用自己的业务和同步命名空间。在 PGlite 上，每个部署还需要自己的一对数据目录。以下函数接收已通过 `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGlite` 打开的两个运行器，调用方负责关闭它们。
 

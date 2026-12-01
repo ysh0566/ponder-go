@@ -379,7 +379,7 @@ func (r *RuntimeRunner) run(ctx context.Context, ready func(bool)) (result Runti
 			children[i] = child
 			var e error
 			var logReader source.SourceIntervalReader
-			if r.options.Live == nil && runtimeRPCCacheEnabled(c) {
+			if runtimeRPCCacheEnabled(c) {
 				logReader = runtimeHistoricalStore{r.domains}
 			}
 			syncers[i], e = source.NewManagedHistoricalBlockSync(epoch.Context(), id, epoch.Requester(i), child, r.options.Historical.Acquisition, filters, logReader)

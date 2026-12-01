@@ -80,6 +80,7 @@ type omniLogsRPCCounts struct {
 	mu         sync.Mutex
 	Logs, Full map[uint64]int
 	FullAt     map[string]int
+	LogRanges  map[uint64][][2]uint64 // recorded when requested by the test
 }
 
 func omniLogsRPC(t *testing.T, g omniLogsGolden) (*finiteRPC, *omniLogsRPCCounts) {
@@ -147,6 +148,13 @@ func omniLogsRPCWithSelectors(t *testing.T, g omniLogsGolden, header func(uint64
 			result = selected
 			counts.mu.Lock()
 			counts.Logs[id]++
+			if counts.LogRanges != nil {
+				if byHash {
+					from, _ = uintQuantity(hashes[hash]["number"])
+					to = from
+				}
+				counts.LogRanges[id] = append(counts.LogRanges[id], [2]uint64{from, to})
+			}
 			counts.mu.Unlock()
 		case "eth_getBlockByNumber", "eth_getBlockByHash":
 			var b map[string]any

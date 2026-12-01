@@ -285,6 +285,15 @@ func TestRuntimeOmnichainLivePendingFork(t *testing.T) {
 }
 
 func TestRuntimeOmnichainLiveLogs(t *testing.T) {
+	testRuntimeOmnichainLiveLogs(t, false)
+}
+
+func TestRuntimeOmnichainLiveLogOnlyHistory(t *testing.T) {
+	testRuntimeOmnichainLiveLogs(t, true)
+}
+
+func testRuntimeOmnichainLiveLogs(t *testing.T, seed bool) {
+	t.Helper()
 	g := loadOmniLogOnlyGolden(t)[0]
 	if g.Name != "small" {
 		t.Fatal("expected two-chain log oracle")
@@ -294,7 +303,7 @@ func TestRuntimeOmnichainLiveLogs(t *testing.T) {
 		t.Run(backend, func(t *testing.T) {
 			continuousRoot(t)
 			var advanced atomic.Bool
-			node, _ := omniLogsRPCWithSelectors(t, g.Data, nil, func(_ uint64, number string) string {
+			node, counts := omniLogsRPCWithSelectors(t, g.Data, nil, func(_ uint64, number string) string {
 				if number == "latest" && !advanced.Load() {
 					return "0x1"
 				}
@@ -314,9 +323,45 @@ func TestRuntimeOmnichainLiveLogs(t *testing.T) {
 				return ctx.Err()
 			}
 			r := runtimeOpen(t, backend, o)
+			if seed {
+				noop := func(context.Context, *indexing.HandlerArgs) error { return nil }
+				prior := omniLogsBuildRange(t, g.Data, node, map[string]indexing.Handler{"A": noop, "B": noop}, 1, 1, false)
+				donorFixture := newManagedFiniteFixture(t, backend, prior)
+				omnichainGoldenStorage(&donorFixture)
+				donor := runtimeOpen(t, backend, RuntimeOptions{Historical: runtimeFixtureInput(donorFixture), SourceCheckpoints: true, BuildID: "old-logs", OpenID: "first", Requesters: runtimeFactory(node, new([]uint64))})
+				if result, err := donor.Run(t.Context()); err != nil || !result.Completed {
+					t.Fatalf("donor %+v: %v", result, err)
+				}
+				if err := r.SeedFinalizedLogs(t.Context(), donor, 1); err != nil {
+					t.Fatal(err)
+				}
+				if err := donor.Close(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				counts.mu.Lock()
+				counts.LogRanges = make(map[uint64][][2]uint64)
+				counts.mu.Unlock()
+			}
 			result, err := r.Run(t.Context())
 			if err != nil || !result.Completed || !result.Ready || result.HistoricalBlocks == 0 || result.LiveBlocks == 0 || len(calls) != len(want.Calls) {
 				t.Fatalf("result %+v, %d callbacks: %v", result, len(calls), err)
+			}
+			if seed {
+				counts.mu.Lock()
+				ranges := counts.LogRanges
+				counts.LogRanges = nil
+				counts.mu.Unlock()
+				atOne := make(map[uint64]int)
+				for chain, requests := range ranges {
+					for _, span := range requests {
+						if span[0] <= 1 && 1 <= span[1] {
+							atOne[chain]++
+						}
+					}
+				}
+				if atOne[1] != 0 || atOne[2] == 0 {
+					t.Fatalf("height 1 log requests on seeded and uncached chains: %v, ranges %v", atOne, ranges)
+				}
 			}
 			if err = r.Close(t.Context()); err != nil {
 				t.Fatal(err)
