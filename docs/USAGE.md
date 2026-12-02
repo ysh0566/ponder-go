@@ -2114,6 +2114,14 @@ go test -tags simulation -p 1 -count=1 -timeout=10m -v -run '^TestSimulationUnis
 
 测试先处理三条链上的事件，直到 Base 第 30,750,908 块。随后本地节点将链头换为第 30,750,902 块的空分支，并让第一次读取这个链头失败。重试成功后，Go 索引器撤销受影响的跨链写入。此时关闭并重开数据库，应该读到 0 个池、17 条兑换及三条链各自的检查点。恢复原分支后，索引器会按原顺序重放 16 次回调，最终得到 1 个池和 40 条兑换。分叉用例覆盖 54 个业务区块，上一节的完整历史对账覆盖 753 个。[区间、各阶段行数和参考数据](../parity/runs/native-uniswap-v4-live-fork/RESULT.md)
 
+要验证恢复原分支时发生写入错误的情况，可运行以下用例。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=10m -v -run '^TestSimulationUniswapV4ReplayWriteFailure$' ./runtime
+```
+
+Base 第 30,750,902 块先发生一笔兑换，随后创建一个池。测试在写入同一区块的第二笔兑换后，令该回调的数据库事务失败。重新打开数据库时，先前创建的池和 18 笔已提交的兑换都能读到，Base 检查点指向建池事件。重新启动索引器后，它从失败的兑换继续，按上游事件顺序重放剩余的 14 个回调。三条链跑到结束高度后，两个数据库都保存了 1 个池和 40 笔兑换。[检查点和逐表对账](../parity/runs/native-uniswap-v4-live-fork/RESULT.md#interrupted-swap-replay)
+
 ## 复现 assessment 历史对账
 
 `assessment` 在 Ethereum、Optimism 和 Base 各回放 251 个连续区块。日志回调记下本链最后一条 WETH 转账的位置，`transfer()` 调用回调再读取这一行，核对它所属的区块和交易。设置测试专用的 `PONDER_TEST_POSTGRES` 并安装 PGlite 驱动后，在仓库根目录运行以下命令。
