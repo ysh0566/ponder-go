@@ -353,6 +353,20 @@ func TestManagedLiveOpenCommitReadback(t *testing.T) {
 	}
 }
 
+// Fault injection wraps transactions on the fixed business connection. The
+// production owner uses its separate internal pool for probes and heartbeats.
+func checkLivePostgresOwner(t *testing.T, s *IndependentStorage, concrete *independentPGBackend) {
+	t.Helper()
+	owner := s.ManagedLive().owner
+	if concrete == nil || s.businessBackend != concrete || owner.mode != "postgres-session-lock-and-heartbeat" || len(owner.owners) != 9 {
+		t.Fatal("fault injection changed the session-lock owner or its locks")
+	}
+	control, ok := owner.control.(*pgBackend)
+	if !ok || control == nil || control != s.control || control.db == concrete.db {
+		t.Fatal("owner probes must use the dedicated PostgreSQL control pool")
+	}
+}
+
 // Exercise the production constructor, retaining its concrete fixed PG owner
 // connections and separate control pool. Only Store transactions are decorated.
 func TestManagedLivePostgresOpenCommitReadback(t *testing.T) {
@@ -414,9 +428,7 @@ func TestManagedLivePostgresOpenCommitReadback(t *testing.T) {
 					t.Fatal(err)
 				}
 				owner := s.managed
-				if s.businessBackend != concrete || owner.control != concrete.pgBackend || owner.mode != "postgres-session-lock-and-heartbeat" || len(owner.owners) != 9 {
-					t.Fatal("reconciliation lost actual PG owner/control lanes")
-				}
+				checkLivePostgresOwner(t, s, concrete)
 				if owner.owners[0].PID == owner.owners[4].PID {
 					t.Fatal("business and sync owner sessions were not distinct")
 				}
