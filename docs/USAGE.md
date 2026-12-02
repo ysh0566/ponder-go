@@ -2003,6 +2003,24 @@ export PONDER_M45_TEST_ROOT="$(mktemp -d)"
 go test -count=1 -timeout=40m -run '^TestRuntimeOmnichainLogOnlyApplicationExit$/^pglite$/^(default_late_failure|empty_chain_failure)$' ./historical
 ```
 
+### 复现稀疏日志在回填中断后的恢复
+
+这个用例为两条链各提供 13,000 个区块，只有高度 1 和 12,020 有匹配日志。两种事件查询批大小都会让进程在第 27 个回调退出。批大小为 6 时，高度 1 的 16 条写入已经提交，重启后补上余下 16 条。批大小为 12,000 时，全部 32 条写入属于同一批，重启会重放整批。测试在恢复前逐项核对两条链的 safe、latest 和 finalized 检查点，再检查重放顺序及全部 32 行。
+
+在仓库根目录运行以下命令，使用上一节安装的磁盘 PGlite 驱动。用例还会在激活事务提交后终止进程，重启会核对全部 32 行和两条链的结束位置。[区块和回调的预期顺序](../parity/runs/omnichain-long-sparse-v17/RESULT.md#sparse-application-exits-on-both-databases)
+
+```sh
+export PONDER_M45_TEST_ROOT="$(mktemp -d)"
+go test -count=1 -timeout=1h -run '^TestRuntimeOmnichainSparseApplicationExit$/^pglite$' ./historical
+```
+
+也可以单独运行激活提交后的竞态检查。这个命令会创建新的数据库目录并核对冷启动时的行和检查点。
+
+```sh
+export PONDER_M45_TEST_ROOT="$(mktemp -d)"
+go test -race -count=1 -timeout=30m -run '^TestRuntimeOmnichainSparseApplicationExit$/^pglite$/^12000$/^activated$' ./historical
+```
+
 ## 常见问题
 
 | 现象 | 检查方法 |

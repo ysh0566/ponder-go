@@ -13,13 +13,14 @@ import (
 	"time"
 
 	"github.com/ysh0566/ponder-go/checkpoint"
+	"github.com/ysh0566/ponder-go/indexing"
 	"github.com/ysh0566/ponder-go/store"
 )
 
 type sparseCrashSpec struct {
-	Query         int
-	Phase, Marker string
-	Storage       store.IndependentStorageOptions
+	Query                  int
+	Backend, Phase, Marker string
+	Storage                store.IndependentStorageOptions
 }
 
 func TestRuntimeOmnichainSparseApplicationExit(t *testing.T) {
@@ -49,13 +50,18 @@ func TestRuntimeOmnichainSparseApplicationExit(t *testing.T) {
 		})
 		g, p := sparseLogsRPC(t, 2)
 		build := omniLogOnlyRangeBuild(t, g, p, handlers, sparseEnd)
-		f := newManagedFiniteFixture(t, "postgres", build)
-		omnichainGoldenStorage(&f)
-		if specPath != "" {
-			f.options.Owned.Storage = spec.Storage
-		}
 		var epochs []uint64
-		opts := RuntimeOptions{Historical: runtimeFixtureInput(f), BuildID: "sparse-app-exit", Requesters: runtimeFactory(p, &epochs)}
+		opts := RuntimeOptions{BuildID: "sparse-app-exit", Requesters: runtimeFactory(p, &epochs)}
+		var f finiteFixture
+		if specPath != "" {
+			opts.Historical = Options{Build: build, Owned: indexing.OwnedOptions{
+				Storage: spec.Storage, Service: indexing.Options{Errors: &indexing.ErrorState{}},
+			}}
+		} else {
+			f = newManagedFiniteFixture(t, spec.Backend, build)
+			omnichainGoldenStorage(&f)
+			opts.Historical = runtimeFixtureInput(f)
+		}
 		opts.Historical.QuerySize = spec.Query
 		if specPath != "" {
 			opts.OpenID = "sparse-child"
@@ -65,7 +71,7 @@ func TestRuntimeOmnichainSparseApplicationExit(t *testing.T) {
 				}
 				return nil
 			}
-			r := runtimeOpen(t, "postgres", opts)
+			r := runtimeOpen(t, spec.Backend, opts)
 			seedSparseSource(t, r, g)
 			_, err := r.Run(context.Background())
 			t.Fatalf("child survived %s: %v", spec.Phase, err)
@@ -111,7 +117,22 @@ func TestRuntimeOmnichainSparseApplicationExit(t *testing.T) {
 		}
 		assertSparseRows(t, f, want[:retained])
 		opts.OpenID = "sparse-reopen"
-		r := runtimeOpen(t, "postgres", opts)
+		r := runtimeOpen(t, spec.Backend, opts)
+		cold, err := r.Control(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id := uint64(1); id <= 2; id++ {
+			height := uint64(1)
+			up := spec.Query == 6
+			if spec.Phase == "activated" {
+				height, up = sparseEnd, true
+			}
+			cp := checkpoint.MustEncode(checkpoint.Block(100+height, id, height, up))
+			if cold.LogicalSafe[id] != cp || cold.LogicalCursors[id] != cp || cold.LogicalFinality[id] != cp {
+				t.Fatalf("chain %d cold positions after %s: got %+v, want %s", id, spec.Phase, cold, cp)
+			}
+		}
 		out, err := r.Run(context.Background())
 		if err != nil || !out.Ready || !out.Completed || !out.Recovered || !slices.Equal(calls, want[retained:]) {
 			t.Fatalf("cold recovery %+v %v calls %v", out, err, calls)
@@ -143,7 +164,12 @@ func TestRuntimeOmnichainSparseApplicationExit(t *testing.T) {
 		run(t, spec)
 		return
 	}
-	for _, spec := range []sparseCrashSpec{{Query: 12000, Phase: "handler"}, {Query: 6, Phase: "handler"}, {Query: 12000, Phase: "activated"}} {
-		t.Run(fmt.Sprintf("%d/%s", spec.Query, spec.Phase), func(t *testing.T) { run(t, spec) })
+	runBackend := func(t *testing.T, backend string) {
+		for _, spec := range []sparseCrashSpec{{Query: 12000, Phase: "handler"}, {Query: 6, Phase: "handler"}, {Query: 12000, Phase: "activated"}} {
+			spec.Backend = backend
+			t.Run(fmt.Sprintf("%d/%s", spec.Query, spec.Phase), func(t *testing.T) { run(t, spec) })
+		}
 	}
+	runBackend(t, "postgres")
+	t.Run("pglite", func(t *testing.T) { runBackend(t, "pglite") })
 }
