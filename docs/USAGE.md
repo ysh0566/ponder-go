@@ -2026,6 +2026,8 @@ go test -tags simulation -p 1 -count=1 -timeout=1h -v -run '^TestSimulationFeatu
 
 测试先公布三条链的主链头，再让 Base 回退到 30,618,078 号区块的空分支。Ethereum 和 Optimism 保持原链头。索引器撤销共同祖先之后的写入，并按顺序重放同一时间戳的 7 笔其他链存款。在空分支上关闭并重新打开数据库后，测试核对三条链的区块哈希、进度和当时的 86 个余额，再恢复 Base 主链，最终逐地址核对 332 个余额。[上游参考值与回放步骤](../parity/runs/native-weth-live-fork/RESULT.md)
 
+同一条命令还会在再次切换到 Base 空分支时，先重放 6 笔 Ethereum 存款，再在第 7 笔 Optimism 存款写入余额后让 SQL 失败。重新打开同一部署时，测试核对已提交的 85 个账户和三条链的持久化检查点。恢复后只执行失败的那笔存款，账户数回到 86。恢复主链并追到终点后，332 个地址的余额均须与参考表一致。要用 Go 竞态检测重复此场景，在命令中加上 `-race`。[故障位置与各链检查点](../parity/runs/native-weth-live-fork/RESULT.md#interrupted-optimism-replay)
+
 ## 复现 ERC-20 历史对账
 
 `reference-erc20` 模拟应用索引 Adventure Gold 在 Ethereum 主网第 13,145,000 至 13,147,000 块的转账和授权事件。运行前配置测试专用的 `PONDER_TEST_POSTGRES` 和 PGlite。Go 回放读取随仓库提供的区块和日志。
