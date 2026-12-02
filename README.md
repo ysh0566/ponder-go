@@ -34,7 +34,7 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 1. **全量回归能否通过？** 固定清单的 53 个 Go 包均已完成普通回归，其中 6 个存储用例在修正 PostgreSQL 控制连接池的测试断言后通过。竞态回归已完成 52 个包，还剩 `historical`。[逐包结果](parity/runs/native-component-regression/RESULT.md)
 2. **故障后能恢复到哪次提交？** 已验证应用和数据库进程中断，包括两条链同时分叉、数据库在重放工厂子合约日志时退出。PostgreSQL 和 PGlite 的独立写入、冷启动步骤已通过进程中断演练。仍需在真实掉电后的同一持久卷上核对业务行和两条链的检查点。[掉电验收步骤](docs/USAGE.md#在主机重启前后核对双链恢复) · [初始化中断](parity/runs/native-multichain-setup-exit/RESULT.md) · [双链分叉后重放途中停库](parity/runs/native-simultaneous-factory-forks/RESULT.md#database-exit-during-log-replay) · [混合回调中断](parity/runs/native-mixed-callback-restart/RESULT.md)
-3. **完整回填需要多久？** rETH 的 4,600,001 个区块和 Uniswap V4 四条链共 24,300,004 个区块，都还需要从空业务表、已预热的同步缓存启动，记录首次 `/ready` 返回 HTTP 200 的时间，并核对业务表。[运行 Go 基准](docs/USAGE.md#测量索引器启动到就绪的时间) · [计时条件与小样本结果](parity/runs/native-paired-benchmark-startup/RESULT.md)
+3. **完整回填需要多久？** rETH 的 4,600,001 个区块和 Uniswap V4 四条链共 24,300,004 个区块，都还需要从空业务表、已预热的同步缓存启动，记录首次 `/ready` 返回 HTTP 200 的时间，并核对业务表。已用 15 个真实历史区块抽查四条链的 RPC 数据，可用同一工具检查自建节点。[检查归档节点](docs/USAGE.md#检查基准使用的历史-rpc-节点) · [运行 Go 基准](docs/USAGE.md#测量索引器启动到就绪的时间) · [计时条件与小样本结果](parity/runs/native-paired-benchmark-startup/RESULT.md)
 
 PGlite 长 SQL 的取消能力取决于所选引擎。商业 RPC 的限流断言只在需要验证对应网关时适用。使用自建节点开发索引器可以直接按使用指南开始。[PGlite 长查询实测](parity/runs/native-engine-timeout/RESULT.md) · [自建节点历史数据验收](parity/runs/native-swell-archive/RESULT.md)
 

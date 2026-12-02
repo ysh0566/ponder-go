@@ -41,3 +41,17 @@ The complete Ethereum range has since been captured and its 1,397,485 logs decod
 Tenderly and dRPC returned identical block hashes, timestamps, transactions, log positions, topics and data for the Base PoolManager over blocks 26,500,000–26,500,999. The 332 nonempty heights contained two Initialize and 600 Swap logs. At block 26,500,540, the Swap at log index 27 also matched its transaction receipt. [Canonical transaction](https://basescan.org/tx/0x9a5735e171d9fe522db667abd43b15cb5c2fa23a7e9c2bf9511095304b6d5094) · [Single-block check](../../../docs/USAGE.md#检查-base-节点能否返回历史日志)
 
 On December 1, 2026, both `rpc.baseazul.dev` and `base.daybreak-rpc.network` correctly reported chain 8453 and the canonical header for the sampled block. Their receipt request returned `null`. On both nodes a combined two-topic log query over the 1,000 heights returned an empty array, as did separate queries for either topic. A single-block query for the known Swap passed against dRPC and returned no matching entry on either of the two other nodes. The two incomplete responses were excluded from the benchmark input.
+
+## Historical blocks, logs and receipts
+
+On December 2, 2026, four public RPC endpoints served 15 historical blocks across the two benchmark workloads. The samples use the middle event-bearing height of windows in the early, middle and late portions of each archive. For Uniswap the window selection uses windows with matching events. Each selected window was checked against its recorded SHA-256. At each height the block hash, timestamp and every matching log were compared with the archive. The table counts transactions in those full blocks and distinct receipts containing the expected contract events. [Sample heights, hashes and expected log digests](archive-samples.json) · [Run against your own nodes](../../../docs/USAGE.md#检查基准使用的历史-rpc-节点)
+
+| Workload | RPC hostname | Blocks | Transactions | Matching receipts | Matching logs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| rETH on Ethereum | `mainnet.gateway.tenderly.co` | 3 | 412 | 3 | 4 |
+| Uniswap V4 on Ethereum | `mainnet.gateway.tenderly.co` | 3 | 430 | 9 | 14 |
+| Uniswap V4 on Unichain | `unichain.gateway.tenderly.co` | 3 | 49 | 4 | 4 |
+| Uniswap V4 on Optimism | `optimism.gateway.tenderly.co` | 3 | 70 | 5 | 6 |
+| Uniswap V4 on Base | `base.gateway.tenderly.co` | 3 | 643 | 6 | 7 |
+
+A separate bulk read by block hash returned all 1,604 receipts in transaction order. The portable check used single-block `eth_getLogs` and `eth_getTransactionReceipt` for the 27 matching transactions and verified all 35 archived logs through both methods. Each expected digest covers the ordered log index, transaction index and hash, topics and data. Controls rejected an incorrect chain ID or block hash, a truncated transaction list, missing or changed logs, and a receipt with a missing event or incorrect block hash. Requests to `mainnet.optimism.io` returned HTTP 403 from this environment. Coverage between these sample heights and sustained RPC throughput still depend on the selected nodes. [Portable RPC check](check_archive.py) · [Full startup measurement](../native-paired-benchmark-startup/RESULT.md)
