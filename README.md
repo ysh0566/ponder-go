@@ -28,9 +28,18 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 
 ## 原生 Go 索引器还缺什么
 
-本清单覆盖用 Go 编写、运行和查询新索引器的功能，数据库按当前格式验收。用 Go 新写索引器，普通入口 `runtime.NewIndexer` 已支持默认多链、Isolated 和 Omnichain 的历史回填、持续追块和重组恢复。使用编译后的 Go 来源配置时可选 `runtime.NewIndexerFromSource`。两个入口都使用 `runtime.Handler`。[运行模式矩阵](docs/RUNTIME_SUPPORT.md) · [选择运行入口](docs/USAGE.md#选择-go-索引器的运行入口)
+**现在可以用 Go 从零编写并运行索引器。** Go 回调可以消费合约事件、交易和调用轨迹，写入 PostgreSQL 或 PGlite，再通过 SQL、GraphQL 或 SSE 提供查询。单链、默认多链、Isolated 和 Omnichain 都已有历史回填、持续追块及重组恢复入口。新项目使用当前数据库格式。[从零创建 Go 项目](docs/USAGE.md#用于自己的项目) · [选择运行入口](docs/USAGE.md#选择-go-索引器的运行入口)
 
-开始编写新索引器所需的 Go 回调、持久化、断点恢复和查询入口都已可用。发布基线还需完成 `historical` 和 `store` 的普通与竞态回归。故障恢复验收还缺真实掉电等场景，性能验收还缺完整区间计时。PGlite 的长查询限制只影响选用该引擎的项目，服务商限流用例只影响对相应网关行为的承诺。
+以下三项发布验收仍在进行。
+
+1. **全量回归能否通过？** 固定版本的 53 个 Go 包都需要普通和竞态结果，目前还在运行 `historical` 和 `store`。[逐包结果](parity/runs/native-component-regression/RESULT.md)
+2. **故障后能恢复到哪次提交？** 应用和数据库进程中断已有实测。真实主机掉电，以及节点切换、分叉和多类回调写入同时发生的其余组合，仍需在重启后核对业务行和检查点。[已验证的中断位置](parity/runs/native-mixed-callback-restart/RESULT.md)
+3. **完整回填需要多久？** rETH 的 4,600,001 个区块和 Uniswap V4 四条链共 24,300,004 个区块，都还需要从空业务表、已预热的同步缓存启动，记录首次 `/ready` 返回 HTTP 200 的时间，并核对业务表。[计时条件与小样本结果](parity/runs/native-paired-benchmark-startup/RESULT.md)
+
+PGlite 长 SQL 的取消能力取决于所选引擎。商业 RPC 的限流断言只在需要验证对应网关时适用。使用自建节点开发索引器可以直接按使用指南开始。[PGlite 长查询实测](parity/runs/native-engine-timeout/RESULT.md) · [自建节点历史数据验收](parity/runs/native-swell-archive/RESULT.md)
+
+<details>
+<summary>逐项验证记录与复现方法</summary>
 
 | 类别 | 项目 | 已验证到哪里，还差什么 |
 | --- | --- | --- |
@@ -40,6 +49,8 @@ CLI 版本为 `0.18.2-go.0`。运行 `ponder init my-indexer` 创建 ERC-20 索�
 | 性能测量 | 完整回填耗时 | rETH 已归档 4,600,001 个区块内的 590,113 条匹配日志。Uniswap V4 的四条链已覆盖全部 24,300,004 个区块，Go 解码了 7,626,562 条匹配日志。两个基准均已用 Go 和上游写入器核对各链最后一个高度的业务表。原始处理函数的完整日志回放已给出 rETH 四张表和 Uniswap 各链两张表的预期行数及摘要。另用 Go 解码全部 rETH 日志，在 PostgreSQL 中重建的四张业务表共 696,336 行，逐表摘要均与上游一致。小样本已在相同 PostgreSQL 设置下比较启动到就绪的耗时。各测三次，rETH 八块的中位数为 Go 3.90 秒、上游 1.96 秒，Uniswap 四链各一块为 Go 3.28 秒、上游 2.22 秒。完整区间的预热回填耗时仍待测量。[全区间业务表基线](parity/runs/native-benchmark-reference-rows/RESULT.md) · [计时方法与逐次结果](parity/runs/native-paired-benchmark-startup/RESULT.md) · [四链输入与逐链结果](parity/runs/native-benchmark-input-coverage/RESULT.md) · [Base 全区间输入与 Go 解码](parity/runs/native-uniswap-base-input/RESULT.md) · [八个区块的 RPC 实测](parity/runs/native-reth-warm-block-reads/RESULT.md) · [基准条件](docs/RUNTIME_SUPPORT.md#pending-application-benchmarks) |
 | 外部服务验收 | 服务商 RPC 行为 | 16 条服务商用例仍待通过。2026 年 12 月 1 日使用公开地址重跑的 8 条原始断言全部失败，另 8 条需要服务商专用端点。用例检查特定网关何时按区块范围或响应大小拒绝请求。自建节点可验证历史数据，包括 Swell 的 58 条日志。Base 节点可用一条已核实的 Swap 检查历史日志。[检查自己的节点](docs/USAGE.md#检查-base-节点能否返回历史日志) Go 自动分页已支持 dRPC 与 Tatum 的 100 块范围提示。复现特定商业网关的拒绝策略仍取决于端点和套餐。[逐项实测](parity/runs/provider-policy-assertions/RESULT.md) · [Swell 验收](parity/runs/native-swell-archive/RESULT.md) |
 | 发布验收 | 当前版本全量回归 | 固定发布基线有 53 个 Go 包，普通与竞态回归均已完成 51 个，其中 27 个没有测试文件。两种模式各通过 3,452 个叶子用例，另各跳过 17 个在线服务商用例。`runtime` 在两种模式下均通过全部 789 个叶子用例。还剩 `historical` 和 `store`。[当前逐包结果](parity/runs/native-component-regression/RESULT.md) · [已归档的全量基线](parity/runs/complete-module-regression/RESULT.md) |
+
+</details>
 
 ### 已验证的 Go 用法
 
