@@ -30,9 +30,9 @@ def row_bytes(row):
     return (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
-def read_tables(workload, namespace):
+def read_tables(workload, namespace, combined=False):
     tables = TABLE_KEYS[workload]
-    groups = CHAIN_IDS if workload == "uniswap" else ("1",)
+    groups = ("all",) if combined else (CHAIN_IDS if workload == "uniswap" else ("1",))
     digests = {group: {table: hashlib.sha256() for table in tables} for group in groups}
     counts = {group: dict.fromkeys(tables, 0) for group in groups}
     commands = ["BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;", "SET LOCAL bytea_output = 'hex';"]
@@ -55,6 +55,8 @@ def read_tables(workload, namespace):
                 table, data = line.split("\t", 1)
                 row = json.loads(data, parse_float=str)
                 group = str(row["chain_id"]) if workload == "uniswap" else "1"
+                if combined and group in CHAIN_IDS:
+                    group = "all"
                 if group not in counts:
                     raise ValueError(f"unexpected chain ID {group} in {table}")
                 counts[group][table] += 1
@@ -77,10 +79,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workload", choices=TABLE_KEYS)
     parser.add_argument("namespace", help="PostgreSQL schema containing the business tables")
-    parser.add_argument("--expected", type=Path, default=Path(__file__).with_name("results.json"))
+    reference = parser.add_mutually_exclusive_group()
+    reference.add_argument("--excerpt", action="store_true", help="compare the recorded small benchmark ranges")
+    reference.add_argument("--expected", type=Path, default=Path(__file__).with_name("results.json"))
     args = parser.parse_args()
-    expected = json.loads(args.expected.read_text())[args.workload]
-    actual = read_tables(args.workload, args.namespace)
+    if args.excerpt:
+        sample = Path(__file__).parents[1] / "native-paired-benchmark-startup" / "results.json"
+        expected = {"all": json.loads(sample.read_text())["workloads"][args.workload]["tables"]}
+    else:
+        expected = json.loads(args.expected.read_text())[args.workload]
+    actual = read_tables(args.workload, args.namespace, combined=args.excerpt)
     print(json.dumps(actual, indent=2))
     if actual != expected:
         for group in sorted(set(actual) | set(expected)):

@@ -1,0 +1,184 @@
+{
+  "source": {
+    "ordering": "multichain",
+    "chains": {
+      "mainnet": {
+        "id": 1
+      }
+    },
+    "contracts": {
+      "RocketTokenRETH": {
+        "chain": {
+          "mainnet": {
+            "address": "0xae78736cd615f374d3085123a210448e74fc6393",
+            "startBlock": 18600000,
+            "endBlock": 23200000
+          }
+        },
+        "abi": [
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "owner",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "value",
+                "type": "uint256"
+              }
+            ],
+            "name": "Approval",
+            "type": "event"
+          },
+          {
+            "anonymous": false,
+            "inputs": [
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "from",
+                "type": "address"
+              },
+              {
+                "indexed": true,
+                "internalType": "address",
+                "name": "to",
+                "type": "address"
+              },
+              {
+                "indexed": false,
+                "internalType": "uint256",
+                "name": "value",
+                "type": "uint256"
+              }
+            ],
+            "name": "Transfer",
+            "type": "event"
+          }
+        ]
+      }
+    }
+  },
+  "schema": {
+    "tables": [
+      {
+        "name": "account",
+        "columns": [
+          {
+            "name": "address",
+            "type": "hex",
+            "primary": true
+          },
+          {
+            "name": "balance",
+            "type": "bigint",
+            "notNull": true
+          },
+          {
+            "name": "is_owner",
+            "property": "isOwner",
+            "type": "boolean",
+            "notNull": true
+          }
+        ]
+      },
+      {
+        "name": "allowance",
+        "columns": [
+          {
+            "name": "owner",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "spender",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "amount",
+            "type": "bigint",
+            "notNull": true
+          }
+        ],
+        "primaryKey": [
+          "owner",
+          "spender"
+        ]
+      },
+      {
+        "name": "transfer_event",
+        "columns": [
+          {
+            "name": "id",
+            "type": "text",
+            "primary": true
+          },
+          {
+            "name": "timestamp",
+            "type": "integer",
+            "notNull": true
+          },
+          {
+            "name": "from",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "to",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "amount",
+            "type": "bigint",
+            "notNull": true
+          }
+        ],
+        "exportName": "transferEvent"
+      },
+      {
+        "name": "approval_event",
+        "columns": [
+          {
+            "name": "id",
+            "type": "text",
+            "primary": true
+          },
+          {
+            "name": "timestamp",
+            "type": "integer",
+            "notNull": true
+          },
+          {
+            "name": "owner",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "spender",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "amount",
+            "type": "bigint",
+            "notNull": true
+          }
+        ],
+        "exportName": "approvalEvent"
+      }
+    ]
+  }
+}

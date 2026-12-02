@@ -1,0 +1,296 @@
+{
+  "source": {
+    "ordering": "experimental_isolated",
+    "chains": {
+      "mainnet": {
+        "id": 1,
+        "maxRequestsPerSecond": 200
+      },
+      "unichain": {
+        "id": 130,
+        "maxRequestsPerSecond": 200
+      },
+      "optimism": {
+        "id": 10,
+        "maxRequestsPerSecond": 200
+      },
+      "base": {
+        "id": 8453,
+        "maxRequestsPerSecond": 200
+      }
+    },
+    "contracts": {
+      "PoolManager": {
+        "chain": {
+          "mainnet": {
+            "address": "0x000000000004444c5dc75cb358380d2e3de08a90",
+            "startBlock": 21700000,
+            "endBlock": 22500000
+          },
+          "unichain": {
+            "address": "0x1f98400000000000000000000000000000000004",
+            "startBlock": 0,
+            "endBlock": 15500000
+          },
+          "optimism": {
+            "address": "0x9a13f98cb987694c9f086b1f5eb990eea8264ec3",
+            "startBlock": 131000000,
+            "endBlock": 136000000
+          },
+          "base": {
+            "address": "0x498581ff718922c3f8e6a244956af099b2652b2b",
+            "startBlock": 25500000,
+            "endBlock": 28500000
+          }
+        },
+        "abi": [
+          {
+            "type": "event",
+            "name": "Initialize",
+            "inputs": [
+              {
+                "name": "id",
+                "type": "bytes32",
+                "indexed": true,
+                "internalType": "PoolId"
+              },
+              {
+                "name": "currency0",
+                "type": "address",
+                "indexed": true,
+                "internalType": "Currency"
+              },
+              {
+                "name": "currency1",
+                "type": "address",
+                "indexed": true,
+                "internalType": "Currency"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "indexed": false,
+                "internalType": "uint24"
+              },
+              {
+                "name": "tickSpacing",
+                "type": "int24",
+                "indexed": false,
+                "internalType": "int24"
+              },
+              {
+                "name": "hooks",
+                "type": "address",
+                "indexed": false,
+                "internalType": "contract IHooks"
+              },
+              {
+                "name": "sqrtPriceX96",
+                "type": "uint160",
+                "indexed": false,
+                "internalType": "uint160"
+              },
+              {
+                "name": "tick",
+                "type": "int24",
+                "indexed": false,
+                "internalType": "int24"
+              }
+            ],
+            "anonymous": false
+          },
+          {
+            "type": "event",
+            "name": "Swap",
+            "inputs": [
+              {
+                "name": "id",
+                "type": "bytes32",
+                "indexed": true,
+                "internalType": "PoolId"
+              },
+              {
+                "name": "sender",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+              },
+              {
+                "name": "amount0",
+                "type": "int128",
+                "indexed": false,
+                "internalType": "int128"
+              },
+              {
+                "name": "amount1",
+                "type": "int128",
+                "indexed": false,
+                "internalType": "int128"
+              },
+              {
+                "name": "sqrtPriceX96",
+                "type": "uint160",
+                "indexed": false,
+                "internalType": "uint160"
+              },
+              {
+                "name": "liquidity",
+                "type": "uint128",
+                "indexed": false,
+                "internalType": "uint128"
+              },
+              {
+                "name": "tick",
+                "type": "int24",
+                "indexed": false,
+                "internalType": "int24"
+              },
+              {
+                "name": "fee",
+                "type": "uint24",
+                "indexed": false,
+                "internalType": "uint24"
+              }
+            ],
+            "anonymous": false
+          }
+        ]
+      }
+    }
+  },
+  "schema": {
+    "tables": [
+      {
+        "name": "swap",
+        "columns": [
+          {
+            "name": "id",
+            "type": "text",
+            "notNull": true
+          },
+          {
+            "name": "pool_id",
+            "type": "hex",
+            "property": "poolId",
+            "notNull": true
+          },
+          {
+            "name": "sender",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "amount0",
+            "type": "bigint",
+            "notNull": true
+          },
+          {
+            "name": "amount1",
+            "type": "bigint",
+            "notNull": true
+          },
+          {
+            "name": "sqrt_price_x_96",
+            "type": "bigint",
+            "property": "sqrtPriceX96",
+            "notNull": true
+          },
+          {
+            "name": "liquidity",
+            "type": "bigint",
+            "notNull": true
+          },
+          {
+            "name": "tick",
+            "type": "integer",
+            "notNull": true
+          },
+          {
+            "name": "fee",
+            "type": "integer",
+            "notNull": true
+          },
+          {
+            "name": "chain_id",
+            "type": "integer",
+            "property": "chainId",
+            "notNull": true
+          }
+        ],
+        "indexes": [
+          {
+            "name": "swap_pool_id_index",
+            "columns": [
+              "pool_id"
+            ]
+          },
+          {
+            "name": "swap_sender_index",
+            "columns": [
+              "sender"
+            ]
+          }
+        ],
+        "primaryKey": [
+          "id",
+          "chain_id"
+        ]
+      },
+      {
+        "name": "pool",
+        "columns": [
+          {
+            "name": "pool_id",
+            "type": "hex",
+            "property": "poolId",
+            "notNull": true
+          },
+          {
+            "name": "currency0",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "currency1",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "fee",
+            "type": "integer",
+            "notNull": true
+          },
+          {
+            "name": "tick_spacing",
+            "type": "integer",
+            "property": "tickSpacing",
+            "notNull": true
+          },
+          {
+            "name": "hooks",
+            "type": "hex",
+            "notNull": true
+          },
+          {
+            "name": "chain_id",
+            "type": "integer",
+            "property": "chainId",
+            "notNull": true
+          }
+        ],
+        "indexes": [
+          {
+            "name": "pool_pool_id_index",
+            "columns": [
+              "pool_id"
+            ]
+          }
+        ],
+        "primaryKey": [
+          "pool_id",
+          "chain_id"
+        ]
+      }
+    ]
+  }
+}
