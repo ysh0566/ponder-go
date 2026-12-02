@@ -44,3 +44,15 @@ The stage PostgreSQL container and its temporary data volume were removed after 
 Nine distinct upstream RPC success declarations passed on a locally served index of canonical historical data. The index served only the covered ranges and addresses. It retained the underlying log payloads and the original Vitest reports. Ethereum reads included 140,192 WETH logs and 3,773 Uniswap factory logs. Base returned 77 logs, TAC returned 185 and HyperEVM returned 4,217. For 641 HyperEVM heights missing from the primary archive, the index checked the full receipt list against the block's transactions using the official Hyperliquid RPC. The local archive and the original test source hashes are recorded in [archive-rpc.json](archive-rpc.json).
 
 These supplemental runs used the pinned, unchanged test files with their RPC environment variables pointed to loopback. The nine service-specific error declarations depend on the corresponding provider's limits and response shape. The recorded original-environment result remains 849 passed, 44 failed, 10 skipped and 2 todo.
+
+## Sparse application exits on both databases
+
+The current sparse writer exit test covers PostgreSQL 14.24 and disk-backed PGlite 0.2.13. Each chain supplies headers for blocks 1 through 13,000. Blocks 1 and 12,020 each contain four logs per chain. Two ABI handlers match each log, for a total of 32 business rows. The real writer process exits with status 83 after writing in the chain-two handler at block 12,020, or just after the activation transaction commits. The parent reads the persisted business rows before opening the writer. A new owner checks each chain’s safe, latest and finalized checkpoints before replay. [Go test](../../../historical/live_runtime_sparse_crash_test.go)
+
+| Query size and exit | Callbacks entered by child | Committed rows | Initial position on both chains | Callbacks on recovery |
+| --- | ---: | ---: | --- | ---: |
+| 12,000, during handler | 27 | 0 | Start of block 1 | 32 |
+| 6, during handler | 27 | 16 | End of block 1 | 16 |
+| 12,000, after activation | 32 | 32 | End of block 13,000 | 0 |
+
+Every recovery reaches readiness with both chains at the end of block 13,000. An ordinary run passed all six exits. An initial combined race run passed five exits. While reopening PGlite after the activation exit, its process was killed and the machine recorded an out-of-memory kill. After releasing temporary build artifacts, each of the six cases passed in its own race-enabled Go test process with no skips. The two selected upstream query-size controls passed on each engine and checked the transaction boundary and checkpoint encodings. [Reproduce the PGlite cases](../../../docs/USAGE.md#复现稀疏日志在回填中断后的恢复) · [Source controls](../../../tools/source-runtime-omnichain-sparse.test.ts)
