@@ -417,6 +417,18 @@ ponder_historical_end_timestamp_seconds - ponder_historical_start_timestamp_seco
 
 区块查询、状态读取、存储证明和费用历史可使用显式十六进制高度。支持 EIP-1898 的状态读取也可传仅含 `blockNumber` 的对象。对于 `eth_getLogs`，同时指定数值 `fromBlock` 和 `toBlock` 时，以结束高度判断整个区间能否复用。只给区块哈希、动态标签或自定义方法的结果会在该链分叉时清除。需要随新区块变化的数据应使用 `Call`。[两种数据库上的分叉测试](../parity/runs/native-rpc-rewind-heights/RESULT.md)
 
+### 检查基准使用的历史 RPC 节点
+
+运行完整回填前，可以先检查自建或公开的归档节点。将 `PONDER_RPC_URL_1` 设为 Ethereum 节点地址。四链 Uniswap V4 还会读取 `PONDER_RPC_URL_130`（Unichain）、`PONDER_RPC_URL_10`（Optimism）和 `PONDER_RPC_URL_8453`（Base）。在仓库根目录运行以下命令。加上 `--chain-id 8453` 可单独检查 Uniswap 的 Base 节点。
+
+```sh
+probe=parity/runs/native-benchmark-input-coverage/check_archive.py
+python3 "$probe" reth
+python3 "$probe" uniswap
+```
+
+工具在每个工作负载的每条链上选取三个有匹配事件的历史高度，检查包含完整交易的区块、合约过滤后的日志，以及产生这些日志的交易收据。每个通过的高度输出一行 JSON。节点缺少历史数据或返回不同内容时，工具会报告对应的链或高度并以非零状态退出。抽查通过后，完整回填仍需覆盖配置中的整个区间。[样本高度与预期摘要](../parity/runs/native-benchmark-input-coverage/archive-samples.json) · [公开节点实测](../parity/runs/native-benchmark-input-coverage/RESULT.md#historical-blocks-logs-and-receipts)
+
 ### 测量索引器启动到就绪的时间
 
 先构建 CLI，再选一个空闲的本机端口。下面的命令使用项目已有的数据库和 RPC 配置，计时包含 CLI 构建并启动项目的时间。测量已编译的索引器时，在 `--` 后直接填写该二进制的启动命令。将 `INDEXER_ROOT` 设为项目目录，将 `BENCHMARK_SCHEMA` 设为本轮测试的部署命名空间。
