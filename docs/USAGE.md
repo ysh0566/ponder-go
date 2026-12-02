@@ -1991,6 +1991,8 @@ psql "$MANAGER_URL" -X -v ON_ERROR_STOP=1 -f docs/examples/postgres-managed-writ
 
 使用 `historical.OpenRuntimePostgres` 或 `historical.OpenRuntimePGlite` 的默认多链持续索引器发生中断时，保留原业务库、同步库和 `BuildID`。PostgreSQL 恢复原数据库实例后使用原命名空间，PGlite 重新打开原来的两个目录。为新运行实例设置新的 `OpenID`，调用 `Run`，并用 `Ready` 检查是否已完成重放。业务库已经提交重组回滚、而同步库尚未确认时，运行器会核对并完成这次操作。[恢复测试](../parity/runs/native-coordinated-engine-recovery/RESULT.md)
 
+默认多链把各链的 `setup` 写入和起始检查点一起提交。若 Go 进程在第二条链的 `setup` 中退出，重启时两条链都会重新执行 `setup`，此时没有已提交的业务批次，`RuntimeResult.Recovered` 为 `false`。若进程在事务提交后、首个区块回调前退出，重启会保留初始化数据，直接处理首批区块。两种情况下都可用 `Ready` 判断何时对外提供查询。[提交前后的冷启动实测](../parity/runs/native-multichain-setup-exit/RESULT.md)
+
 双库 Isolated 在一条链分叉时也能从应用异常退出中恢复。保留两个存储与原 `BuildID`，用新的 `OpenID` 重开同一部署并运行到就绪。运行器会核对同步库的重组记录和业务库的提交结果。健康链从自己的安全检查点继续；已确认的回调和已提交的 `setup` 无需手动重跑。[三个中断时机与两次重启](../parity/runs/native-isolated-app-exit/RESULT.md)
 
 双库 Omnichain 实时追块时，如果数据库在分叉重放期间退出，先关闭出错的运行器。恢复 PostgreSQL 实例或两个 PGlite 目录后，保留原来的业务库、同步库、命名空间和 `BuildID`，用新的 `OpenID` 打开运行器并调用 `Run`。运行器会从已保存的检查点按全局顺序重放受影响的回调，包括另一条链上已执行过的 CALL。工厂在新分支发现的子合约及其交易回执也会随同步缓存恢复。在 `ready, err := runner.Ready(ctx)` 返回 `true, nil` 后对外提供查询。[两条链的中断与重启实测](../parity/runs/native-omnichain-mixed-engine/RESULT.md)
