@@ -17,26 +17,32 @@ import (
 )
 
 func simulationPoolManager(ctx context.Context, c *Context) error {
-	args := c.Event.Args.(map[string]any)
-	row := store.Row{"poolId": args["id"], "chainId": c.Chain.ID, "fee": args["fee"]}
-	var table string
-	switch c.Event.Name {
+	table, row, err := simulationPoolManagerRow(c.Event, c.Chain.ID)
+	if err != nil {
+		return err
+	}
+	_, err = c.DB.Indexing().InsertOne(ctx, table, row, store.Conflict{})
+	return err
+}
+
+func simulationPoolManagerRow(event Event, chainID uint64) (string, store.Row, error) {
+	args := event.Args.(map[string]any)
+	row := store.Row{"poolId": args["id"], "chainId": chainID, "fee": args["fee"]}
+	switch event.Name {
 	case "PoolManager:Initialize":
 		for _, field := range []string{"currency0", "currency1", "tickSpacing", "hooks"} {
 			row[field] = args[field]
 		}
-		table = "pool"
+		return "pool", row, nil
 	case "PoolManager:Swap":
-		row["id"] = c.Event.ID
+		row["id"] = event.ID
 		for _, field := range []string{"sender", "amount0", "amount1", "sqrtPriceX96", "liquidity", "tick"} {
 			row[field] = args[field]
 		}
-		table = "swap"
+		return "swap", row, nil
 	default:
-		return fmt.Errorf("unexpected PoolManager event %q", c.Event.Name)
+		return "", nil, fmt.Errorf("unexpected PoolManager event %q", event.Name)
 	}
-	_, err := c.DB.Indexing().InsertOne(ctx, table, row, store.Conflict{})
-	return err
 }
 
 type v4Simulation struct {

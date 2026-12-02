@@ -446,6 +446,15 @@ go run "$proof/load_reth.go" "$RETH_ARCHIVE"
 python3 "$proof/verify_rows.py" reth ponder_go_reth_reference
 ```
 
+要核对 Uniswap V4，请将 `PONDER_TEST_POSTGRES` 设为一次性 PostgreSQL 连接串，将 `UNISWAP_ETHEREUM_ARCHIVE`、`UNISWAP_UNICHAIN_ARCHIVE`、`UNISWAP_OPTIMISM_ARCHIVE` 和 `UNISWAP_BASE_ARCHIVE` 分别指向对应链的压缩归档目录。在仓库根目录执行以下命令，可用同一套 Go 回调字段映射和数据库类型核对全部池记录与兑换记录。输出包含每条链两张表的行数和 SHA-256。每条链使用独立连接的临时表，连接关闭时自动清除。记录完整索引耗时仍需启动写入器并等待 `/ready`。[归档格式与下载方式](../parity/runs/native-uniswap-ethereum-input/RESULT.md#reproduce-the-archive) · [逐链预期值及核对方法](../parity/runs/native-benchmark-reference-rows/RESULT.md#full-uniswap-v4-archive-in-postgresql)
+
+```sh
+go test -v -count=1 -timeout=3h -p 1 -tags 'simulation uniswaparchive' \
+  -run '^TestUniswapV4BenchmarkBusinessRows$' ./runtime
+```
+
+只核对一条链时，例如 Ethereum，可将 `-run` 改为 `'^TestUniswapV4BenchmarkBusinessRows$/^ethereum$'`。此时只需该链的归档目录和数据库连接。复验竞态检测时在 `go test` 后加 `-race`。
+
 ### 查看数据库操作
 
 写入进程和独立的 `ponder serve` 进程分别在自己的 `/metrics` 中报告数据库操作。PostgreSQL 和 PGlite 都记录带方法名的操作，包括同步块读写、区间查询、RPC 缓存读写和通过校验后执行的只读 SQL。比如，要查看最近五分钟只读 SQL 的第 95 百分位耗时（毫秒），可在 Prometheus 中查询：
