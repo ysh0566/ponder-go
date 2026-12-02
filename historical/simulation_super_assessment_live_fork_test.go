@@ -24,6 +24,15 @@ type superForkSnapshot struct {
 }
 
 func TestSimulationSuperAssessmentLiveFork(t *testing.T) {
+	runSuperAssessmentLiveFork(t, "")
+}
+
+func TestSimulationSuperAssessmentReplayWriteFailure(t *testing.T) {
+	runSuperAssessmentLiveFork(t, "c:Transfer")
+}
+
+func runSuperAssessmentLiveFork(t *testing.T, failAfter string) {
+	t.Helper()
 	root := filepath.Join("..", "parity", "simulation", "super-assessment")
 	var blocks map[string][]*archiveForkBlock
 	var ref struct {
@@ -78,7 +87,7 @@ func TestSimulationSuperAssessmentLiveFork(t *testing.T) {
 			var observed map[string][][2]string
 			run := archivedForkRun{
 				buildID: "super-assessment-live-fork", project: project, model: superassessment.Schema(), node: fork,
-				forkID: 8453, siblingHash: ref.SiblingHash, original: ref.Heads, finish: ref.Finish,
+				failReplayAfter: failAfter, forkID: 8453, siblingHash: ref.SiblingHash, original: ref.Heads, finish: ref.Finish,
 				functions: func() []config.SourceIndexingFunction {
 					observed = make(map[string][][2]string)
 					var fns []config.SourceIndexingFunction
@@ -97,7 +106,13 @@ func TestSimulationSuperAssessmentLiveFork(t *testing.T) {
 								return err
 							}
 							observed[chain] = append(observed[chain], [2]string{f.Name, id})
-							return handler(ctx, a)
+							if err := handler(ctx, a); err != nil {
+								return err
+							}
+							if f.Name == failAfter && chain == "base" {
+								return checkSuperMintWrites(ctx, a.Context.DB, id)
+							}
+							return nil
 						})
 						fns = append(fns, f)
 					}
@@ -116,12 +131,14 @@ func TestSimulationSuperAssessmentLiveFork(t *testing.T) {
 				},
 				check: func(stage, ns string, read forkRead) error {
 					tables := ref.Canonical.Tables
-					if stage == "empty" || stage == "cold" {
+					if stage == "empty" || stage == "cold" || stage == "interrupted" {
 						tables = ref.Empty.Tables
 					}
+					// A reopened writer retries only the Base mint, including the failed attempt.
+					replaying := stage == "interrupted" || stage == "restored" || stage == "finish"
 					for _, chain := range []string{"mainnet", "optimism", "base"} {
 						want := ref.Canonical.Events[chain]
-						if (stage == "restored" || stage == "finish") && chain != "base" {
+						if replaying && chain != "base" {
 							want = nil
 						}
 						if !slices.Equal(observed[chain], want) {
@@ -137,4 +154,21 @@ func TestSimulationSuperAssessmentLiveFork(t *testing.T) {
 			run.run(t, backend)
 		})
 	}
+}
+
+// Read all five rows from the event transaction before the injected SQL error.
+func checkSuperMintWrites(ctx context.Context, db *indexing.Database, eventID string) error {
+	rows, err := db.SQL(ctx, `SELECT blocks.id FROM blocks
+		JOIN transactions USING (chain_id, name, id)
+		JOIN transaction_receipts USING (chain_id, name, id)
+		JOIN logs USING (chain_id, name, id)
+		JOIN checkpoints USING (chain_id, id)
+		WHERE blocks.chain_id = 8453 AND blocks.name = 'c:Transfer' AND blocks.id = $1`, eventID)
+	if err != nil {
+		return err
+	}
+	if len(rows.Rows) != 1 || rows.Rows[0]["id"] != eventID {
+		return fmt.Errorf("Base mint %s did not write all five rows in its transaction", eventID)
+	}
+	return nil
 }
