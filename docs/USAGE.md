@@ -1992,6 +1992,17 @@ psql "$MANAGER_URL" -X -v ON_ERROR_STOP=1 -f docs/examples/postgres-managed-writ
 
 尚未最终确认的区块可能再次触发回调。需要随重组撤销的业务状态应通过回调的数据库事务写入。重复投递到外部系统的处理由应用负责。
 
+### 复现双库 Omnichain 日志回调中断
+
+仅监听合约日志的双链作业可以从两组不同的持久化状态恢复。两条链都有日志时，测试让写入进程在第 27 个回调中退出。重新打开磁盘 PGlite 后，业务行保留先前已提交的 24 个回调。另一条链没有匹配日志时，进程在第 11 个回调中退出，业务行保留 8 个。两种情况下，第一次重启都重放最后一组 8 个回调，第二次重启均无需再执行回调。
+
+测试需要 Go、Node.js 和 PGlite 0.2.13。在新的仓库检出目录中，可执行 `npm install --no-save --package-lock=false @electric-sql/pglite@0.2.13` 安装驱动。随后在仓库根目录运行以下命令，临时目录会保存业务库、同步库和子进程记录。每个场景也会在写入器提交激活事务后退出一次，以核对冷启动时的完整业务行。[参考数据和恢复断言](../parity/runs/native-pglite-logonly-exit/RESULT.md)
+
+```sh
+export PONDER_M45_TEST_ROOT="$(mktemp -d)"
+go test -count=1 -timeout=40m -run '^TestRuntimeOmnichainLogOnlyApplicationExit$/^pglite$/^(default_late_failure|empty_chain_failure)$' ./historical
+```
+
 ## 常见问题
 
 | 现象 | 检查方法 |

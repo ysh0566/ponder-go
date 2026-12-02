@@ -81,8 +81,9 @@ func TestRuntimeOmnichainLogOnlyApplicationExit(t *testing.T) {
 		omniLogOnlyCrashChild(t, path)
 		return
 	}
-	runOmniLogOnlyExitCases(t, "postgres", []string{"default_failure", "default_late_failure", "empty_chain_failure", "all_empty"})
-	runOmniLogOnlyExitCases(t, "pglite", []string{"default_failure", "all_empty"})
+	for _, backend := range []string{"postgres", "pglite"} {
+		runOmniLogOnlyExitCases(t, backend, []string{"default_failure", "default_late_failure", "empty_chain_failure", "all_empty"})
+	}
 }
 
 func runOmniLogOnlyExitCases(t *testing.T, backend string, names []string) {
@@ -146,12 +147,13 @@ func runOmniLogOnlyExitCases(t *testing.T, backend string, names []string) {
 					Phase        string   `json:"phase"`
 					Testcase     string   `json:"testcase"`
 					Calls        []string `json:"calls"`
+					PID          int      `json:"pid"`
 					Exit         int      `json:"exit"`
 					GoldenSHA256 string   `json:"golden_sha256"`
 					QuerySize    int      `json:"query_size"`
 					EngineAlive  bool     `json:"postgres_engine_stays_running"`
 				}
-				if err = json.Unmarshal(raw, &proof); err != nil || proof.Phase != phase || proof.Testcase != t.Name() || proof.Exit != 83 || proof.GoldenSHA256 != spec.GoldenSHA256 || proof.QuerySize != tc.QuerySize || proof.Backend != backend || proof.EngineAlive != (backend == "postgres") {
+				if err = json.Unmarshal(raw, &proof); err != nil || proof.Phase != phase || proof.Testcase != t.Name() || proof.Exit != 83 || proof.PID != cmd.Process.Pid || proof.GoldenSHA256 != spec.GoldenSHA256 || proof.QuerySize != tc.QuerySize || proof.Backend != backend || proof.EngineAlive != (backend == "postgres") {
 					t.Fatalf("invalid log exit marker %s err%v", raw, err)
 				}
 				wantCalls := omniLogsKeys(omniLogOnlyCompleteEvents(tc))
@@ -161,15 +163,17 @@ func runOmniLogOnlyExitCases(t *testing.T, backend string, names []string) {
 				if !reflect.DeepEqual(proof.Calls, wantCalls) {
 					t.Fatalf("wrong actual crash prefix %v want%v", proof.Calls, wantCalls)
 				}
+				// Inspect the durable business rows before the next writer can replay anything.
+				snapshot := tc.Snapshots[len(tc.Snapshots)-1]
 				if phase == "handler" {
-					managedInspect(t, f, func(db store.Backend) {
-						rows := managedRows(t, db, "SELECT id,value FROM "+schema.Quote(f.options.Owned.Storage.BusinessNamespace)+".account ORDER BY id")
-						want := tc.Snapshots[0].Rows
-						if len(rows) != len(want) || (len(rows) > 0 && !reflect.DeepEqual(rows, want)) {
-							t.Fatalf("uncommitted log batch escaped app exit got%v want%v", rows, want)
-						}
-					})
+					snapshot = tc.Snapshots[0]
 				}
+				managedInspect(t, f, func(db store.Backend) {
+					rows := managedRows(t, db, "SELECT id,value FROM "+schema.Quote(f.options.Owned.Storage.BusinessNamespace)+".account ORDER BY id")
+					if len(rows) != len(snapshot.Rows) || (len(rows) > 0 && !reflect.DeepEqual(rows, snapshot.Rows)) {
+						t.Fatalf("durable rows after %s exit: got %v, want %v", phase, rows, snapshot.Rows)
+					}
+				})
 				epochs := []uint64{}
 				o := RuntimeOptions{Historical: runtimeFixtureInput(f), BuildID: "omni-logonly-exit-" + tc.Name, Requesters: runtimeFactory(p, &epochs)}
 				if tc.QuerySize != 12000 {
