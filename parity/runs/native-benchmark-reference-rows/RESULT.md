@@ -55,7 +55,7 @@ The first transfer involving an address creates an account with zero balance. La
 
 ## Full Uniswap V4 archive in PostgreSQL
 
-On PostgreSQL 14.24, the ordinary Go build matched every per-chain pool and swap count and SHA-256 in the table above. The 319 input windows yielded 29,486 pool rows and 7,597,076 swap rows. This validates all business fields across the four complete log archives. The full writer startup times are still pending. [Reference SHA-256 by chain and table](results.json)
+On PostgreSQL 14.24, ordinary and race-enabled Go builds each matched every per-chain pool and swap count and SHA-256 in the table above. Each build decoded the 319 input windows, wrote the rows through PostgreSQL and read the tables back in primary-key order. The 29,486 pools and 7,597,076 swaps came from 3,675,772 block heights with matching logs. The full startup benchmark spans 24,300,004 heights and still requires timing the writer through its first HTTP 200 from `/ready`. [Reference SHA-256 by chain and table](results.json) · [Benchmark inputs](../native-benchmark-input-coverage/RESULT.md)
 
 The Go archive check decodes PoolManager Initialize and Swap logs with the Go ABI, encodes the event checkpoint, and builds each row with the field mapping used by the native Uniswap V4 simulation handler. The test verifies each window’s uncompressed SHA-256, nonempty block count and event counts against the chain manifest. It checks continuity between windows and requires event IDs to increase across batches. [Go archive test](../../../runtime/simulation_uniswap_v4_benchmark_test.go) · [Native handler](../../../runtime/simulation_uniswap_v4_test.go) · [Chain inputs](../native-benchmark-input-coverage/RESULT.md)
 
