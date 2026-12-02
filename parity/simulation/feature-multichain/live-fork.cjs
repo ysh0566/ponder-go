@@ -35,15 +35,24 @@ function liveFork(archive, events, seedrandom) {
     const cut = Number(archive.mainnet.blocks.find((b) => Number(b.timestamp) > time).timestamp);
     const canonical = events.filter((e) => e.time <= cut);
     const empty = events.filter((e) => e.time < time || (e.time === time && e.chain < 8453));
+    const replay = empty.filter((e) => e.time > parentTime);
+    const lastPeer = replay.at(-1);
+    assert.equal(lastPeer.chain, 10);
+    assert.equal(lastPeer.time, time);
+    assert.ok(replay.slice(0, -1).every((e) => e.chain === 1));
     return {
       seed, ordering, reorgWindow, cacheRpcRequests, height: Number(block.number), time, cut,
       canonicalHash: block.hash, emptyHash: "0x" + createHash("sha256")
         .update(seed + "_reorg_8453_" + next.number + "_shallow").digest("hex"),
       canonical: describeEvents(canonical),
-      emptyReplay: describeEvents(empty.filter((e) => e.time > parentTime)),
+      emptyReplay: describeEvents(replay),
       restoredReplay: describeEvents(canonical.filter((e) => e.time > parentTime)),
       finish: describeEvents(events.filter((e) => e.time > cut)),
       emptyPrefixLength: empty.length, canonicalPrefixLength: canonical.length,
+      interruptedPeer: {
+        blockHash: lastPeer.log.blockHash, logIndex: lastPeer.log.logIndex,
+        committed: describeEvents(replay.slice(0, -1)), resumed: describeEvents([lastPeer]),
+      },
     };
   }
   assert.fail("expected a seeded shallow Base fork with deposits on both peers");

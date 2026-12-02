@@ -119,6 +119,12 @@ async function main() {
     for (const [index, { chain, log }] of events.entries()) {
       const event = decodeEventLog({ abi: weth9Abi, topics: log.topics, data: log.data, strict: true });
       assert.equal(event.eventName, "Deposit");
+      const interrupted = chain === 10 && log.blockHash === fork.interruptedPeer.blockHash && log.logIndex === fork.interruptedPeer.logIndex;
+      if (interrupted) {
+        assert.equal(index + 1, fork.emptyPrefixLength);
+        fork.interruptedPeer.balancesBefore = await accountSnapshot(pg);
+        fork.interruptedPeer.recipient = event.args.dst.toLowerCase();
+      }
       if (chain === config.chains.optimism.id && Number(log.blockNumber) === 136213357 && Number(log.logIndex) === 116) {
         const { rows } = await pg.query('SELECT address,balance FROM pg_temp.account ORDER BY address COLLATE "C"');
         const balances = createHash("sha256");
@@ -129,6 +135,11 @@ async function main() {
       }
       ordered.update(chain + ":" + log.blockHash + ":" + log.logIndex + "\n");
       await handler({ event, context: { db } });
+      if (interrupted) {
+        const { rows } = await pg.query("SELECT balance FROM pg_temp.account WHERE address=$1", [fork.interruptedPeer.recipient]);
+        assert.equal(rows.length, 1);
+        fork.interruptedPeer.balanceAfter = rows[0].balance;
+      }
       if (index + 1 === fork.emptyPrefixLength) fork.emptyBalances = await accountSnapshot(pg);
       if (index + 1 === fork.canonicalPrefixLength) fork.canonicalBalances = await accountSnapshot(pg);
     }

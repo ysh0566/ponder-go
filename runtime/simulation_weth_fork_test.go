@@ -33,6 +33,24 @@ type wethSnapshot struct {
 	SHA256 string
 }
 
+type wethPeerFailure struct {
+	BlockHash, LogIndex, Recipient, BalanceAfter string
+	Committed, Resumed                           wethOrder
+	BalancesBefore                               wethSnapshot
+}
+
+func (s wethPeerFailure) failDeposit(ctx context.Context, c *Context) error {
+	rows, err := c.DB.SQL(ctx, "SELECT balance::text AS balance FROM account WHERE address = $1", s.Recipient)
+	if err != nil {
+		return err
+	}
+	if len(rows.Rows) != 1 || rows.Rows[0]["balance"] != s.BalanceAfter {
+		return fmt.Errorf("replayed Optimism deposit did not set %s's balance to %s", s.Recipient, s.BalanceAfter)
+	}
+	_, err = c.DB.SQL(ctx, "SELECT 1 / 0")
+	return err
+}
+
 func (s wethSnapshot) check(t *testing.T, db *store.Store) {
 	t.Helper()
 	balances := readWETHBalances(t, db)
@@ -64,6 +82,7 @@ func TestSimulationFeatureMultichainLiveFork(t *testing.T) {
 		CanonicalHash, EmptyHash                       string
 		Canonical, EmptyReplay, RestoredReplay, Finish wethOrder
 		CanonicalBalances, EmptyBalances               wethSnapshot
+		InterruptedPeer                                wethPeerFailure
 	}
 	read("live-fork.json", &fork)
 	if fork.Ordering != schema.Omnichain || fork.ReorgWindow != 50 || fork.CacheRPCRequests ||
@@ -94,6 +113,7 @@ func TestSimulationFeatureMultichainLiveFork(t *testing.T) {
 	}
 	initial := stage{order: fork.Canonical, balances: &fork.CanonicalBalances}
 	empty := stage{order: fork.EmptyReplay, balances: &fork.EmptyBalances, sibling: true}
+	afterError := stage{progress: map[string]Block{}, balances: &fork.InterruptedPeer.BalancesBefore}
 	finish := stage{order: fork.Finish}
 	for _, s := range []*stage{&initial, &empty, &finish} {
 		s.published, s.progress = map[string]Block{}, map[string]Block{}
@@ -126,6 +146,10 @@ func TestSimulationFeatureMultichainLiveFork(t *testing.T) {
 			if ts <= fork.Time {
 				empty.progress[n.name] = b
 			}
+			// At the tied timestamp Ethereum finishes its block before Optimism's first deposit fails.
+			if ts < fork.Time || (ts == fork.Time && n.id == 1) {
+				afterError.progress[n.name] = b
+			}
 			if ts > fork.Cut && initial.published[n.name].Hash == "" {
 				initial.published[n.name] = b
 			}
@@ -149,6 +173,8 @@ func TestSimulationFeatureMultichainLiveFork(t *testing.T) {
 	}
 	restored := initial
 	restored.order = fork.RestoredReplay
+	failingEmpty, resumedEmpty := empty, empty
+	resumedEmpty.order = fork.InterruptedPeer.Resumed
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
 			open := simulationStoreOpener(t, dialect, f.model, fork.Ordering, filepath.Join(t.TempDir(), "weth"))
@@ -175,12 +201,13 @@ func TestSimulationFeatureMultichainLiveFork(t *testing.T) {
 					s.balances.check(t, db)
 				}
 			}
-			run := func(stages []stage, stop bool) {
+			var interruptedID string
+			run := func(stages []*stage, stop bool) {
 				t.Helper()
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				var active atomic.Pointer[stage]
-				active.Store(&stages[0])
+				active.Store(stages[0])
 				clients := map[string]rpc.TransportFunc{}
 				for name, node := range nodes {
 					clients[name] = func(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -209,6 +236,14 @@ func TestSimulationFeatureMultichainLiveFork(t *testing.T) {
 					if err := simulationWETHDeposit(ctx, c); err != nil {
 						return err
 					}
+					target := fork.InterruptedPeer
+					if active.Load() == &failingEmpty && c.Chain.ID == 10 && c.Event.Log.BlockHash == target.BlockHash && c.Event.Log.LogIndex == target.LogIndex {
+						interruptedID = c.Event.ID
+						return target.failDeposit(ctx, c)
+					}
+					if active.Load() == &resumedEmpty && c.Event.ID != interruptedID {
+						return fmt.Errorf("retried deposit %s, want %s", c.Event.ID, interruptedID)
+					}
 					counts[c.Chain.ID]++
 					fmt.Fprintf(digest, "%d:%s:%s\n", c.Chain.ID, c.Event.Log.BlockHash, c.Event.Log.LogIndex)
 					return nil
@@ -223,31 +258,43 @@ func TestSimulationFeatureMultichainLiveFork(t *testing.T) {
 					if !ready {
 						return
 					}
-					if i >= len(stages) {
+					if i >= len(stages) || stages[i] == &failingEmpty {
 						t.Fatal("unexpected extra ready poll")
 					}
 					s := stages[i]
 					if !maps.Equal(counts, s.order.Counts) || fmt.Sprintf("%x", digest.Sum(nil)) != s.order.SHA256 {
 						t.Fatalf("stage %d (Base %s) callbacks: got %v %x, want %v %s", i, s.published["base"].Hash, counts, digest.Sum(nil), s.order.Counts, s.order.SHA256)
 					}
-					checkProgress(s)
+					checkProgress(*s)
 					clear(counts)
 					digest.Reset()
 					i++
 					if i < len(stages) {
-						active.Store(&stages[i])
+						active.Store(stages[i])
 					} else if stop {
 						cancel()
 					}
 				})
+				if stages[len(stages)-1] == &failingEmpty {
+					var sqlErr interface{ SQLState() string }
+					want := fork.InterruptedPeer.Committed
+					if i != len(stages)-1 || interruptedID == "" || !errors.As(err, &sqlErr) || sqlErr.SQLState() != "22012" ||
+						!maps.Equal(counts, want.Counts) || fmt.Sprintf("%x", digest.Sum(nil)) != want.SHA256 {
+						t.Fatalf("interrupted deposit %q after %v callbacks (%x): %v", interruptedID, counts, digest.Sum(nil), err)
+					}
+					return
+				}
 				if i != len(stages) || (stop && !errors.Is(err, context.Canceled)) || (!stop && err != nil) {
 					t.Fatalf("processed %d of %d heads: %v", i, len(stages), err)
 				}
 			}
-			run([]stage{initial, empty}, true)
+			run([]*stage{&initial, &empty}, true)
 			db = open()
 			checkProgress(empty)
-			run([]stage{restored, finish}, false)
+			run([]*stage{&restored, &failingEmpty}, false)
+			db = open()
+			checkProgress(afterError)
+			run([]*stage{&resumedEmpty, &restored, &finish}, false)
 			if !maps.Equal(readWETHBalances(t, db), f.balances) {
 				t.Fatal("final balances differ from the upstream account table")
 			}
