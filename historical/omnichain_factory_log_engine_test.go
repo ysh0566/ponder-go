@@ -118,9 +118,15 @@ func testFactoryLogForkEngineExit(t *testing.T, engine string) {
 		o.Historical = runtimeFixtureInput(f)
 	}
 
+	verifyFactoryLogRecovery(t, ctx, f, branches, o, &calls)
+}
+
+func verifyFactoryLogRecovery(t *testing.T, ctx context.Context, f finiteFixture, branches *factoryLogBranches, o RuntimeOptions, calls *[]string) {
+	t.Helper()
+	replacement := branches.ordered()
 	// Read the business store before opening another runtime can alter its recovery state.
 	managedInspect(t, f, func(db store.Backend) {
-		ns := schema.Quote(storage.BusinessNamespace)
+		ns := schema.Quote(f.options.Owned.Storage.BusinessNamespace)
 		rows := managedRows(t, db, "SELECT id,value FROM "+ns+".account")
 		if len(rows) != 1 || rows[0]["id"] != "shared" || rows[0]["value"] != replacement[0] {
 			t.Fatalf("cold business rows %v, want just %s", rows, replacement[0])
@@ -145,8 +151,8 @@ func testFactoryLogForkEngineExit(t *testing.T, engine string) {
 	o.Live.OnProgress = nil
 	for pass := 1; pass <= 2; pass++ {
 		o.OpenID = fmt.Sprintf("restart-%d", pass)
-		calls = nil
-		resumed := runtimeOpen(t, backend, o)
+		*calls = nil
+		resumed := runtimeOpen(t, f.backend, o)
 		var want []string
 		if pass == 1 {
 			// Reopening rewinds even the committed first Ping to the shared safe
@@ -171,8 +177,8 @@ func testFactoryLogForkEngineExit(t *testing.T, engine string) {
 			want = replacement
 		}
 		out, err := resumed.Run(ctx)
-		if err != nil || !out.Recovered || !out.Ready || !out.Completed || !slices.Equal(calls, want) {
-			t.Fatalf("restart %d result %+v, calls %v, want %v, err=%v", pass, out, calls, want, err)
+		if err != nil || !out.Recovered || !out.Ready || !out.Completed || !slices.Equal(*calls, want) {
+			t.Fatalf("restart %d result %+v, calls %v, want %v, err=%v", pass, out, *calls, want, err)
 		}
 		branches.checkFinal(t, ctx, resumed)
 		if err := resumed.Close(ctx); err != nil {

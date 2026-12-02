@@ -51,3 +51,9 @@ node_modules/.bin/vitest run --maxWorkers=1 --hookTimeout=45000 \
   src/sync-realtime/index.test.ts src/database/index.test.ts src/database/actions.test.ts \
   -t 'handleReorg\(|handleBlock\(\) block event with log factory$|crash recovery|revert\('
 ```
+
+## Recovery across independent writer processes
+
+The opt-in host trial uses the same fork, five receipt identities, cold row checks and replay assertions as the engine-exit test above. The writer emits a witness while it can read the first two replacement Pings together inside the second Ping's open transaction. The observer retains the trial ID, backend and writer's Linux boot ID. The writer saved the same identity on the test volume before opening the databases. The verifier starts fresh Anvil nodes with the fixed genesis time and compares their canonical hashes with the stored cursors before opening the Go writer. [Holder and verifier](../../../historical/factory_log_power_test.go) · [Operator instructions](../../../docs/USAGE.md#在主机重启前后核对双链恢复)
+
+The local rehearsal interrupted the dedicated PostgreSQL server with immediate shutdown and killed the holder's process group. For disk-backed PGlite it killed the process group containing the writer and both engines. A new process first read just the committed chain 202 Ping at height 2. It checked both height-2 cursors, rewound to the two genesis blocks, replayed all five Pings and reopened again with zero callbacks. PostgreSQL used `fsync=on` and `synchronous_commit=on` in the interrupted transaction. Each case also rejected a same-boot physical verification request and a witness containing a different writer boot ID. A physical power cut on the storage host remains outstanding. [Per-run results](host-rehearsal.json)
