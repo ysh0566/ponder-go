@@ -1755,6 +1755,31 @@ functions = append(functions, config.SourceIndexingFunction{
 
 双库 Omnichain 会把所有链的 `setup` 业务写入与初始检查点一起提交。若数据库引擎在初始化期间退出，先关闭失败的运行器。恢复原 PostgreSQL 数据目录，或重新打开原有的两个 PGlite 目录，保留相同的配置、业务命名空间与 `BuildID`，并使用新的 `OpenID`。事务提交前中断时，两条链的初始化回调会一起重跑。事务已提交时，回填从首个尚未处理的事件继续。[初始化事务与恢复测试](../parity/runs/native-omnichain-setup-engine/RESULT.md)
 
+### 在主机重启前后核对双链恢复
+
+这个验收用例使用两个本地 Anvil 节点，让两条链同时分叉。当第二个替换日志已写入业务事务、尚未提交时，写入器向标准输出打印 `PONDER_POWER_HELD` 并等待。中断由独立观察机记录。要测试真实掉电，写入进程、数据库和待验收的持久卷须位于本次实验用的物理主机上。保存观察机上的输出和对应的电源控制器记录。
+
+从同一份仓库检出编译前后两次运行共用的程序。使用 Linux、Go 1.25 和 PATH 上的 Anvil 1.8.5。测试 PGlite 时，先在仓库根目录执行 `npm install --no-save --package-lock=false @electric-sql/pglite@0.2.13` 安装 Node.js 驱动。下例中 `/mnt/ponder-trials` 是已存在的测试卷目录。记录生成的路径，重启后沿用它。
+
+```sh
+go test -c -tags='simulation hostrecovery' -o ./power-recovery.test ./historical
+trial_id=$(openssl rand -hex 8)
+export PONDER_POWER_ROOT="/mnt/ponder-trials/ponder-power-$trial_id"
+export PONDER_POWER_BACKEND=pglite
+PONDER_POWER_PHASE=hold ./power-recovery.test -test.v -test.run='^TestFactoryLogHostRecovery$'
+```
+
+实验目录由写入器独占创建，PGlite 的业务库和同步库分别位于其中的 `business` 和 `sync`。验证 PostgreSQL 时，另取新的试验编号，设置 `PONDER_POWER_BACKEND=postgres`，在测试集群创建名为 `ponder_power_$trial_id` 的专用数据库，用 `PONDER_TEST_POSTGRES` 指定连接串。写入器会检查实际事务的 `fsync` 和 `synchronous_commit` 均为 `on`。
+
+观察机收到 `PONDER_POWER_HELD` 后，记下其后的完整值，在五分钟的用例时限内实施计划好的中断。恢复同一数据卷和数据库后，设置原来的环境变量，在仓库目录启动验证程序。把下面的占位内容换成观察机记录的值。
+
+```sh
+export PONDER_POWER_WITNESS='<试验编号/数据库类型/写入时的内核启动编号>'
+PONDER_POWER_PHASE=verify ./power-recovery.test -test.v -test.run='^TestFactoryLogHostRecovery$'
+```
+
+`verify` 核对持久卷上的试验标记与观察记录，并要求主机启动编号已改变。供电中断的依据是观察机的电源记录。演练进程中断时，PostgreSQL 用例立即停止专用实例和写入器，再从原数据目录启动数据库。PGlite 用例同时结束写入器及其业务、同步引擎进程。用 `PONDER_POWER_PHASE=rehearse` 启动验证。恢复程序会先用独立连接读取上次提交的业务行、两条链的检查点、块哈希和父哈希，再打开写入器。第一次打开应回到共同安全点，按顺序重放五条日志。第二次打开应执行零次回调。成功恢复会推进原库，所以每次独立实验都要使用新编号。[恢复断言](../historical/omnichain_factory_log_engine_test.go) · [跨进程用例](../historical/factory_log_power_test.go)
+
 ### 双库 Isolated 按链回填
 
 需要将业务数据与同步缓存分开保存，并让各链独立维护记录时，在 Go 来源配置里将 `ordering` 设为 `string(schema.Isolated)`（配置值为 `experimental_isolated`）。为每个来源指定有限的结束高度。每张链上业务表都要把整数列 `chain_id`（Go 属性 `chainId`）放入主键。例如，两个网络可各自保存同一高度的记录。

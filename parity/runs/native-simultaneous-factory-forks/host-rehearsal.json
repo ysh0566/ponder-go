@@ -1,0 +1,67 @@
+{
+  "sourceSha256": {
+    "historical/factory_log_power_test.go": "4cf5be5af0daf4ecd474d2d3f87b9954240ac92bbffb323494a9806c50e65aeb",
+    "historical/omnichain_factory_log_engine_test.go": "b08b4726b59e4c28f8bce0adc6bbf3886667d11675fdd83c7fcabe0571c5bda8"
+  },
+  "physicalPowerLossObserved": false,
+  "rehearsals": [
+    {
+      "mode": "ordinary",
+      "backend": "postgres",
+      "fiveCanonicalCallbacksOnFirstRestart": true,
+      "callbacksOnSecondRestart": 0,
+      "sha256": {
+        "holder.log": "ce4ebda6070e8991698a9b1ef239acb7d843a21ecdeefe688dded8704ff16cd2",
+        "reader.log": "aa4de16264ed73ebe3963fcbcd5096c3b2d49e3d6155d291a5dce9b1a7c92f46",
+        "same-boot-negative.log": "db681a7360e110fb71c827c916f506b363aa0a06f515bd02e80310e6f1558237",
+        "wrong-witness-negative.log": "2087525feae555dced19ca997f81e19a88849bce291e61de3d2ff02d6363d10c"
+      }
+    },
+    {
+      "mode": "ordinary",
+      "backend": "pglite",
+      "fiveCanonicalCallbacksOnFirstRestart": true,
+      "callbacksOnSecondRestart": 0,
+      "sha256": {
+        "holder.log": "7b03f16c70e72fa500b23a1fdd0509db4528fa109142ba2a8fd3f7393f918abb",
+        "reader.log": "1d5f5cca95aacd21f66701666bbda1544a2c077b6fbfb84fdc44ebd82a076697",
+        "same-boot-negative.log": "db681a7360e110fb71c827c916f506b363aa0a06f515bd02e80310e6f1558237",
+        "wrong-witness-negative.log": "2087525feae555dced19ca997f81e19a88849bce291e61de3d2ff02d6363d10c"
+      }
+    },
+    {
+      "mode": "race",
+      "backend": "postgres",
+      "fiveCanonicalCallbacksOnFirstRestart": true,
+      "callbacksOnSecondRestart": 0,
+      "sha256": {
+        "holder.log": "603818206e36fd84b55ff95eec40bb2296b46a8a0f7627c6a0a48a31a4bb6a2b",
+        "reader.log": "6c19b649a573ba8b2480daf53f165dd071e822e362a5efd1cf13162718e23d25",
+        "same-boot-negative.log": "db681a7360e110fb71c827c916f506b363aa0a06f515bd02e80310e6f1558237",
+        "wrong-witness-negative.log": "2087525feae555dced19ca997f81e19a88849bce291e61de3d2ff02d6363d10c"
+      }
+    },
+    {
+      "mode": "race",
+      "backend": "pglite",
+      "fiveCanonicalCallbacksOnFirstRestart": true,
+      "callbacksOnSecondRestart": 0,
+      "sha256": {
+        "holder.log": "5150239d8b88f50b447d798b6cd0aa0db670eb33008921032c2ca273f829785a",
+        "reader.log": "a1a6b816eb8dc3403f5f5ea128d7c8ff2a286c98df24afc53b38d0709b7b3e00",
+        "same-boot-negative.log": "db681a7360e110fb71c827c916f506b363aa0a06f515bd02e80310e6f1558237",
+        "wrong-witness-negative.log": "2087525feae555dced19ca997f81e19a88849bce291e61de3d2ff02d6363d10c"
+      }
+    }
+  ],
+  "existingEngineExitTests": {
+    "ordinary": {
+      "leafTests": 3,
+      "sha256": "ddc497425e8cb0a13d29fbed155ebf2e7f61ec84e21b2aec61a1962ff3149a6e"
+    },
+    "race": {
+      "leafTests": 3,
+      "sha256": "a7f3bc838166425d2555ff582ddba5dbc9f4d34553f1eb944fd10444f9e6610c"
+    }
+  }
+}
