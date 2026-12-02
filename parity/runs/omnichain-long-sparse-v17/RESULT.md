@@ -56,3 +56,5 @@ The current sparse writer exit test covers PostgreSQL 14.24 and disk-backed PGli
 | 12,000, after activation | 32 | 32 | End of block 13,000 | 0 |
 
 Every recovery reaches readiness with both chains at the end of block 13,000. An ordinary run passed all six exits. An initial combined race run passed five exits. While reopening PGlite after the activation exit, its process was killed and the machine recorded an out-of-memory kill. After releasing temporary build artifacts, each of the six cases passed in its own race-enabled Go test process with no skips. The two selected upstream query-size controls passed on each engine and checked the transaction boundary and checkpoint encodings. [Reproduce the PGlite cases](../../../docs/USAGE.md#复现稀疏日志在回填中断后的恢复) · [Source controls](../../../tools/source-runtime-omnichain-sparse.test.ts)
+
+The business and sync directories from the killed process were also restored to their original paths. Both retained their original namespaces. Two successive owners reopened that same deployment. Each observed both end checkpoints at block 13,000, ran zero callbacks, and returned ready with all 32 business rows.
