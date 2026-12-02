@@ -569,6 +569,7 @@ func (c *historicalLiveCase) invoke(ctx context.Context, call historicalLiveRequ
 // Complete original bodies/hooks/inputs/assertions execute separately from the
 // independent native acquisition. Native type obligations still gate mappings.
 func TestUpstreamSourceHistorical(t *testing.T) {
+	const evidenceRoot = "parity/runs/history-m33"
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -628,7 +629,7 @@ func TestUpstreamSourceHistorical(t *testing.T) {
 					if len(states) != expected {
 						t.Fatal("missing complete original historical inventory")
 					}
-					directory, err := os.MkdirTemp(root+"/parity/runs/history-m33", "live-"+dialect+"-"+kind+"-")
+					directory, err := os.MkdirTemp(filepath.Join(root, evidenceRoot), "live-"+dialect+"-"+kind+"-")
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -759,7 +760,8 @@ func TestUpstreamSourceHistorical(t *testing.T) {
 						w.WriteHeader(http.StatusNoContent)
 					}))
 					defer server.Close()
-					command := exec.CommandContext(ctx, "node", root+"/tools/source-historical-original.mjs", "--backend="+dialect, "--kind="+kind, "--output="+directory)
+					relativeDirectory := filepath.Join(evidenceRoot, filepath.Base(directory))
+					command := exec.CommandContext(ctx, "node", root+"/tools/source-historical-original.mjs", "--backend="+dialect, "--kind="+kind, "--output="+relativeDirectory)
 					command.Dir = root
 					command.Env = append(os.Environ(), "PONDER_HISTORICAL_ENDPOINT="+server.URL, "PONDER_PORT_ROOT="+root)
 					output, runErr := command.CombinedOutput()
