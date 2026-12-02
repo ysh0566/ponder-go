@@ -15,6 +15,27 @@ The source registry, ordering, indexed topics, account directions and trace filt
 
 The three Ethereum contract calls remain present throughout. Optimism contributes a durable scan head and no business checkpoint. After reopening, the writer emits one Base callback with the original event ID. Its receipt and log return, and empty Base block 10,500,063 advances the final cursor. The native comparison checks every column and the callback identities on each chain. A temporary negative control suppressed the event's transaction receipt only after reopening. The restored comparison then found zero receipt rows against the expected one.
 
+## Interrupted mint replay
+
+On the first restart from the empty Base branch, the Go handler processes the mint at height 10,500,062. Before returning, it joins the block, transaction, receipt, log and business checkpoint on the mint's identity. The query sees all five rows in the event transaction. A division-by-zero SQL statement then fails that transaction. [Go test](../../../historical/simulation_super_assessment_live_fork_test.go) · [Base mint transaction](https://basescan.org/tx/0xb1963367e17b976b33a8cc145a3a3012d92b67221ce269b51f1cab0701d9a380)
+
+After closing the writer, a fresh connection reads the same ten business rows as on the empty branch. All three Ethereum traces are present. The Base cursor points to the mint's parent at 10,500,061, the other two cursors match their recorded heads, and the deployment reports one recovery with serving disabled. On the next open, only the Base mint callback runs again. The six tables match all 15 canonical rows and the last Base block advances the cursor to 10,500,063. [Upstream row and callback snapshots](../../simulation/super-assessment/live-fork.json)
+
+Both the original fork and interrupted replay passed on PostgreSQL 14.24 and disk-backed PGlite 0.2.13 in ordinary and race modes. The interrupted replay alone produced the following test durations.
+
+| Mode | PostgreSQL | PGlite |
+| --- | ---: | ---: |
+| Ordinary | 10.20 s | 46.52 s |
+| Race | 43.07 s | 93.89 s |
+
+A PostgreSQL negative control deliberately expected the canonical rows immediately after the interrupted replay. It failed on the business checkpoint table, which contained one row where the altered expectation required two.
+
+```sh
+export PONDER_M44_TEST_ROOT="$(mktemp -d)"
+go test -tags simulation -p 1 -count=1 -timeout=30m -run '^TestSimulationSuperAssessment(LiveFork|ReplayWriteFailure)$' ./historical
+go test -race -tags simulation -p 1 -count=1 -timeout=30m -run '^TestSimulationSuperAssessment(LiveFork|ReplayWriteFailure)$' ./historical
+```
+
 ## Chain data
 
 Five full canonical blocks contain 127 transactions, with one predecessor header per chain. Ethereum has a complete trace root for each of its 72 transactions. All 127 receipts were checked against the corresponding transaction hashes and positions. Hash-scoped contract logs on Base and Ethereum were cross-checked against the receipts. The capture stores all eight logs at the selected contract addresses so the live RPC can filter topics at the requested positions. The original handlers select one Base log. A fresh second pass produced the same compressed bytes. Optimism returned an empty RPC result for a block receipt request on the first recapture attempt; retrying against the same endpoint returned the recorded receipts.

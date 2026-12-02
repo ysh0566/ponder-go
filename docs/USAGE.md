@@ -2217,12 +2217,14 @@ go test -tags 'simulation superassessmentarchive' -p 1 -count=1 -timeout=2h -v -
 
 ```sh
 export PONDER_M44_TEST_ROOT="$(mktemp -d)"
-go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationSuperAssessmentLiveFork$' ./historical
+go test -tags simulation -p 1 -count=1 -timeout=30m -v -run '^TestSimulationSuperAssessment(LiveFork|ReplayWriteFailure)$' ./historical
 ```
 
 Base 第 10,500,062 块中有一条符合种子过滤条件的铸造日志。Ethereum 对照块触发三次合约调用，Optimism 对照块没有匹配事件。测试让第一次获取 Base 替换链头返回 HTTP 503。重试后，空分支会撤销 Base 的业务检查点、区块、交易、回执和日志各一行。此时另开数据库连接，仍应读到 Ethereum 的三条调用轨迹。
 
 恢复原链并重启索引器后，Base 铸造回调只重放一次，六张表从 10 行恢复到 15 行。最后一个 Base 空块把扫描位置推进到 10,500,063。测试分别检查三个扫描位置及各链的业务检查点。[链上输入、六表结果与复现命令](../parity/runs/native-super-assessment-live-fork/RESULT.md)
+
+`ReplayWriteFailure` 还会在恢复主链时，让 Base 回调在同一事务里读回刚写入的五行，然后触发 SQL 错误。关闭索引器后从新连接查询，六张表应合计 10 行，Base 扫描位置应停在父块 10,500,061。再次打开同一部署，只有 Base 铸造回调需要重试，六张表应恢复到 15 行。[写入中断后的逐表检查](../parity/runs/native-super-assessment-live-fork/RESULT.md#interrupted-mint-replay)
 
 ## 复现 The Compact 历史对账
 
