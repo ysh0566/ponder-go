@@ -1,6 +1,6 @@
 # Runtime and module support
 
-This matrix covers writing and running a new Go indexer against the behavior of Ponder 0.18.2 at `17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334`. Go projects use the current database formats. The remaining release checks cover the Go test suite, recovery under additional failures and startup timing across the full benchmark ranges. [Go quick start](USAGE.md#用于自己的项目) · [Release checklist](../README.md#原生-go-索引器还缺什么)
+This matrix covers writing and running a new Go indexer against the behavior of Ponder 0.18.2 at `17c6d5ba0648c1a29bcb74c7d4c56733a4ec5334`. Go projects use the current database formats. The remaining release checks cover recovery after physical power loss and startup timing across both full benchmark ranges. [Go quick start](USAGE.md#用于自己的项目) · [Release checklist](../README.md#原生-go-索引器还缺什么)
 
 | Module / mode | Verified selected behavior | Remaining scope |
 | --- | --- | --- |

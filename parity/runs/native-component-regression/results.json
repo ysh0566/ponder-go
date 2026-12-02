@@ -4,15 +4,12 @@
     "ordinary",
     "race"
   ],
-  "pendingFullPackageResults": [
-    "historical",
-    "store"
-  ],
+  "pendingFullPackageResults": [],
   "perMode": {
-    "topLevelTests": 479,
-    "passedLeaves": 3452,
+    "topLevelTests": 959,
+    "passedLeaves": 5831,
     "skippedLeaves": 17,
-    "packagesWithTests": 24,
+    "packagesWithTests": 26,
     "packagesWithoutTests": 27
   },
   "packages": {
@@ -123,6 +120,16 @@
       "passedLeaves": 108,
       "skippedLeaves": 0,
       "leafOutcomesSha256": "db89d506e3cb599de3d84eb560c3717660bcb0d71663a4be7a899855f14663c7"
+    },
+    "historical": {
+      "topLevelTests": 203,
+      "passedLeaves": 959,
+      "skippedLeaves": 0,
+      "leafOutcomesSha256": "08e79bfe59d9d13ba51fd6e952e0944bf79e3d40fef2661fc71f97f131d52ac1",
+      "evidence": {
+        "ordinary": "historical-ordinary.json",
+        "race": "historical-race.json"
+      }
     },
     "indexing": {
       "topLevelTests": 104,
@@ -237,6 +244,30 @@
       "passedLeaves": 79,
       "skippedLeaves": 0,
       "leafOutcomesSha256": "b5064acaa9493fd15c9a8cc40241e3bb70f308630a3bde6de15c159ba5b07cb5"
+    },
+    "store": {
+      "topLevelTests": 277,
+      "passedLeaves": 1420,
+      "skippedLeaves": 0,
+      "leafOutcomesSha256": "20d36dfd31b1a9d889acc7dc0a3087d315bc965623235ec3728074ac7d736b1c",
+      "baselineOutcomes": {
+        "passedLeaves": 1414,
+        "failedLeaves": [
+          "TestManagedLiveBatchPostgres/commit/after_commit",
+          "TestManagedLiveBatchPostgres/commit/after_commit_receipt_change",
+          "TestManagedLiveBatchPostgres/commit/after_commit_session_lock_loss",
+          "TestManagedLiveBatchPostgres/commit/before_commit",
+          "TestManagedLiveBatchPostgres/commit/readback_failure",
+          "TestManagedLivePostgresOpenCommitReadback/after_commit"
+        ],
+        "leafOutcomesSha256": "d6a5a3b789c7fb697b89cbb9b79e7bba3ccb02d1a002c9f3e2fb3963bde20d91"
+      },
+      "correctedTestRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+      "controlPoolTestRevision": "61254237e61c306c35a9df509d41105cd212b616",
+      "evidence": {
+        "ordinary": "store-ordinary.json",
+        "race": "store-race.json"
+      }
     },
     "third_party/graphqlgo": {
       "topLevelTests": 0,
