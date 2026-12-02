@@ -140,6 +140,7 @@ func sourceLiveQueryRange(state *sourceLiveCase) error {
 // results continue to serve its assertions. Mapping/type/runtime acceptance is
 // separately gated; this test alone does not grant source credit.
 func TestUpstreamSourceSyncStore(t *testing.T) {
+	const evidenceRoot = "parity/runs/sync-store-m32"
 	root, e := filepath.Abs("..")
 	if e != nil {
 		t.Fatal(e)
@@ -188,7 +189,7 @@ func TestUpstreamSourceSyncStore(t *testing.T) {
 			var active *sourceLiveCase
 			typesStarted, typesFinished, backendClosedBeforeTypes := false, false, false
 			typesRun := map[string]bool{}
-			directory, e := os.MkdirTemp(filepath.Join(root, "parity/runs/sync-store-m32"), "live-")
+			directory, e := os.MkdirTemp(filepath.Join(root, evidenceRoot), "live-")
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -438,7 +439,8 @@ func TestUpstreamSourceSyncStore(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			}))
 			defer server.Close()
-			command := exec.CommandContext(ctx, "node", filepath.Join(root, "tools/source-sync-original.mjs"), "--backend="+dialect, "--output="+directory)
+			relativeDirectory := filepath.Join(evidenceRoot, filepath.Base(directory))
+			command := exec.CommandContext(ctx, "node", filepath.Join(root, "tools/source-sync-original.mjs"), "--backend="+dialect, "--output="+relativeDirectory)
 			command.Dir = root
 			command.Env = append(os.Environ(), "PONDER_SOURCE_SYNC_ENDPOINT="+server.URL, "PONDER_PORT_ROOT="+root)
 			output, e := command.CombinedOutput()

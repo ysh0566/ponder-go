@@ -392,6 +392,7 @@ func (c *realtimeLiveCase) call(ctx context.Context, call realtimeLiveCall) erro
 	return nil
 }
 func TestUpstreamSourceRealtime(t *testing.T) {
+	const evidenceRoot = "parity/runs/realtime-m34"
 	if os.Getenv("PONDER_TEST_POSTGRES") == "" {
 		t.Skip("requires explicit task PostgreSQL plus original PGlite companion")
 	}
@@ -416,7 +417,7 @@ func TestUpstreamSourceRealtime(t *testing.T) {
 	}
 	for _, backend := range []string{"postgres", "pglite"} {
 		t.Run(backend, func(t *testing.T) {
-			base := filepath.Join(root, "parity/runs/realtime-m34")
+			base := filepath.Join(root, evidenceRoot)
 			if err := os.MkdirAll(base, 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -502,7 +503,8 @@ func TestUpstreamSourceRealtime(t *testing.T) {
 				w.WriteHeader(200)
 			})
 			server := httptest.NewServer(mux)
-			command := exec.Command("node", "tools/source-realtime-original.mjs", "--backend="+backend, "--output="+directory)
+			relativeDirectory := filepath.Join(evidenceRoot, filepath.Base(directory))
+			command := exec.Command("node", "tools/source-realtime-original.mjs", "--backend="+backend, "--output="+relativeDirectory)
 			command.Dir = root
 			command.Env = append(os.Environ(), "PONDER_REALTIME_ENDPOINT="+server.URL)
 			driver, err := os.Create(filepath.Join(directory, "driver.txt"))
