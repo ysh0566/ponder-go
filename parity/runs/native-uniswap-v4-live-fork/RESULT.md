@@ -33,3 +33,25 @@ go vet -tags simulation -p 1 ./...
 ```
 
 The ordinary and race runs also checked the original 753-block history, including all 3 pools and 1,016 swaps. The upstream oracle regenerated and independently reproduced the checked-in fixtures. All 55 packages in the simulation build compiled and vet passed. One local Go overlay restricted rollback to records from the chain reporting the fork. The indexer stopped on a regressed event checkpoint before it could publish the empty branch. A second overlay changed the swap fee and failed the row comparison. The module-wide ordinary and race executions for the production tree at `c31269b4` are tracked separately.
+
+## Interrupted swap replay
+
+On the restored Base branch, the first Swap and the Initialize callback in block 30,750,902 commit in order. After inserting the second swap at transaction index 161, log index 297, the callback runs `SELECT 1 / 0` in the same transaction. The Go writer returns SQLSTATE `22012` before reporting readiness. Reopening the database finds the canonical block hash and the Initialize checkpoint at transaction index 117, log index 234. The two tables exactly match the pinned application’s handlers run through that checkpoint on a separate PostgreSQL database. [Reference snapshot](../../simulation/uniswap-v4/replay-interruption.json.gz) · [Original-handler comparison](../../simulation/uniswap-v4/oracle.test.mjs)
+
+| Observation | Pools | Swaps |
+| --- | ---: | ---: |
+| Cold reopen on the empty branch | 0 | 17 |
+| Cold reopen after the failed Base swap | 1 | 18 |
+| Restart and catch up to the initial heads | 1 | 32 |
+| Finish all three ranges | 1 | 40 |
+
+After restarting, the first of the 14 remaining callbacks in the restored interval is the failed Base Swap. The ordered ID digest includes later callbacks on Ethereum and Optimism. The final eight callbacks and all three final checkpoints match the uninterrupted run. A PostgreSQL negative control deliberately omitted the retried insert while still recording its callback ID. Comparing the restored tables detected 31 swaps where the original handlers produced 32.
+
+Use the same disposable databases and upstream fixture setup as above. The reference runner also verifies the interrupted snapshot.
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=20m -run '^TestSimulationUniswapV4ReplayWriteFailure$' ./runtime
+go test -race -tags simulation -p 1 -count=1 -timeout=20m -run '^TestSimulationUniswapV4ReplayWriteFailure$' ./runtime
+```
+
+The interrupted and uninterrupted cases passed on PostgreSQL 14.24 and disk-backed PGlite 0.2.13 with Go 1.25.11 in both ordinary and race builds. All 57 packages in the simulation build passed `go vet`.

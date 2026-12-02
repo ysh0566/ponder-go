@@ -55,8 +55,8 @@ test("compare both uniswap-v4 tables with the original indexing store", async ()
     return tables;
   });
   const tables = await writeTables(events);
-  const fork = await liveFork(capture, events, seedrandom, writeTables);
-  for (const [name, expected] of [["tables", tables], ["live-fork", fork]]) {
+  const { fork, interruption } = await liveFork(capture, events, seedrandom, writeTables);
+  for (const [name, expected] of [["tables", tables], ["live-fork", fork], ["replay-interruption", interruption]]) {
     const file = path.join(here, name + ".json.gz");
     if (process.env.PONDER_WRITE_REFERENCE === "1") {
       fs.writeFileSync(file, gzipSync(JSON.stringify(expected), { level: 9 }));

@@ -25,15 +25,24 @@ type v4ForkRange struct {
 	Start, End, FinalHead, InitialHead, InitialProgress, EmptyProgress uint64
 }
 
+type v4CallbackOrder struct {
+	Count  int
+	SHA256 string
+}
+
 type v4Fork struct {
 	Ranges                   map[string]v4ForkRange
 	Window                   uint64
 	CanonicalHash, EmptyHash string
-	Callbacks                map[string]struct {
-		Count  int
-		SHA256 string
-	}
-	Snapshots map[string]map[string][]map[string]any
+	Callbacks                map[string]v4CallbackOrder
+	Snapshots                map[string]map[string][]map[string]any
+}
+
+type v4ReplayInterruption struct {
+	Failed    string
+	Committed []string
+	Resumed   v4CallbackOrder
+	Tables    map[string][]map[string]any
 }
 
 type v4Stage struct {
@@ -43,6 +52,20 @@ type v4Stage struct {
 }
 
 func TestSimulationUniswapV4LiveFork(t *testing.T) {
+	testV4Fork(t, nil)
+}
+
+func TestSimulationUniswapV4ReplayWriteFailure(t *testing.T) {
+	var interruption v4ReplayInterruption
+	readSimulationGzip(t, filepath.Join("..", "parity", "simulation", "uniswap-v4", "replay-interruption.json.gz"), &interruption)
+	if len(interruption.Committed) != 2 || interruption.Failed <= interruption.Committed[1] || interruption.Resumed.Count == 0 {
+		t.Fatal("expected a swap and pool creation before the interrupted Base swap")
+	}
+	testV4Fork(t, &interruption)
+}
+
+func testV4Fork(t *testing.T, interruption *v4ReplayInterruption) {
+	t.Helper()
 	f := readV4Simulation(t)
 	var fork v4Fork
 	readSimulationGzip(t, filepath.Join("..", "parity", "simulation", "uniswap-v4", "live-fork.json.gz"), &fork)
@@ -91,6 +114,11 @@ func TestSimulationUniswapV4LiveFork(t *testing.T) {
 	}
 	restored := initial
 	restored.name = "restored"
+	resumed := initial
+	resumed.name = "resumed"
+	if interruption != nil {
+		fork.Callbacks[resumed.name] = interruption.Resumed
+	}
 
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
@@ -126,20 +154,84 @@ func TestSimulationUniswapV4LiveFork(t *testing.T) {
 			}
 			db = open()
 			empty.check(t, db, fork)
-			runV4Stages(t, project, db, nodes, fork, &active, []*v4Stage{&restored, &finish}, false)
+			if interruption == nil {
+				runV4Stages(t, project, db, nodes, fork, &active, []*v4Stage{&restored, &finish}, false)
+				return
+			}
+			active.Store(&restored)
+			interruption.failSwap(t, project, db, nodes)
+			db = open()
+			interruption.checkReopened(t, db, fork)
+			runV4Stages(t, project, db, nodes, fork, &active, []*v4Stage{&resumed, &finish}, false)
 		})
 	}
 }
 
-func (s *v4Stage) check(t *testing.T, db *store.Store, fork v4Fork) {
+func (s v4ReplayInterruption) failSwap(t *testing.T, project *config.SourceConfiguration, db *store.Store, nodes map[string]rpc.TransportFunc) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var committed []string
+	failed := false
+	handler := func(ctx context.Context, c *Context) error {
+		if err := simulationPoolManager(ctx, c); err != nil {
+			return err
+		}
+		if c.Event.ID == s.Failed {
+			if c.Chain.ID != 8453 || c.Event.Name != "PoolManager:Swap" {
+				return fmt.Errorf("unexpected interrupted callback %s on chain %d", c.Event.Name, c.Chain.ID)
+			}
+			failed = true
+			_, err := c.DB.SQL(ctx, "SELECT 1 / 0")
+			return err
+		}
+		committed = append(committed, c.Event.ID)
+		return nil
+	}
+	indexer, err := NewSourceIndexer(ctx, project, config.SourceBuildOptions{RPCTransports: nodes}, v4Callbacks(handler), db, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = indexer.RunIndexing(ctx, func(ready bool) {
+		if ready {
+			t.Error("indexer became ready before the interrupted swap committed")
+			cancel()
+		}
+	})
+	var dbError interface{ SQLState() string }
+	if !failed || !errors.As(err, &dbError) || dbError.SQLState() != "22012" || !slices.Equal(committed, s.Committed) {
+		t.Fatalf("interrupted swap %s, completed callbacks %v, error %v", s.Failed, committed, err)
+	}
+}
+
+func (s v4ReplayInterruption) checkReopened(t *testing.T, db *store.Store, fork v4Fork) {
+	t.Helper()
+	checkV4Tables(t, db, s.Tables)
+	height := fork.Ranges["base"].EmptyProgress
+	block, err := db.SyncedBlock(t.Context(), 8453, height)
+	if err != nil || block == nil || block.Hash != fork.CanonicalHash {
+		t.Fatalf("expected restored canonical Base block %d, got %v: %v", height, block, err)
+	}
+	progress, err := db.ChainProgress(t.Context(), 8453)
+	if err != nil || progress != s.Committed[len(s.Committed)-1] {
+		t.Fatalf("Base checkpoint after failed swap is %q, want last committed callback: %v", progress, err)
+	}
+}
+
+func checkV4Tables(t *testing.T, db *store.Store, want map[string][]map[string]any) {
 	t.Helper()
 	for _, table := range []string{"pool", "swap"} {
 		rows, err := db.Read(t.Context(), table)
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareSimulationRows(t, table, rows.Rows, fork.Snapshots[s.snapshot][table])
+		compareSimulationRows(t, table, rows.Rows, want[table])
 	}
+}
+
+func (s *v4Stage) check(t *testing.T, db *store.Store, fork v4Fork) {
+	t.Helper()
+	checkV4Tables(t, db, fork.Snapshots[s.snapshot])
 	for _, n := range v4Networks {
 		b := s.progress[n.name]
 		h, e1 := Number(b.Number)

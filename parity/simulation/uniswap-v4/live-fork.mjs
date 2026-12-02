@@ -41,11 +41,25 @@ export async function liveFork(capture, events, seedrandom, writeTables) {
   assert.ok(initial.length > empty.length && selected.length > initial.length);
   assert.equal(new Set(selected.map((e) => e.chain.id)).size, 3);
   assert.ok(initial.some((e) => e.time > time && e.chain.id !== 8453), "expect peer writes on displaced suffix");
-  return {
+  const restored = initial.filter(afterParent);
+  const fork = {
     ranges, window, canonicalHash: sibling.hash,
     emptyHash: "0x" + createHash("sha256").update(seed + ":" + sibling.hash).digest("hex"),
     callbacks: { initial: callbacks(initial), empty: callbacks(empty.filter(afterParent)),
-      restored: callbacks(initial.filter(afterParent)), finish: callbacks(selected.filter((e) => e.time > cut)) },
+      restored: callbacks(restored), finish: callbacks(selected.filter((e) => e.time > cut)) },
     snapshots: { initial: await writeTables(initial), empty: await writeTables(empty), finish: await writeTables(selected) },
   };
+  const swaps = restored.filter((e) => e.time === time && e.chain.id === 8453 && e.decoded.eventName === "Swap");
+  const failed = swaps[1];
+  assert.ok(failed, "need a second Swap in the restored Base block");
+  const split = restored.indexOf(failed);
+  const committed = restored.slice(0, split);
+  assert.deepEqual(committed.map((e) => [e.chain.id, e.decoded.eventName]), [[8453, "Swap"], [8453, "Initialize"]]);
+  const resumed = restored.slice(split);
+  assert.equal(new Set(resumed.map((e) => e.chain.id)).size, 3);
+  const interruption = {
+    failed: failed.id, committed: committed.map((e) => e.id), resumed: callbacks(resumed),
+    tables: await writeTables(initial.filter((e) => e.id < failed.id)),
+  };
+  return { fork, interruption };
 }
