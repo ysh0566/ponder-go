@@ -431,6 +431,16 @@ python3 parity/simulation/benchmarks/ready.py --port 42079 --timeout 3600 -- \
 
 比较预热后的历史回填时，每轮都应给目标部署准备相同的同步缓存，并查验各业务表的行数为零。两端使用相同的区块范围、节点响应和 PostgreSQL 设置。计时后按主键核对各业务表的行数和内容。[Go 缓存预热](#为新部署复用已确认的静态日志缓存) · [两套程序的对照记录](../parity/runs/native-paired-benchmark-startup/RESULT.md)
 
+仓库提供了 rETH 和 Uniswap V4 的 Go 基准程序。先将 `PGDATABASE` 设为专用测试数据库名，通过 libpq 的 `PGHOST`、`PGPORT`、`PGUSER` 和认证设置连接该库，并确保 `psql` 在 `PATH` 中。rETH 从 `PONDER_RPC_URL_1` 读取以太坊历史数据。Uniswap V4 还需要 `PONDER_RPC_URL_130`、`PONDER_RPC_URL_10` 和 `PONDER_RPC_URL_8453`。可使用能返回相应高度日志及完整交易区块的自建节点。下面先用八个真实区块运行 rETH。
+
+```sh
+bench=parity/simulation/benchmarks
+go build -o bin/benchmark-writer "$bench/writer.go"
+python3 "$bench/trial.py" reth --excerpt --writer ./bin/benchmark-writer --port 42079 --timeout 300
+```
+
+去掉 `--excerpt` 会运行 rETH 的全部 4,600,001 个区块。把工作负载改为 `uniswap` 会运行四条链的 24,300,004 个区块。按数据量调整 `--timeout`，它只限制计时阶段。程序先在独立部署中预热日志缓存，再把覆盖区间复制给新的目标部署。确认每个回调的缓存覆盖整个区间且所有业务表为空后，才启动计时。逐表对账通过后，输出包含区间、耗时、摘要以及两个部署的命名空间。再次运行时可用 `--donor` 传入上次输出的缓存来源，每轮都会创建新的目标。数据保留在指定的测试库中供复查。[Go 基准程序](../parity/simulation/benchmarks/writer.go) · [运行脚本](../parity/simulation/benchmarks/trial.py)
+
 对于完整的 rETH 和 Uniswap V4 基准，仓库已保存每条链、每张业务表的预期行数和 SHA-256。目标部署跑到结束高度后，把 `PGHOST`、`PGPORT`、`PGDATABASE` 和 `PGUSER` 指向本轮 PostgreSQL 测试库，通过 libpq 配置认证，再执行下面的命令。脚本在同一个只读事务中核对所有业务表，有差异时返回非零退出码并列出对应的链和表。[预期结果与复现方法](../parity/runs/native-benchmark-reference-rows/RESULT.md)
 
 ```sh

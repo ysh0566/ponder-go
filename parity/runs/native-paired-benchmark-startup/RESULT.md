@@ -18,6 +18,18 @@ The rETH ranges produced six accounts, one allowance, four transfers and one app
 
 ## Reproduce the timing
 
+For a Go trial, compile the repository's benchmark writer once. Set the libpq connection variables for a disposable PostgreSQL database, including an explicit database name in `PGDATABASE`, and put `psql` on `PATH`. Supply archive HTTP RPC URLs in `PONDER_RPC_URL_1` for rETH and `PONDER_RPC_URL_{1,130,10,8453}` for Uniswap. Each node must return historical logs and blocks with full transactions.
+
+```sh
+bench=parity/simulation/benchmarks
+go build -o bin/benchmark-writer "$bench/writer.go"
+python3 "$bench/trial.py" reth --writer ./bin/benchmark-writer --port 42079 --timeout 86400
+```
+
+Choose `uniswap` for the four-chain workload. Add `--excerpt` for the recorded small ranges. Preparation, schema checks, shutdown and SQL verification run outside the timed interval. A successful report identifies the interval, elapsed time, donor, new target schema and verified business-table digests. The donor and target remain in the disposable database for inspection. Pass the reported `--donor` to reuse its cache for another trial with the same workload and range. [Native writer](../../simulation/benchmarks/writer.go) · [Trial runner](../../simulation/benchmarks/trial.py) · [Full-range expected rows](../native-benchmark-reference-rows/results.json)
+
+The repository writer passed both excerpts on PostgreSQL 14.24 with Go 1.25.11 in ordinary and race builds. Each second trial reused its donor and acquired a new target. All four runs matched the recorded table digests. Separate controls rejected a missing donor, a Unichain endpoint reporting Ethereum's chain ID, and a donor with the rETH approval fragment removed. Checking either excerpt against the full-range reference also failed as expected. The complete input bounds and registered event ABIs were checked against the pinned upstream apps.
+
 Prepare the chain fixtures and empty business tables as described above. Build the writer before the timed run and configure it to listen on an unused loopback port. Run each implementation three times, creating a new target for each trial. For an existing Go project, the usage guide also shows how to include the CLI build step in the measurement. [CLI example](../../../docs/USAGE.md#测量索引器启动到就绪的时间)
 
 ```sh
