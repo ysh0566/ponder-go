@@ -2192,6 +2192,14 @@ go test -tags simulation -p 1 -count=1 -timeout=12m -v -run '^TestSimulationUnis
 
 测试启动生成的 Go 项目，用两个主网池的原始事件参数在本地节点制造两块分叉。被替换的分支创建过第二个池。新区块在重新创建该池前就发出一条 Flash，索引器应忽略它，并从两张累计金额表中撤销旧分支的记录。测试还会让替换高度的一次 RPC 读取失败，在该分支停止并重新启动写入进程，再核对该池重新创建后的借出和支付金额。[分叉过程与四份快照](../parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md)
 
+要检查替换分支上的还款写入失败时是否留下部分借款记录，执行以下命令。测试使用同一个生成的 Go 项目，在专用数据库上临时加一条只拒绝本次累计还款金额的约束。
+
+```sh
+go test -tags simulation -p 1 -count=1 -timeout=12m -v -run '^TestSimulationUniswapV3FlashReplayWriteFailure$' ./cmd/ponder
+```
+
+索引进程退出后，测试重新打开同一部署，逐行核对两张表和共同祖先的检查点。移除测试约束后再启动，索引器应补上替换分支的借款和还款，并在工厂重新发现第二个池后继续处理它的事件。[分叉高度与逐表结果](../parity/runs/native-uniswap-v3-flash-live-fork/RESULT.md#interrupted-replacement-payment)
+
 ## 复现 super-assessment 历史对账
 
 从仓库根目录运行下列命令。准备好 PGlite 驱动，并将 `PONDER_TEST_POSTGRES` 指向专用的测试数据库。Go 回放读取仓库内的链上记录。

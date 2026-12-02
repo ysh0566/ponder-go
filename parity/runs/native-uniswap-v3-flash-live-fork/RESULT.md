@@ -14,6 +14,16 @@ The published seed `uniswap-v3-flash-live-1` selected the two pools, the archive
 
 Each check reads all rows of both tables in a single SQL query and verifies the indexed height through the running application's HTTP status endpoint. This schedule uses a clean CLI shutdown on the replacement branch. Full-range production scheduling, other seeds and abrupt process or database termination during this application's replay remain open.
 
+## Interrupted replacement payment
+
+The generated Go project first reaches height 4 on the displaced branch. With the indexing process stopped, the test adds a database check constraint to its own `token_paid` table. The constraint rejects the replacement branch’s cumulative FRAX payment of 161988866409985395575643. The application’s regular handler updates both borrowed amounts before reaching the rejected repayment. The first header read at the seeded replacement height also encounters the scheduled HTTP 503. The test requires a retry of the header and an indexing process failure naming the database constraint. [Go handler](../../../cmd/ponder/scaffold/uniswap-v3-flash/handlers.go.tmpl) · [Seeded table values](../../simulation/project-uniswap-v3-flash/live-fork.json)
+
+Opening the stopped deployment on disk must recover both rows of each table as of the common ancestor at height 2. The test checks the stored block hash and end-of-block checkpoint, FRAX borrowing of 60602550897037617158947, FRAX payment of 30301275448518808580 and both DAI totals. The displaced USDC row must be gone. After removing the constraint, the CLI opens the same deployment. Both tables must match the reference at height 4 and again at height 6 after pool rediscovery. [Reproduction commands](../../../docs/USAGE.md#验证-flash-池的分叉与重启)
+
+A temporary PostgreSQL build omitted journal undo for `token_borrowed`. The CLI still encountered the repayment constraint. The cold table check caught the displaced USDC row and a FRAX borrowing total of 207619133340329225323827 instead of 60602550897037617158947. The payment table had returned to its expected values.
+
+The clean fork and the interrupted-payment fork each passed on PostgreSQL 14.24 and disk-backed PGlite 0.2.13 with Go 1.25.11, in ordinary and race-enabled builds. Both pinned reference cases passed. A separate decode of the archived Flash event words reproduced every row of both tables across the four branch snapshots.
+
 ## Verification
 
 Ordinary and race-enabled builds each passed the four live fork/reopen subtests and the two existing backend history comparisons. The historical comparison retained its original digest across all 318 callbacks and its 37 rows in each table. Both pinned upstream reference tests passed. In a negative control, a temporary Go overlay bypassed the persisted-tip hash comparison. The service still reported height 4 but retained the USDC row in both tables. Its FRAX borrowing total also remained 207619133340329225323827 instead of the replacement's 222561116031574493926010. The new test failed on that mismatch.
@@ -23,8 +33,8 @@ Ordinary and race-enabled builds each passed the four live fork/reopen subtests 
 Run from the Go repository root with the pinned Anvil 1.8.5, a disposable PostgreSQL database in `PONDER_TEST_POSTGRES` and the installed PGlite driver. The live replay uses the checked-in archive and a local Anvil node. Set `PONDER_UPSTREAM` to the pinned checkout with its dependencies installed and use a test database role with `CREATEDB` for the original application comparison.
 
 ```sh
-go test -tags simulation -p 1 -count=1 -timeout=24m -v -run '^TestSimulationUniswapV3Flash(LiveFork)?$' ./cmd/ponder
-go test -race -tags simulation -p 1 -count=1 -timeout=24m -v -run '^TestSimulationUniswapV3Flash(LiveFork)?$' ./cmd/ponder
+go test -tags simulation -p 1 -count=1 -timeout=24m -v -run '^TestSimulationUniswapV3Flash(LiveFork|ReplayWriteFailure)?$' ./cmd/ponder
+go test -race -tags simulation -p 1 -count=1 -timeout=24m -v -run '^TestSimulationUniswapV3Flash(LiveFork|ReplayWriteFailure)?$' ./cmd/ponder
 "$PONDER_UPSTREAM/packages/core/node_modules/.bin/vitest" run --config parity/simulation/project-uniswap-v3-flash/oracle.config.mjs --configLoader native
 go test -tags simulation -p 1 -run '^$' ./...
 go vet -tags simulation -p 1 ./...
