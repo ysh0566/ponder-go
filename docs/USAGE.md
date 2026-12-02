@@ -1524,6 +1524,8 @@ options.Live = &historical.RuntimeLiveOptions{
 
 两条链在同一次轮询前都发生分叉时，运行器会按各链新分支的工厂日志恢复子地址。业务处理函数通过回调事务写入共享数据即可。测试中两条链从同一祖先高度分叉，新分支分别在第 3 块和第 2 块注册子地址。两种数据库都按链与区块的实际交易回执重建了共享业务行。[双链同时分叉与冷重启](../parity/runs/native-simultaneous-factory-forks/RESULT.md)
 
+如果数据库在两条新分支的工厂日志重放期间退出，恢复原有业务库与同步库，沿用 `BuildID` 并使用新的 `OpenID`。数据库刚恢复时能读到的日志，可能仍在两条链共同的安全检查点之后。实测中，链 202 的第一条新日志已提交，链 101 的下一条日志仍在事务内。重新打开索引器时，运行器撤销了第一条日志的写入，随后按顺序重放全部五条新日志。对外提供查询前，等待 `Ready` 返回 `true`。[三个数据库中断位置与两次重启](../parity/runs/native-simultaneous-factory-forks/RESULT.md#database-exit-during-log-replay)
+
 #### 自行提交多链 Omnichain 实时区块
 
 自行管理事件流的 Go 应用可以使用 `store.OpenManagedLiveRuntimePostgres` 或 `store.OpenManagedLiveRuntimePGlite`，将存储排序设为 `schema.Omnichain`，并启用 `Continuous` 与 `SourceCheckpoints`。调用方需要取得每条参与链的进度，确定哪些完整区块可以按全局检查点提交。存储层会在执行回调前拒绝乱序批次和迟到的区块。

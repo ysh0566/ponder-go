@@ -89,11 +89,16 @@ func TestOmnichainLiveFactoryLogFork(t *testing.T) {
 	}
 }
 
-func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, replacementBirth map[uint64]int) {
+type factoryLogBranches struct {
+	nodes            map[uint64]factoryForkChain
+	sources          map[uint64]omniFactoryNode
+	events           map[uint64]map[int]string
+	snapshots        map[uint64]string
+	replacementBirth map[uint64]int
+}
+
+func newFactoryLogBranches(t *testing.T, replacementBirth map[uint64]int) *factoryLogBranches {
 	t.Helper()
-	continuousRoot(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
-	defer cancel()
 	nodes := map[uint64]factoryForkChain{101: newFactoryForkChain(t, 101), 202: newFactoryForkChain(t, 202)}
 	sources := map[uint64]omniFactoryNode{}
 	events := map[uint64]map[int]string{}
@@ -110,56 +115,99 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, replacementBi
 		events[id][3] = n.pings(t, 3, "", factoryChild)
 		n.mine(4)
 	}
-	ordered := func() []string {
-		var rows []string
-		for _, height := range []int{2, 3, 5} {
-			for _, id := range []uint64{101, 202} {
-				if event := events[id][height]; event != "" {
-					rows = append(rows, event)
+	return &factoryLogBranches{nodes: nodes, sources: sources, events: events, snapshots: snapshots, replacementBirth: replacementBirth}
+}
+
+func (branches *factoryLogBranches) replace(t *testing.T) error {
+	t.Helper()
+	// Replace every selected node's old branch before returning to the poller.
+	for _, id := range []uint64{101, 202} {
+		n := branches.nodes[id]
+		child := factoryChild
+		if birth := branches.replacementBirth[id]; birth != 0 {
+			if n.call("evm_revert", branches.snapshots[id]) != true {
+				return fmt.Errorf("could not restore chain %d ancestor", id)
+			}
+			for height := 2; height <= 3; height++ {
+				var register, active string
+				if height == birth {
+					register = factoryOther
 				}
+				if height >= birth {
+					active = factoryOther
+				}
+				branches.events[id][height] = n.pings(t, height, register, active)
+			}
+			n.mine(4)
+			child = factoryOther
+		}
+		branches.events[id][5] = branches.nodes[id].pings(t, 5, "", child)
+		for h := 6; h <= 10; h++ {
+			branches.nodes[id].mine(h)
+		}
+	}
+	return nil
+}
+
+func (branches *factoryLogBranches) ordered() []string {
+	var rows []string
+	for _, height := range []int{2, 3, 5} {
+		for _, id := range []uint64{101, 202} {
+			if event := branches.events[id][height]; event != "" {
+				rows = append(rows, event)
 			}
 		}
-		return rows
 	}
+	return rows
+}
+
+func recordFactoryPing(ctx context.Context, a *indexing.HandlerArgs, calls *[]string) error {
+	height, err := continuousNumber(a)
+	if err != nil {
+		return err
+	}
+	addr, err := factoryTransactionProperty(a, "log", "address")
+	if err != nil {
+		return err
+	}
+	hash, err := factoryTransactionProperty(a, "block", "hash")
+	if err != nil {
+		return err
+	}
+	tx, err := factoryTransactionProperty(a, "transaction", "hash")
+	if err != nil {
+		return err
+	}
+	if value := fmt.Sprint(a.Event.Get("args").(map[string]any)["value"]); value != fmt.Sprint(height) {
+		return fmt.Errorf("block %d Ping value %s", height, value)
+	}
+	event := fmt.Sprintf("%d/%d/%s/%s/%s", finiteChain(a), height, addr, hash, tx)
+	*calls = append(*calls, event)
+	_, err = a.Context.DB.InsertOne(ctx, "account", store.Row{"id": "shared", "value": event}, store.Conflict{
+		Action: store.ConflictUpdate, Update: func(row store.Row) (store.Row, error) {
+			return store.Row{"value": row["value"].(string) + " " + event}, nil
+		},
+	})
+	return err
+}
+
+func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, replacementBirth map[uint64]int) {
+	t.Helper()
+	continuousRoot(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	branches := newFactoryLogBranches(t, replacementBirth)
 	var calls []string
 	handler := func(_ string) indexing.Handler {
-		return func(ctx context.Context, a *indexing.HandlerArgs) error {
-			height, err := continuousNumber(a)
-			if err != nil {
-				return err
-			}
-			addr, err := factoryTransactionProperty(a, "log", "address")
-			if err != nil {
-				return err
-			}
-			hash, err := factoryTransactionProperty(a, "block", "hash")
-			if err != nil {
-				return err
-			}
-			tx, err := factoryTransactionProperty(a, "transaction", "hash")
-			if err != nil {
-				return err
-			}
-			if value := fmt.Sprint(a.Event.Get("args").(map[string]any)["value"]); value != fmt.Sprint(height) {
-				return fmt.Errorf("block %d Ping value %s", height, value)
-			}
-			event := fmt.Sprintf("%d/%d/%s/%s/%s", finiteChain(a), height, addr, hash, tx)
-			calls = append(calls, event)
-			_, err = a.Context.DB.InsertOne(ctx, "account", store.Row{"id": "shared", "value": event}, store.Conflict{
-				Action: store.ConflictUpdate, Update: func(row store.Row) (store.Row, error) {
-					return store.Row{"value": row["value"].(string) + " " + event}, nil
-				},
-			})
-			return err
-		}
+		return func(ctx context.Context, a *indexing.HandlerArgs) error { return recordFactoryPing(ctx, a, &calls) }
 	}
-	build := omniFactoryBuild(t, sources, handler, map[uint64]bool{101: true, 202: true}, 50, 3)
+	build := omniFactoryBuild(t, branches.sources, handler, map[uint64]bool{101: true, 202: true}, 50, 3)
 	f := omnichainSharedFixture(t, backend, build)
 	o := RuntimeOptions{Historical: runtimeFixtureInput(f), FactorySources: true, SourceCheckpoints: true, BuildID: "omni-live-factory-fork", OpenID: "first", Live: &RuntimeLiveOptions{PollingInterval: time.Millisecond}}
 	var r *RuntimeRunner
 	var forked bool
 	reorgs := map[uint64]bool{}
-	old := ordered()
+	old := branches.ordered()
 	o.Live.OnProgress = func(ctx context.Context, e RuntimeLiveProgress) error {
 		switch e.Type {
 		case "ready":
@@ -172,31 +220,8 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, replacementBi
 			if err := checkOmnichainShared(ctx, r, strings.Join(old, " ")); err != nil {
 				return err
 			}
-			// Replace every selected node's old branch before returning to the poller.
-			for _, id := range []uint64{101, 202} {
-				n := nodes[id]
-				child := factoryChild
-				if birth := replacementBirth[id]; birth != 0 {
-					if n.call("evm_revert", snapshots[id]) != true {
-						return fmt.Errorf("could not restore chain %d ancestor", id)
-					}
-					for height := 2; height <= 3; height++ {
-						var register, active string
-						if height == birth {
-							register = factoryOther
-						}
-						if height >= birth {
-							active = factoryOther
-						}
-						events[id][height] = n.pings(t, height, register, active)
-					}
-					n.mine(4)
-					child = factoryOther
-				}
-				events[id][5] = nodes[id].pings(t, 5, "", child)
-				for h := 6; h <= 10; h++ {
-					nodes[id].mine(h)
-				}
+			if err := branches.replace(t); err != nil {
+				return err
 			}
 			forked = true
 		case "reorg":
@@ -219,38 +244,48 @@ func testOmnichainLiveFactoryLogFork(t *testing.T, backend string, replacementBi
 		if err != nil || !result.Completed || !result.Ready || result.Recovered != (pass == 1) || !forked || len(reorgs) == 0 {
 			t.Fatalf("pass %d result %+v, fork/reorg %t/%v: %v", pass, result, forked, reorgs, err)
 		}
-		if pass == 0 && !slices.Equal(calls, slices.Concat(old, ordered())) {
-			t.Fatalf("callback sequence %v, want original %v followed by canonical replay %v", calls, old, ordered())
+		if pass == 0 && !slices.Equal(calls, slices.Concat(old, branches.ordered())) {
+			t.Fatalf("callback sequence %v, want original %v followed by canonical replay %v", calls, old, branches.ordered())
 		}
 		if pass == 1 && len(calls) != 0 {
 			t.Fatalf("finalized callbacks repeated on reopen: %v", calls)
 		}
-		if err := checkOmnichainShared(ctx, r, strings.Join(ordered(), " ")); err != nil {
-			t.Fatal(err)
-		}
-		c, err := r.Control(ctx)
-		if err != nil || len(c.ReplayTargets) != 0 || c.OrderedCheckpoint != c.OrderedSafeCheckpoint {
-			t.Fatalf("pass %d final control %+v: %v", pass, c, err)
-		}
-		for _, id := range []uint64{101, 202} {
-			block := nodes[id].call("eth_getBlockByNumber", "0x5", false).(map[string]any)
-			head := c.Cursors[id]
-			cp, err := checkpoint.Decode(head.Checkpoint)
-			if err != nil || cp.BlockNumber != 5 || head.Hash != block["hash"] {
-				t.Fatalf("chain %d final cursor %+v, block %v: %v", id, head, block["hash"], err)
-			}
-		}
+		branches.checkFinal(t, ctx, r)
 		if err := r.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
+	branches.checkCache(t, f)
+}
+
+func (branches *factoryLogBranches) checkFinal(t *testing.T, ctx context.Context, r *RuntimeRunner) {
+	t.Helper()
+	if err := checkOmnichainShared(ctx, r, strings.Join(branches.ordered(), " ")); err != nil {
+		t.Fatal(err)
+	}
+	c, err := r.Control(ctx)
+	if err != nil || len(c.ReplayTargets) != 0 || c.OrderedCheckpoint != c.OrderedSafeCheckpoint {
+		t.Fatalf("final control %+v: %v", c, err)
+	}
+	for _, id := range []uint64{101, 202} {
+		block := branches.nodes[id].call("eth_getBlockByNumber", "0x5", false).(map[string]any)
+		head := c.Cursors[id]
+		cp, err := checkpoint.Decode(head.Checkpoint)
+		if err != nil || cp.BlockNumber != 5 || head.Hash != block["hash"] {
+			t.Fatalf("chain %d final cursor %+v, block %v: %v", id, head, block["hash"], err)
+		}
+	}
+}
+
+func (branches *factoryLogBranches) checkCache(t *testing.T, f finiteFixture) {
+	t.Helper()
 	cache := f
 	cache.options.Owned.Storage.BusinessDirectory = f.options.Owned.Storage.SyncDirectory
 	managedInspect(t, cache, func(db store.Backend) {
 		table := schema.Quote(f.options.Owned.Storage.SyncNamespace+"_rpc_1") + ".factory_addresses"
 		rows := managedRows(t, db, "SELECT chain_id::text,block_number::text,address FROM "+table)
 		child, birth := factoryChild, "2"
-		if height := replacementBirth[101]; height != 0 {
+		if height := branches.replacementBirth[101]; height != 0 {
 			child, birth = factoryOther, fmt.Sprint(height)
 		}
 		if len(rows) != 1 || rows[0]["chain_id"] != "101" || rows[0]["block_number"] != birth || rows[0]["address"] != child {
