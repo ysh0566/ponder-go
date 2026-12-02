@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { oracleConfig } from "../oracle-config.mjs";
 
 const config = await oracleConfig("reference-erc20", import.meta.dirname);
-config.test.include.push("log-pages.test.mjs");
+config.test.include.push("log-pages.test.mjs", "block-reads.test.mjs");
 const root = path.resolve(process.env.PONDER_UPSTREAM);
 execFileSync("git", ["-C", root, "diff", "--quiet", "HEAD", "--", "simulation-test/src", "simulation-test/README.md", "simulation-test/schema.ts"]);
 const deps = createRequire(path.join(root, "simulation-test/package.json"));

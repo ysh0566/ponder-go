@@ -3,11 +3,9 @@
 package runtime
 
 import (
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,60 +15,6 @@ import (
 	"github.com/ysh0566/ponder-go/schema"
 	"github.com/ysh0566/ponder-go/store"
 )
-
-// The pinned simulator preserves all other header fields when publishing its empty sibling.
-func erc20FullBlocks(directory string) func(Block, string, bool) (json.RawMessage, error) {
-	return func(want Block, empty string, full bool) (json.RawMessage, error) {
-		n, err := Number(want.Number)
-		if err != nil {
-			return nil, err
-		}
-		file, err := os.Open(filepath.Join(directory, fmt.Sprintf("%d-block.json.gz", n)))
-		if err != nil {
-			return nil, err
-		}
-		defer file.Close()
-		reader, err := gzip.NewReader(file)
-		if err != nil {
-			return nil, err
-		}
-		defer reader.Close()
-		raw, err := io.ReadAll(reader)
-		if err != nil {
-			return nil, err
-		}
-		var header struct{ Number, Hash, ParentHash, Timestamp, LogsBloom string }
-		if err := json.Unmarshal(raw, &header); err != nil {
-			return nil, err
-		}
-		if header.Number != want.Number || header.Hash != want.Hash || header.ParentHash != want.ParentHash || header.Timestamp != want.Timestamp || (want.LogsBloom != "" && header.LogsBloom != want.LogsBloom) {
-			return nil, fmt.Errorf("full RPC block differs at %d", n)
-		}
-		if empty == "" && full {
-			return raw, nil
-		}
-		var block map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &block); err != nil {
-			return nil, err
-		}
-		if empty != "" {
-			block["hash"], _ = json.Marshal(empty)
-			block["logsBloom"], _ = json.Marshal("0x" + strings.Repeat("0", 512))
-			block["transactions"] = json.RawMessage("[]")
-		} else {
-			var txs []struct{ Hash string }
-			if err := json.Unmarshal(block["transactions"], &txs); err != nil {
-				return nil, err
-			}
-			hashes := make([]string, len(txs))
-			for i, tx := range txs {
-				hashes[i] = tx.Hash
-			}
-			block["transactions"], _ = json.Marshal(hashes)
-		}
-		return json.Marshal(block)
-	}
-}
 
 func TestSimulationReferenceERC20DeepFork(t *testing.T) {
 	type head struct {

@@ -2068,6 +2068,18 @@ go test -tags simulation -p 1 -count=1 -v -timeout=1h -run '^TestSimulationRefer
 
 测试先索引主链的转账和授权，再让节点在相同高度给出一个没有日志的区块。回滚后，余额、授权和两张事件表都应恢复到该区块之前的状态。第二次回滚后测试会关闭并重开数据库，读取保存的区块哈希和业务表，再恢复主链。最后以归档区间之后的真实区块头确认结束高度，并核对全部 6,925 行。[分叉高度、快照和复现记录](../parity/runs/native-erc20-live-forks/RESULT.md)
 
+### 复现八个种子下的区块重读
+
+这组测试让两个使用同一 RPC 节点的 Go 部署各自从空业务表索引主网第 13,145,877 至 13,145,975 块。缓存开启的配置会写入完整区块。在仓库根目录运行采集脚本，默认从 Tenderly 的公开节点下载。使用自建 Ethereum 归档节点时，将其 URL 设为环境变量 `PONDER_RPC_URL_1`。采集器会校验并复用已有文件。回放前将 `PONDER_TEST_POSTGRES` 指向测试专用的 PostgreSQL 数据库，并安装 PGlite 驱动。
+
+```sh
+export PONDER_ERC20_BLOCK_READ_ARCHIVE="$(mktemp -d)"
+python3 parity/simulation/reference-erc20/capture_live.py "$PONDER_ERC20_BLOCK_READ_ARCHIVE" --window block-reads
+go test -tags 'simulation erc20blockarchive' -count=1 -timeout=1h -v -run '^TestSimulationERC20SeededBlockRereads$' ./runtime
+```
+
+每次部署结束时，四张业务表应分别有 46 个账户、16 条授权额度、108 条转账记录和 22 条授权事件。测试还会核对逐表摘要、结束区块和逐个高度的读块重试。[种子、区块和对账结果](../parity/runs/native-erc20-seeded-block-reads/RESULT.md)
+
 ### 复现 ERC-20 五块回滚与冷重启
 
 从仓库根目录运行以下命令。先将 `PONDER_TEST_POSTGRES` 指向允许创建测试命名空间的独立 PostgreSQL 测试库，并安装 PGlite 驱动。

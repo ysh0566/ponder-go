@@ -147,12 +147,13 @@ func simulationStoreOpener(t *testing.T, dialect string, model schema.Schema, or
 	}
 	ns := fmt.Sprintf("ponder_go_sim_%x", time.Now().UnixNano())
 	var backend store.Backend
+	var ownedSchemas string
 	t.Cleanup(func() {
 		if backend == nil {
 			return
 		}
-		if dialect == "postgres" {
-			if err := backend.Exec(context.Background(), `DROP SCHEMA IF EXISTS "`+ns+`" CASCADE`); err != nil {
+		if dialect == "postgres" && ownedSchemas != "" {
+			if err := backend.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+ownedSchemas+" CASCADE"); err != nil {
 				t.Error(err)
 			}
 		}
@@ -172,6 +173,17 @@ func simulationStoreOpener(t *testing.T, dialect string, model schema.Schema, or
 		db, err := store.New(t.Context(), backend, model, ns, ordering)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if dialect == "postgres" && ownedSchemas == "" {
+			cache, err := store.NewSyncMigrator(backend, db.Namespace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ownedSchemas = strings.Join([]string{
+				schema.Quote(db.Namespace),
+				schema.Quote(db.SyncNamespace),
+				schema.Quote(cache.LatestSchema()),
+			}, ", ")
 		}
 		return db
 	}
