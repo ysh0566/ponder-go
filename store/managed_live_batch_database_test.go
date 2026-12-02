@@ -329,8 +329,9 @@ func TestManagedLiveBatchPostgres(t *testing.T) {
 			}
 			t.Cleanup(func() { managedTestFaultClose(t, s) })
 			m, st := s.ManagedLive(), s.BusinessStore()
-			if s.businessBackend != concrete || m.owner.control != concrete.pgBackend || m.owner.mode != "postgres-session-lock-and-heartbeat" || len(m.owner.owners) != 9 || fault.fired {
-				t.Fatal("fault seam replaced actual owner/control lanes or targeted bootstrap")
+			checkLivePostgresOwner(t, s, concrete)
+			if fault.fired {
+				t.Fatal("batch fault fired during bootstrap")
 			}
 			probe := liveBatchPGProbe(t, o)
 			before, err := m.snapshotHash(ctx, probe, opts.OpenID)

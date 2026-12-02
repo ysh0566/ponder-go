@@ -1,0 +1,322 @@
+{
+  "package": "github.com/ysh0566/ponder-go/store",
+  "mode": "ordinary",
+  "baselineRevision": "93af75672e5b5d076af488bd6fae7742bdc47ce3",
+  "controlPoolTestRevision": "61254237e61c306c35a9df509d41105cd212b616",
+  "correctedTestRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+  "topLevelTests": 277,
+  "passedLeaves": 1420,
+  "skippedLeaves": 0,
+  "leafOutcomesSha256": "20d36dfd31b1a9d889acc7dc0a3087d315bc965623235ec3728074ac7d736b1c",
+  "baseline": {
+    "passedLeaves": 1414,
+    "failedLeaves": [
+      "TestManagedLiveBatchPostgres/commit/after_commit",
+      "TestManagedLiveBatchPostgres/commit/after_commit_receipt_change",
+      "TestManagedLiveBatchPostgres/commit/after_commit_session_lock_loss",
+      "TestManagedLiveBatchPostgres/commit/before_commit",
+      "TestManagedLiveBatchPostgres/commit/readback_failure",
+      "TestManagedLivePostgresOpenCommitReadback/after_commit"
+    ],
+    "leafOutcomesSha256": "d6a5a3b789c7fb697b89cbb9b79e7bba3ccb02d1a002c9f3e2fb3963bde20d91",
+    "batchEventsSha256": "8174cf669427a59481546444afb6d40261820e427fb5a20c11c485ab43ffcbc5"
+  },
+  "correctedTestGroups": [
+    "TestManagedLiveBatchPostgres",
+    "TestManagedLiveCatalogCorruption",
+    "TestManagedLiveOpenCommitReadback",
+    "TestManagedLivePersistence",
+    "TestManagedLivePostgresOpenCommitReadback",
+    "TestManagedPostgresApplicationNames"
+  ],
+  "correctedRuns": {
+    "ordinary": {
+      "passedLeaves": 51,
+      "leafOutcomesSha256": "68e6a2de025714c9673c557f88801f6a4ee19f4038ca3d82970eab33fa9b89b8",
+      "batches": {
+        "postgres": {
+          "testedRevision": "61254237e61c306c35a9df509d41105cd212b616",
+          "topLevelTests": [
+            "TestManagedLiveBatchPostgres",
+            "TestManagedLivePostgresOpenCommitReadback",
+            "TestManagedPostgresApplicationNames"
+          ],
+          "passedLeaves": 20,
+          "goEventsSha256": "7306ed98d0ca0332ae182dc9cafff15be7573833ccdb7b351dfc8cd39d5d44a3"
+        },
+        "persistence": {
+          "testedRevision": "61254237e61c306c35a9df509d41105cd212b616",
+          "topLevelTests": [
+            "TestManagedLivePersistence"
+          ],
+          "passedLeaves": 10,
+          "goEventsSha256": "12cb535105177fa3f103b58ff4ab04156348d0fe2d81e6a726015d20961b99aa"
+        },
+        "open": {
+          "testedRevision": "61254237e61c306c35a9df509d41105cd212b616",
+          "topLevelTests": [
+            "TestManagedLiveOpenCommitReadback"
+          ],
+          "passedLeaves": 7,
+          "goEventsSha256": "bf7d549021753a94c0c9778f6599ac903f5c3a4ac11ef843766ddfc6832f558d"
+        },
+        "catalog-00": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "6896aabe4a2a749ddb429a9375c0034cfa901afe06b023585d405aa8c2031373"
+        },
+        "catalog-01": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "4899698d93acd3fb1a15955b45fda2289627f6174ca120d4685abf808384670e"
+        },
+        "catalog-02": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "35337515ae10d94da67d35b1789e2e275bba4c3df87c684db563470191aa679b"
+        },
+        "catalog-03": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "5726c07d10b84a490578c8e65568ec73c21a71f36c9001cf6dc6aa6bf4267083"
+        },
+        "catalog-04": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "f48eaf4d01d484c0090763631b567af697853d933a15336fb552d7cd4cda3c4f"
+        },
+        "catalog-05": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "0c9653434e47f3630fc4af425260589a8bd6ac4cff03bfdb8a1f8d3b65a3c11d"
+        },
+        "catalog-06": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "8dd06353de2cc7e71697703e090a7a022519aee078219866696f500b4fafad88"
+        },
+        "catalog-07": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "bdd1daca093568f05282177ee3a68e4cdb3ac7d15cccc29a9baa1ce3ae11e56b"
+        },
+        "catalog-08": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "37ee96cc461babfa68315a6555f1f19027548b4110b0bceac5c78994bfafb539"
+        },
+        "catalog-09": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "f86336a3ed902be39b81bd9b6e1257e60c906db0ed91ef887f9dbd0254876655"
+        },
+        "catalog-10": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "4517614973991a83238411ecac677dcd7dbbf3c9909f7c59c17f9bd667d0a42c"
+        },
+        "catalog-11": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "95a9db91894508999235047c866426882f6471086e94e5f389aa4198b242ecde"
+        },
+        "catalog-12": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "bef91a573c8fb872918b82c6da4966f43c643b97a67d72a346ade646c78ad05b"
+        },
+        "catalog-13": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "3a30252a41d5b23995a4b6a904f59934b8274f424f89a9873a21ba12b92f4c89"
+        }
+      }
+    },
+    "race": {
+      "passedLeaves": 51,
+      "leafOutcomesSha256": "68e6a2de025714c9673c557f88801f6a4ee19f4038ca3d82970eab33fa9b89b8",
+      "batches": {
+        "postgres": {
+          "testedRevision": "61254237e61c306c35a9df509d41105cd212b616",
+          "topLevelTests": [
+            "TestManagedLiveBatchPostgres",
+            "TestManagedLivePostgresOpenCommitReadback",
+            "TestManagedPostgresApplicationNames"
+          ],
+          "passedLeaves": 20,
+          "goEventsSha256": "6bcfde5ded6c6901abd9c1b02b1d28a67f8081a3562b7eadee10f7076a8e06ba"
+        },
+        "catalog-00": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "536cb33b1b20ef9a5a41986536b649b023a373c3ff4ae2145bc8c56b5338452c"
+        },
+        "catalog-01": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "8dca5b796a9ec866e1b31d03d07d3fe126ba5fc1322415b069da7555efe25fbe"
+        },
+        "catalog-02": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "57f1ead106f13f1413c0101a15ce5bb962632a08b68e1f87961f413a7e97ca02"
+        },
+        "catalog-03": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "8a6d56a6a7f77773a939c6deea73b1dd98938043a2a67ad2dd3d7be991049c60"
+        },
+        "catalog-04": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "f5948ddac18dbdac81e4f93779b44faba116286e5ddefd6bf3b14e7f2b234d16"
+        },
+        "catalog-05": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "c73e253d6530ab88e44e58d79fa52d4cdf51ebc73de80aa85b43f1587e028f69"
+        },
+        "catalog-06": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "2141e7d740eef9be54c58fe13b2154c61aea27d5746b2f9586ddccde3925eed1"
+        },
+        "catalog-07": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "e6eb50537b3c97ff64e9bcb0bb3f2169ea3681f7e731e43c8e0c2f2416719103"
+        },
+        "catalog-08": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "77d9a3b1ca5a4815164a9df7b7e46b03fa4a945bd97a19929e49947b26f5a48f"
+        },
+        "catalog-09": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "8dbec71fda8fc2b823faf10336253982a9ea1d714a3f13d0cd1f6948aca3050e"
+        },
+        "catalog-10": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "e409dd54a7dbbb454f98cc862dfa404794441aa741e984de69572b54e8fb71cf"
+        },
+        "catalog-11": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "badba0fe772db40119faff317fda78074a4bbe23a3822992c02605ddef490f29"
+        },
+        "catalog-12": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "8031e868c814151e33c65439dc1fe55fd3e128aeebcb319504383a796cd0db01"
+        },
+        "catalog-13": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveCatalogCorruption"
+          ],
+          "passedLeaves": 1,
+          "goEventsSha256": "7f8ffeeddc9458f276f1c530b53c06416177ff9149d67d311f2522d2a886d0c9"
+        },
+        "persistence": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLivePersistence"
+          ],
+          "passedLeaves": 10,
+          "goEventsSha256": "8d67b92d39eede8bfb161373de31e2d4a9029376175cf1d9dab3483154083448"
+        },
+        "open": {
+          "testedRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+          "topLevelTests": [
+            "TestManagedLiveOpenCommitReadback"
+          ],
+          "passedLeaves": 7,
+          "goEventsSha256": "90981b13710a5d01f08057863b62b17c4cd2997e069bf33329f9dcf005cd40bd"
+        }
+      }
+    }
+  }
+}

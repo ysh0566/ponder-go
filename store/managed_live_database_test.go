@@ -189,6 +189,19 @@ func TestManagedLivePersistence(t *testing.T) {
 	}
 }
 
+// A failed open joins its validation error with errors from closing the two
+// engines. Check the initiating failure even when PGlite also reports shutdown.
+func firstLiveValidationError(err error) string {
+	for err != nil {
+		joined, ok := err.(interface{ Unwrap() []error })
+		if !ok || len(joined.Unwrap()) == 0 {
+			return err.Error()
+		}
+		err = joined.Unwrap()[0]
+	}
+	return ""
+}
+
 func TestManagedLiveCatalogCorruption(t *testing.T) {
 	for _, dialect := range []string{"postgres", "pglite"} {
 		t.Run(dialect, func(t *testing.T) {
@@ -215,18 +228,23 @@ func TestManagedLiveCatalogCorruption(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					if _, err := s.ManagedLive().Control(ctx); err == nil {
-						t.Error("control accepted catalog/metadata corruption")
-					} else {
-						t.Logf("control rejected corruption: %v", err)
+					controlError := "managed live complete catalog changed"
+					reopenError := "managed live complete catalog differs from the durable receipt"
+					if defect == "missing_fingerprint" || defect == "missing_sync_owner" {
+						controlError = "managed exact terminal snapshot differs"
+						reopenError = "managed live durable state does not match its exact open receipt"
+					}
+					if _, err := s.ManagedLive().Control(ctx); firstLiveValidationError(err) != controlError {
+						t.Errorf("control returned %v, want %q", err, controlError)
 					}
 					managedTestClose(t, s)
 					opts.OpenID = "reopen-after-" + defect
-					if replacement, err := open(opts); err == nil {
+					replacement, err := open(opts)
+					if replacement != nil {
 						managedTestClose(t, replacement)
-						t.Error("reopen repaired or adopted unreceipted catalog/metadata corruption")
-					} else {
-						t.Logf("reopen rejected corruption: %v", err)
+					}
+					if replacement != nil || firstLiveValidationError(err) != reopenError {
+						t.Errorf("reopen returned store=%t error=%v, want %q", replacement != nil, err, reopenError)
 					}
 				})
 			}
@@ -353,6 +371,20 @@ func TestManagedLiveOpenCommitReadback(t *testing.T) {
 	}
 }
 
+// Fault injection wraps transactions on the fixed business connection. The
+// production owner uses its separate internal pool for probes and heartbeats.
+func checkLivePostgresOwner(t *testing.T, s *IndependentStorage, concrete *independentPGBackend) {
+	t.Helper()
+	owner := s.ManagedLive().owner
+	if concrete == nil || s.businessBackend != concrete || owner.mode != "postgres-session-lock-and-heartbeat" || len(owner.owners) != 9 {
+		t.Fatal("fault injection changed the session-lock owner or its locks")
+	}
+	control, ok := owner.control.(*pgBackend)
+	if !ok || control == nil || control != s.control || control.db == concrete.db {
+		t.Fatal("owner probes must use the dedicated PostgreSQL control pool")
+	}
+}
+
 // Exercise the production constructor, retaining its concrete fixed PG owner
 // connections and separate control pool. Only Store transactions are decorated.
 func TestManagedLivePostgresOpenCommitReadback(t *testing.T) {
@@ -414,9 +446,7 @@ func TestManagedLivePostgresOpenCommitReadback(t *testing.T) {
 					t.Fatal(err)
 				}
 				owner := s.managed
-				if s.businessBackend != concrete || owner.control != concrete.pgBackend || owner.mode != "postgres-session-lock-and-heartbeat" || len(owner.owners) != 9 {
-					t.Fatal("reconciliation lost actual PG owner/control lanes")
-				}
+				checkLivePostgresOwner(t, s, concrete)
 				if owner.owners[0].PID == owner.owners[4].PID {
 					t.Fatal("business and sync owner sessions were not distinct")
 				}
