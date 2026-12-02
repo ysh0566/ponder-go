@@ -146,7 +146,7 @@ The upstream runner warms the sync cache, starts a fresh business schema and mea
 
 Three runs per implementation have been measured on identical excerpts with a warm sync store and empty business tables. Across eight rETH blocks, Go made 35 block reads and upstream made four. At the four Uniswap endpoints Go made 28 block reads and upstream made 16. All twelve timed deployments reproduced the expected business rows with zero log requests. [Startup times and database settings](../parity/runs/native-paired-benchmark-startup/RESULT.md)
 
-For each full run, verify the resulting business tables against the reference replay of every matching log. The PostgreSQL checker compares the four rETH tables and the pool and swap tables on each Uniswap chain. [Full expected row counts, digests and commands](../parity/runs/native-benchmark-reference-rows/RESULT.md)
+For each full run, verify the resulting business tables against the reference replay of every matching log. The PostgreSQL checker compares the four rETH tables and the pool and swap tables on each Uniswap chain. The native archive check reproduced all eight Uniswap table counts and digests with Go decoding, the native handler’s row construction and PostgreSQL readback. All 29,486 pools and 7,597,076 swaps contributed to the digests. [Archive test and reproduction](../parity/runs/native-benchmark-reference-rows/RESULT.md#full-uniswap-v4-archive-in-postgresql) [Full expected row counts, digests and commands](../parity/runs/native-benchmark-reference-rows/RESULT.md)
 
 Record the configured budget and active pool layout for both runtimes when measuring these ranges. [Observed writer and reader limits](../parity/runs/native-postgres-pool-budget/RESULT.md)
 
