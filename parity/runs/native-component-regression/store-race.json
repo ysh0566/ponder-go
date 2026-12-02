@@ -1,0 +1,43 @@
+{
+  "package": "github.com/ysh0566/ponder-go/store",
+  "mode": "race",
+  "baselineRevision": "93af75672e5b5d076af488bd6fae7742bdc47ce3",
+  "controlPoolTestRevision": "61254237e61c306c35a9df509d41105cd212b616",
+  "correctedTestRevision": "54a9beeaddde742ebd65b1fbb4ca596e4a9e4f0e",
+  "topLevelTests": 277,
+  "passedLeaves": 1420,
+  "skippedLeaves": 0,
+  "leafOutcomesSha256": "20d36dfd31b1a9d889acc7dc0a3087d315bc965623235ec3728074ac7d736b1c",
+  "baseline": {
+    "passedLeaves": 1414,
+    "failedLeaves": [
+      "TestManagedLiveBatchPostgres/commit/after_commit",
+      "TestManagedLiveBatchPostgres/commit/after_commit_receipt_change",
+      "TestManagedLiveBatchPostgres/commit/after_commit_session_lock_loss",
+      "TestManagedLiveBatchPostgres/commit/before_commit",
+      "TestManagedLiveBatchPostgres/commit/readback_failure",
+      "TestManagedLivePostgresOpenCommitReadback/after_commit"
+    ],
+    "leafOutcomesSha256": "d6a5a3b789c7fb697b89cbb9b79e7bba3ccb02d1a002c9f3e2fb3963bde20d91",
+    "batchEventsSha256": "01e3d285ff57684d9eba05b117725213f22232d15be5fc60254d17836308a74e"
+  },
+  "correctedTestGroups": [
+    "TestManagedLiveBatchPostgres",
+    "TestManagedLiveCatalogCorruption",
+    "TestManagedLiveOpenCommitReadback",
+    "TestManagedLivePersistence",
+    "TestManagedLivePostgresOpenCommitReadback",
+    "TestManagedPostgresApplicationNames"
+  ],
+  "correctedRunsReference": {
+    "path": "store-ordinary.json",
+    "sha256": "824fc828899f7fb7e57d985d0115c3620f5ca22ed4af6d3b51747f1b57f569f1",
+    "key": "correctedRuns.race"
+  },
+  "baselineCatalogChecks": {
+    "leafCasesPerMode": 14,
+    "expectedErrorsPerMode": 28,
+    "errorOutcomesSha256": "8a491dc4c03eb672d1db52e29c035b7da872d3b0dc8e1ff454a312a6ae6e9d18"
+  },
+  "sameTestNamesAndStatusesAsOrdinary": true
+}
