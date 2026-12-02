@@ -1,4 +1,4 @@
-"""Capture full RPC blocks for the cache-enabled ERC-20 deep fork."""
+"""Capture canonical full RPC blocks for ERC-20 fork or repeated-read tests."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -16,14 +16,22 @@ from raw_rpc import Endpoint, capture_transactions, read
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--window", choices=("deep-fork", "block-reads"), default="deep-fork")
     args = parser.parse_args()
     args.directory.mkdir(parents=True, exist_ok=True)
-    schedule = json.loads((HERE / "deep-fork.json").read_bytes())
     blocks = read(HERE / "archive.json.gz")["mainnet"]["blocks"]
-    first = int(blocks[-1]["number"], 16) - schedule["unfinalizedBlocks"]
-    assert first + 1 == schedule["ancestor"]
-    blocks += json.loads((HERE / "completion-headers.json").read_bytes())
-    headers = [dict(h, number=int(h["number"], 16)) for h in blocks if int(h["number"], 16) >= first]
+    if args.window == "deep-fork":
+        schedule = json.loads((HERE / "deep-fork.json").read_bytes())
+        first = int(blocks[-1]["number"], 16) - schedule["unfinalizedBlocks"]
+        assert first + 1 == schedule["ancestor"]
+        blocks += json.loads((HERE / "completion-headers.json").read_bytes())
+        last = int(blocks[-1]["number"], 16)
+    else:
+        schedule = json.loads((HERE / "block-reads.json").read_bytes())
+        first, last = schedule["start"] - 1, schedule["end"]
+    headers = [dict(h, number=int(h["number"], 16)) for h in blocks if first <= int(h["number"], 16) <= last]
+    if [h["number"] for h in headers] != list(range(first, last + 1)):
+        raise ValueError("incomplete captured header range")
     node = Endpoint(os.environ.get("PONDER_RPC_URL_1") or "https://mainnet.gateway.tenderly.co", 0.6)
 
     def capture(header):
